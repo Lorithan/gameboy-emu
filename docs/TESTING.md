@@ -1,6 +1,6 @@
 # Testing and ROM evidence
 
-Latest fixture-inclusive regression, #90 C1 header parsing on 2026-11-27: **672 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace (624 core, 48 frontend), including 43 hash-verified gated external fixtures (dmg-acid2 among them), the demo ROM smoke tests and the PPU calibration probe. Formatting and workspace-wide strict Clippy pass. All eight checksum-gated fixture scripts pass. Results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27).
+Latest fixture-inclusive regression, #91 C2 MBC1 mapper on 2026-11-28: **696 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace (648 core, 48 frontend), including 55 hash-verified gated external fixtures (dmg-acid2 among them), the demo ROM smoke tests and the PPU calibration probe. Formatting and workspace-wide strict Clippy pass. All nine checksum-gated fixture scripts pass, including the new run-mooneye-mbc1.ps1. Results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28).
 
 ## Frontend F5: opening a ROM from the window (#89)
 
@@ -237,6 +237,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-ti
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-ppu.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-cpu-interrupts.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-oam-dma.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mbc1.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-dmg-acid2.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-demo-roms.ps1
 ```

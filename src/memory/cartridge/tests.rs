@@ -6,6 +6,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod mbc1;
+
 // Synthetic, non-bootable inputs; no game or boot ROM is required.
 const ROM_LENGTH: usize = 32_768;
 

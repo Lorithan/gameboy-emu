@@ -1,0 +1,129 @@
+//! #91 C2: the Bus hands 0000-7FFF and A000-BFFF to the cartridge, and OAM
+//! DMA reads its source through the cartridge too (docs/tasks/MBC1.md,
+//! "Proposed architecture"). Written ahead of implementation. A second,
+//! identically driven `Cartridge` is the reference, so these tests check the
+//! routing only; the mapper itself is tested in memory::cartridge::tests.
+
+use super::{Bus, Cartridge};
+
+const OAM: u16 = 0xFE00;
+const OAM_LEN: u16 = 0xA0;
+
+/// MBC1 cartridge whose bytes differ between banks; header otherwise zero.
+fn image(cartridge_type: u8, rom_code: u8, ram_code: u8) -> Vec<u8> {
+    let mut rom: Vec<u8> = (0..0x8000usize << rom_code)
+        .map(|index| ((index / 0x4000) as u8).wrapping_mul(0x9D) ^ index as u8)
+        .collect();
+    rom[0x0100..0x0150].fill(0);
+    rom[0x0147] = cartridge_type;
+    rom[0x0148] = rom_code;
+    rom[0x0149] = ram_code;
+    let sum: i32 = rom[0x0134..=0x014C]
+        .iter()
+        .map(|&byte| i32::from(byte))
+        .sum();
+    rom[0x014D] = (-sum - 25).rem_euclid(256) as u8;
+    rom
+}
+
+fn pair(rom: &[u8]) -> (Bus, Cartridge) {
+    (
+        Bus::new(Cartridge::from_bytes(rom).unwrap()),
+        Cartridge::from_bytes(rom).unwrap(),
+    )
+}
+
+fn cartridge_addresses() -> impl Iterator<Item = u16> {
+    (0x0000..=0x7FFF).chain(0xA000..=0xBFFF)
+}
+
+fn assert_bus_matches(bus: &Bus, reference: &Cartridge, context: &str) {
+    for addr in cartridge_addresses() {
+        assert_eq!(
+            bus.read(addr),
+            reference.read(addr),
+            "{context}, {addr:#06X}"
+        );
+    }
+}
+
+#[test]
+fn the_bus_routes_register_writes_ram_and_banked_rom_to_the_cartridge() {
+    let rom = image(0x03, 0x01, 0x03); // 64 KiB ROM, 32 KiB RAM, battery.
+    let (mut bus, mut reference) = pair(&rom);
+    assert_bus_matches(&bus, &reference, "at start");
+    assert_eq!(bus.read(0x4000), rom[0x4000], "bank 1 at start");
+
+    let writes: [(u16, u8); 9] = [
+        (0x2000, 0x03), // BANK1 = 3
+        (0x0000, 0x0A), // RAM on
+        (0xA000, 0x5A),
+        (0xBFFF, 0xA5),
+        (0x6000, 0x01), // mode 1
+        (0x4000, 0x02), // RAM bank 2
+        (0xA000, 0x66),
+        (0x3FFF, 0x00), // BANK1 = 0 acts as 1
+        (0x1FFF, 0x00), // RAM off
+    ];
+    for (step, (addr, value)) in writes.into_iter().enumerate() {
+        bus.write(addr, value);
+        reference.write(addr, value);
+        assert_bus_matches(&bus, &reference, &format!("after write {step}"));
+    }
+    // Spot checks that the reference really moved.
+    bus.write(0x0000, 0x0A);
+    assert_eq!(bus.read(0xA000), 0x66, "RAM bank 2");
+    bus.write(0x4000, 0x00);
+    assert_eq!(bus.read(0xA000), 0x5A, "RAM bank 0");
+    assert_eq!(bus.read(0xBFFF), 0xA5, "RAM bank 0");
+    bus.write(0x2000, 0x03);
+    assert_eq!(bus.read(0x4000), rom[0x3 * 0x4000], "ROM bank 3");
+}
+
+#[test]
+fn a_rom_only_cartridge_keeps_a000_bfff_unmapped_through_the_bus() {
+    let mut rom = vec![0; 0x8000];
+    rom[0x014D] = 0xE7;
+    let mut bus = Bus::new(Cartridge::from_bytes(&rom).unwrap());
+    bus.write(0x0000, 0x0A);
+    for addr in [0xA000, 0xB123, 0xBFFF] {
+        bus.write(addr, 0x5A);
+        assert_eq!(bus.read(addr), 0xFF, "{addr:#06X}");
+    }
+}
+
+/// Bus with the LCD off, so PPU mode locks cannot interfere with OAM.
+fn lcd_off(bus: &mut Bus) {
+    bus.write(0xFF40, 0x11);
+}
+
+fn dma(bus: &mut Bus, page: u8) -> Vec<u8> {
+    bus.write(0xFF46, page);
+    for _ in 0..162 {
+        bus.advance_mcycle();
+    }
+    (OAM..OAM + OAM_LEN).map(|addr| bus.read(addr)).collect()
+}
+
+#[test]
+fn oam_dma_copies_cartridge_ram_and_the_selected_rom_bank() {
+    let rom = image(0x03, 0x02, 0x02); // 128 KiB ROM, 8 KiB RAM.
+    let (mut bus, _) = pair(&rom);
+    lcd_off(&mut bus);
+
+    // Disabled RAM reads FF for DMA as for the CPU.
+    assert_eq!(dma(&mut bus, 0xA0), vec![0xFF; 160], "RAM disabled");
+
+    bus.write(0x0000, 0x0A);
+    let ram: Vec<u8> = (0..OAM_LEN).map(|index| (index as u8) ^ 0xC3).collect();
+    for (index, &value) in ram.iter().enumerate() {
+        bus.write(0xBF00 + index as u16, value);
+    }
+    assert_eq!(dma(&mut bus, 0xBF), ram, "from enabled RAM at BF00");
+
+    bus.write(0x2000, 0x05);
+    let bank5: Vec<u8> = rom[5 * 0x4000 + 0x1200..][..160].to_vec();
+    assert_eq!(dma(&mut bus, 0x52), bank5, "from ROM bank 5 at 5200");
+    let bank0: Vec<u8> = rom[0x1200..][..160].to_vec();
+    assert_eq!(dma(&mut bus, 0x12), bank0, "from ROM bank 0 at 1200");
+}

@@ -91,7 +91,7 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
 - **Regression:** `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **672, zero failed, zero ignored** (624 core, 48 frontend). fmt and workspace-wide strict Clippy pass; all eight checksum-gated fixture scripts pass.
 - **Kept as is, by choice:** `from_bytes(&[u8])` copies the ROM once at load (at most 2 MiB); the checksum is checked after the fields, so a corrupted code byte is reported as that code. Neither is covered by the contract.
 
-## C2 test contract (proposed 2026-11-27, [#91](https://github.com/Lorithan/gameboy-emu/issues/91))
+## C2 test contract (agreed 2026-11-27, [#91](https://github.com/Lorithan/gameboy-emu/issues/91))
 
 **Names.** The tests call two `Cartridge` methods; their visibility is the user's choice (`pub(crate)` keeps the public API at `Bus`):
 - `read(&self, addr: u16) -> u8` and `write(&mut self, addr: u16, value: u8)`, for 0000-7FFF and A000-BFFF. Other addresses are never passed. `read` takes `&self`: reads have no side effects, so DMA can use it.
@@ -106,6 +106,14 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
 - **Mooneye:** twelve `mooneye_mbc1_*` tests in `tests/cpu_rom_runner.rs`, the [manifest](../../tests/fixtures/mooneye-mbc1.json) and `tests/scripts/run-mooneye-mbc1.ps1`, which checks all 24 hashes first. The ROMs come from the already pinned archive; multicart_rom_8Mb is excluded (decision 1). Six get larger M-cycle caps (see the manifest): bits_ramg runs 6.1 million M-cycles.
 - **Validation:** against a throwaway reference in a scratch worktree, all new tests and all twelve Mooneye ROMs pass, and so does the rest of the workspace (the only failures were four fixtures whose ROMs are not in the worktree). Of 30 deliberate breaks, 29 fail at least one test; the survivor is equivalent to the reference. One break first survived (a ROM-only cartridge banked like an MBC1), and the ROM-only test was strengthened to catch it.
 - **Also required:** every existing ROM-only fixture keeps its M-cycle count.
+
+## C2 result (complete 2026-11-28)
+
+- **Implemented by the user** in `src/memory/cartridge.rs` and `src/memory.rs`, as agreed: `Cartridge` owns the ROM, the RAM (an empty `Box<[u8]>` when there is none, zero-filled otherwise) and a private `Mapper` enum (`RomOnly | Mbc1(Mbc1)`, `Mbc1` holding the four registers). The mapper only computes offsets (`rom_offset`, `ram_offset`) and register writes; `Cartridge::read` and `write` touch the bytes. The Bus and the OAM DMA source path delegate 0000-7FFF and A000-BFFF.
+- **Review** caught, before the tests ran, a RAM-enable check of `value & 0xA > 0` (bits 1 or 3, not the low nibble) and a ROM-only arm that used the address as a bank number.
+- **Regression:** `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **696, zero failed, zero ignored** (648 core, 48 frontend). fmt and workspace-wide strict Clippy pass; all nine checksum-gated fixture scripts pass, `run-mooneye-mbc1.ps1` with all twelve ROMs at the same M-cycle counts as the scratch reference (232,348 to 6,113,608).
+- **Unchanged behaviour:** every existing Mooneye fixture's M-cycle count, the demo ROM frame and picture counts and dmg-acid2's breakpoint (324,819 M-cycles, 12 frames) are identical to `32ab940`, compared line by line from the same release-build commands.
+- **Limit:** multicart_rom_8Mb is not run (decision 1).
 
 ## Saves (frontend)
 

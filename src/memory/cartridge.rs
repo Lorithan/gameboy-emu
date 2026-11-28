@@ -107,12 +107,6 @@ impl std::error::Error for CartridgeError {
     }
 }
 
-#[derive(Debug)]
-pub struct Cartridge {
-    header: Header,
-    bytes: Box<[u8]>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CgbSupport {
     DmgOnly,
@@ -304,6 +298,86 @@ impl Header {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+struct Mbc1 {
+    ram_enabled: bool,
+    bank1: u8,
+    bank2: u8,
+    mode: bool,
+}
+
+#[derive(Debug)]
+enum Mapper {
+    RomOnly,
+    Mbc1(Mbc1),
+}
+
+impl Mapper {
+    fn write(&mut self, addr: u16, value: u8) {
+        match self {
+            Mapper::RomOnly => {}
+            Mapper::Mbc1(mbc1) => match addr {
+                0x0000..0x2000 => mbc1.ram_enabled = (value & 0x0F) == 0x0A,
+                0x2000..0x4000 => mbc1.bank1 = value & 0x1F,
+                0x4000..0x6000 => mbc1.bank2 = value & 0x3,
+                0x6000..0x8000 => mbc1.mode = value & 1 != 0,
+                _ => {}
+            },
+        }
+    }
+
+    fn rom_offset(&self, addr: u16, banks: usize) -> usize {
+        let bank = match (self, addr) {
+            (Mapper::RomOnly, _) => return addr as usize,
+            (Mapper::Mbc1(m), 0x000..0x4000) => {
+                if m.mode {
+                    (m.bank2 as usize) << 5
+                } else {
+                    0
+                }
+            }
+            (Mapper::Mbc1(m), 0x4000..0x8000) => {
+                let bank1 = if m.bank1 == 0 { 1 } else { m.bank1 as usize };
+                ((m.bank2 as usize) << 5) | bank1
+            }
+            _ => 0,
+        };
+
+        let bank = bank & (banks - 1);
+
+        bank * 0x4000 + (addr as usize & 0x3FFF)
+    }
+
+    fn ram_offset(&self, addr: u16, ram_len: usize) -> Option<usize> {
+        if ram_len == 0 {
+            return None;
+        }
+        match self {
+            Mapper::RomOnly => None,
+            Mapper::Mbc1(m) => {
+                if !m.ram_enabled {
+                    return None;
+                }
+
+                let bank = if ram_len == 0x8000 && m.mode {
+                    m.bank2 as usize
+                } else {
+                    0
+                };
+                Some(bank * 0x2000 + (addr as usize - 0xA000))
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Cartridge {
+    header: Header,
+    bytes: Box<[u8]>,
+    ram: Box<[u8]>,
+    mapper: Mapper,
+}
+
 impl Cartridge {
     pub fn from_bytes(data: &[u8]) -> Result<Cartridge, CartridgeError> {
         let header = Header::parse(data)?;
@@ -315,9 +389,22 @@ impl Cartridge {
             });
         }
 
+        let (mapper, ram): (Mapper, Box<[u8]>) = match header.kind {
+            CartridgeKind::RomOnly => (Mapper::RomOnly, Box::new([])),
+            CartridgeKind::Mbc1 { ram, .. } => {
+                let ram = vec![0; ram.bytes()];
+                (Mapper::Mbc1(Default::default()), ram.into())
+            }
+        };
+
         let bytes = data.into();
 
-        Ok(Cartridge { bytes, header })
+        Ok(Cartridge {
+            bytes,
+            header,
+            mapper,
+            ram,
+        })
     }
 
     pub fn from_filepath(path: impl AsRef<Path>) -> Result<Cartridge, CartridgeError> {
@@ -332,6 +419,32 @@ impl Cartridge {
 
     pub fn header(&self) -> &Header {
         &self.header
+    }
+
+    pub fn read(&self, addr: u16) -> u8 {
+        match addr {
+            0x000..0x8000 => self.bytes[self.mapper.rom_offset(addr, self.header.rom_size.banks())],
+            0xA000..0xC000 => {
+                if let Some(offset) = self.mapper.ram_offset(addr, self.ram.len()) {
+                    self.ram[offset]
+                } else {
+                    0xFF
+                }
+            }
+            _ => 0xFF,
+        }
+    }
+
+    pub fn write(&mut self, addr: u16, value: u8) {
+        match addr {
+            0x0000..0x8000 => self.mapper.write(addr, value),
+            0xA000..0xC000 => {
+                if let Some(offset) = self.mapper.ram_offset(addr, self.ram.len()) {
+                    self.ram[offset] = value;
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn rom(&self) -> &[u8] {

@@ -134,11 +134,9 @@ impl Bus {
         }
 
         match addr {
-            0x0000..=0x7FFF => {
-                let rom = self.cart.rom();
-                rom[addr as usize]
-            }
+            0x0000..=0x7FFF => self.cart.read(addr),
             0x8000..=0x9FFF => self.ppu.read_vram((addr as usize) - 0x8000),
+            0xA000..=0xBFFF => self.cart.read(addr),
             0xC000..=0xDFFF => self.ram[(addr - 0xC000) as usize],
             0xE000..=0xFDFF => self.ram[(addr - 0xE000) as usize],
             0xFE00..=0xFE9F => self.ppu.read_oam((addr as usize) - 0xFE00),
@@ -172,7 +170,9 @@ impl Bus {
         }
 
         match addr {
+            0x0000..=0x7FFF => self.cart.write(addr, value),
             0x8000..=0x9FFF => self.ppu.write_vram((addr as usize) - 0x8000, value),
+            0xA000..=0xBFFF => self.cart.write(addr, value),
             0xC000..=0xDFFF => self.ram[(addr - 0xC000) as usize] = value,
             0xE000..=0xFDFF => self.ram[(addr - 0xE000) as usize] = value,
             0xFE00..=0xFE9F => self.ppu.write_oam((addr as usize) - 0xFE00, value),
@@ -284,11 +284,9 @@ impl Bus {
         }
 
         match addr {
-            0x0000..=0x7FFF => {
-                let rom = self.cart.rom();
-                rom[addr as usize]
-            }
+            0x0000..=0x7FFF => self.cart.read(addr),
             0x8000..=0x9FFF => self.ppu.read_vram_dma((addr as usize) - 0x8000),
+            0xA000..=0xBFFF => self.cart.read(addr),
             0xC000..=0xDFFF => self.ram[(addr - 0xC000) as usize],
             _ => 0xFF,
         }

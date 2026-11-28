@@ -1,5 +1,6 @@
 use super::{Bus, Cartridge};
 
+mod cartridge_bus;
 mod joypad;
 mod lcd_registers;
 mod oam_dma;
