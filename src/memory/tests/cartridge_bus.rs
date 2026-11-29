@@ -128,6 +128,52 @@ fn oam_dma_copies_cartridge_ram_and_the_selected_rom_bank() {
     assert_eq!(dma(&mut bus, 0x12), bank0, "from ROM bank 0 at 1200");
 }
 
+/// #95 G1: MBC3 goes through the same routing. Bank 40 is unreachable on
+/// MBC1, and an unmapped select byte reads FF for DMA as for the CPU.
+#[test]
+fn the_bus_and_oam_dma_route_an_mbc3_cartridge() {
+    let rom = image(0x13, 0x06, 0x03); // 2 MiB ROM, 32 KiB RAM, battery.
+    let (mut bus, mut reference) = pair(&rom);
+    lcd_off(&mut bus);
+    let writes: [(u16, u8); 10] = [
+        (0x2000, 0x40), // ROM bank 40
+        (0x0000, 0x0A), // RAM on
+        (0x4000, 0x02), // RAM bank 2
+        (0xA000, 0x66),
+        (0x4000, 0x08), // a clock register: unmapped without a clock
+        (0xA000, 0x77), // lost
+        (0x4000, 0x02),
+        (0x6000, 0x00), // latch sequence: no effect
+        (0x6000, 0x01),
+        (0x3FFF, 0x00), // 0 acts as 1
+    ];
+    for (step, (addr, value)) in writes.into_iter().enumerate() {
+        bus.write(addr, value);
+        reference.write(addr, value);
+        assert_bus_matches(&bus, &reference, &format!("after write {step}"));
+    }
+    assert_eq!(bus.read(0xA000), 0x66, "RAM bank 2");
+    assert_eq!(bus.cartridge().ram_writes(), 1, "only the mapped write");
+
+    bus.write(0x2000, 0x40);
+    assert_eq!(bus.read(0x4000), rom[0x40 * 0x4000], "ROM bank 40");
+    let bank40: Vec<u8> = rom[0x40 * 0x4000 + 0x1200..][..160].to_vec();
+    assert_eq!(dma(&mut bus, 0x52), bank40, "DMA from ROM bank 40");
+
+    let ram: Vec<u8> = (0..OAM_LEN).map(|index| (index as u8) ^ 0x96).collect();
+    for (index, &value) in ram.iter().enumerate() {
+        bus.write(0xA000 + index as u16, value);
+    }
+    assert_eq!(dma(&mut bus, 0xA0), ram, "DMA from RAM bank 2");
+    bus.write(0x4000, 0x0C);
+    assert_eq!(dma(&mut bus, 0xA0), vec![0xFF; 160], "DMA from select 0C");
+    assert_eq!(
+        bus.cartridge().ram_writes(),
+        1 + 160,
+        "DMA reads not counted"
+    );
+}
+
 /// #92 C3: the Bus lends its cartridge out read-only, for the frontend's
 /// saves; CPU reads and OAM DMA reads are not RAM writes.
 #[test]

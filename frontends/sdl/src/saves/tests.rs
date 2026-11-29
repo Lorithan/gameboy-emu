@@ -61,7 +61,7 @@ impl Drop for ScratchDirectory {
     }
 }
 
-/// A 32 KiB MBC1 cartridge of the given type and RAM code.
+/// A 32 KiB cartridge (MBC1 or MBC3) of the given type and RAM code.
 fn cartridge(cartridge_type: u8, ram_code: u8) -> Cartridge {
     let mut rom = vec![0; 0x8000];
     rom[0x0147] = cartridge_type;
@@ -347,6 +347,58 @@ fn an_unreadable_save_is_neither_loaded_nor_kept_open() {
         "{opened:?}"
     );
     assert!(dir.save().is_dir(), "left alone");
+}
+
+/// #95 G1: MBC3 battery saves use the C3 path unchanged (docs/tasks/MAPPERS.md,
+/// "Save API"); MBC3 without a battery has no save file.
+#[test]
+fn mbc3_saves_use_the_same_path_unchanged() {
+    for (cartridge_type, ram_code) in [(0x11, 0x00), (0x12, 0x02), (0x12, 0x03)] {
+        let dir = ScratchDirectory::create();
+        let existing = save_bytes(0x8000);
+        fs::write(dir.save(), &existing).unwrap();
+        let mut cartridge = cartridge(cartridge_type, ram_code);
+        let opened = SaveFile::open(&dir.rom(), &mut cartridge);
+        assert!(
+            matches!(opened, Ok(None)),
+            "type {cartridge_type:02X}: {opened:?}"
+        );
+        assert_eq!(fs::read(dir.save()).unwrap(), existing, "not touched");
+    }
+
+    // MBC3+RAM+BATTERY with four RAM banks: load, play, flush.
+    let dir = ScratchDirectory::create();
+    let data = save_bytes(0x8000);
+    fs::write(dir.save(), &data).unwrap();
+    let mut mbc3 = cartridge(0x13, 0x03);
+    let mut save = open(&dir, &mut mbc3);
+    assert!(mbc3.ram() == data.as_slice(), "loaded");
+    mbc3.write(0x0000, 0x0A);
+    mbc3.write(0x4000, 0x03);
+    assert_eq!(mbc3.read(0xA000), data[0x6000], "bank 3 visible");
+    mbc3.write(0x4000, 0x02);
+    mbc3.write(0xA000, !data[0x4000]);
+    save.flush(&mbc3).unwrap();
+    let written = fs::read(dir.save()).unwrap();
+    assert_eq!(written, mbc3.ram());
+    assert_eq!(written[0x4000], !data[0x4000], "bank 2, A000");
+    assert!(!dir.temp().exists());
+
+    // A save of the wrong size is refused and kept.
+    let dir = ScratchDirectory::create();
+    fs::write(dir.save(), save_bytes(0x2000)).unwrap();
+    let mut mbc3 = cartridge(0x13, 0x03);
+    match SaveFile::open(&dir.rom(), &mut mbc3) {
+        Err(OpenError::WrongSize(error)) => assert_eq!(
+            error,
+            RamLengthError {
+                actual: 0x2000,
+                expected: 0x8000
+            }
+        ),
+        other => panic!("expected WrongSize, got {other:?}"),
+    }
+    assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x2000));
 }
 
 #[test]

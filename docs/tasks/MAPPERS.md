@@ -302,6 +302,27 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
 - Software: Adjustris (CC0, MBC3+RAM+BATTERY, saves only) is pinned by hash with its licence, with a smoke test checked against its source, after implementation.
 - Manual: the user's own Pokémon Red or Blue, with a save surviving a relaunch. Nothing from it is committed. I will say before any check that opens the window.
 
+## G1 mapper result (2026-11-29)
+
+- **Agreed** by the user implementing against the contract as written.
+- **Implemented by the user:**
+  - first a pure split of `cartridge.rs` into `error.rs`, `header.rs` and `mapper.rs` (`9a692ab`, verified on its own: 735 passed, strict Clippy, all ten scripts with identical counts);
+  - then `CartridgeKind::Mbc3`, header arms for `11`-`13`, and `Mbc3` in `mapper.rs`. It holds RAMG, a seven-bit ROMB and the select byte decoded on write into a private `BankRtcSelect` (`Bank(n)` or `Unmapped`; G4 adds the clock registers). RAM banks are masked by `ram_len`.
+- **Review and the tests caught:**
+  - a full-byte RAMG;
+  - a ROMB mask of `0x8F`;
+  - `Unmapped` falling through to RAM bank 0;
+  - RAM-bank masking that handled only 32 KiB. It would have indexed past an 8 KiB RAM.
+- **Regression:**
+  - `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **751, zero failed, zero ignored**.
+  - fmt and workspace-wide strict Clippy pass.
+  - All ten fixture scripts pass, with all 60 count lines identical to the `c69ea99` baseline.
+- **Notes for later slices (not covered by G1's contract):**
+  - `battery = (type_code & 0x0F) == 3` is right for `03` and `13` but wrong for `0F`, `10` and `1B`. The G2 and G4 header tests will catch it; deciding the battery per arm avoids it.
+  - The `bank - 4` branch in `ram_offset` is redundant after the `%`.
+  - `Mapper::ram_offset` returning `None` when `ram_len == 0` will hide the clock on type `0F` in G4.
+- **Still open for G1:** Adjustris pinned with a smoke test, and the user's Pokémon Red or Blue save check.
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.

@@ -43,6 +43,27 @@ fn the_header_is_public_and_a_copy_does_not_change_the_cartridge() {
     assert!(matches!(error, CartridgeError::IncompleteHeader { .. }));
 }
 
+/// #95 G1: the MBC3 kind is public and nameable, with its three fields.
+#[test]
+fn an_mbc3_header_is_public() {
+    let mut rom = vec![0; 32_768];
+    rom[0x0147] = 0x13;
+    rom[0x0149] = 0x03;
+    let sum: i32 = rom[0x0134..=0x014C].iter().map(|&b| i32::from(b)).sum();
+    rom[0x014D] = (-sum - 25).rem_euclid(256) as u8;
+    let cartridge = Cartridge::from_bytes(&rom).expect("MBC3+RAM+BATTERY");
+    assert_eq!(
+        cartridge.header().kind,
+        CartridgeKind::Mbc3 {
+            ram: RamSize::Kib32,
+            battery: true,
+            timer: false,
+        }
+    );
+    assert!(cartridge.has_battery());
+    assert_eq!(cartridge.ram().len(), 32 * 1024);
+}
+
 #[test]
 fn public_bus_api_routes_rom_and_work_ram() {
     let mut rom = vec![0; 32_768];

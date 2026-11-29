@@ -1,7 +1,7 @@
 use crate::memory::CartridgeError;
 
-const KIB: usize = 1024;
-const MIB: usize = KIB * KIB;
+pub const KIB: usize = 1024;
+pub const MIB: usize = KIB * KIB;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CgbSupport {
@@ -108,12 +108,20 @@ impl RomSize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CartridgeKind {
     RomOnly,
-    Mbc1 { ram: RamSize, battery: bool },
+    Mbc1 {
+        ram: RamSize,
+        battery: bool,
+    },
+    Mbc3 {
+        ram: RamSize,
+        battery: bool,
+        timer: bool,
+    },
 }
 
 impl CartridgeKind {
     fn new(type_code: u8, rom: RomSize, ram: RamSize) -> Result<Self, CartridgeError> {
-        let battery = type_code == 3;
+        let battery = (type_code & 0x0F) == 3;
         match (type_code, ram) {
             (0x00, RamSize::None) if rom == RomSize::Kib32 => Ok(CartridgeKind::RomOnly),
             (0x01, RamSize::None) => Ok(CartridgeKind::Mbc1 { ram, battery }),
@@ -122,6 +130,21 @@ impl CartridgeKind {
                 Ok(CartridgeKind::Mbc1 { ram, battery })
             }
             (0x00..=0x03, _) => Err(CartridgeError::InvalidHeaderCombination {
+                cartridge_type: type_code,
+                rom_size: rom.code(),
+                ram_size: ram.code(),
+            }),
+            (0x11, RamSize::None) => Ok(CartridgeKind::Mbc3 {
+                ram,
+                battery,
+                timer: false,
+            }),
+            (0x12..=0x13, RamSize::Kib8 | RamSize::Kib32) => Ok(CartridgeKind::Mbc3 {
+                ram,
+                battery,
+                timer: false,
+            }),
+            (0x11..=0x13, _) => Err(CartridgeError::InvalidHeaderCombination {
                 cartridge_type: type_code,
                 rom_size: rom.code(),
                 ram_size: ram.code(),

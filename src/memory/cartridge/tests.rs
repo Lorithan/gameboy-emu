@@ -7,6 +7,7 @@ use std::{
 };
 
 mod mbc1;
+mod mbc3;
 mod saves;
 
 // Synthetic, non-bootable inputs; no game or boot ROM is required.
@@ -400,9 +401,25 @@ fn expected_kind(cartridge_type: u8, rom_size: u8, ram_size: u8) -> Expected {
             ram,
             battery: cartridge_type == 0x03,
         }),
+        // #95 G1 (docs/tasks/MAPPERS.md, "Accepted cartridges"): MBC3 without
+        // a clock; any ROM code 00-06, RAM only with 12/13, and no
+        // large-ROM/large-RAM exclusion.
+        (0x11, RamSize::None) => Expected::Kind(CartridgeKind::Mbc3 {
+            ram,
+            battery: false,
+            timer: false,
+        }),
+        (0x12 | 0x13, RamSize::Kib8 | RamSize::Kib32) => Expected::Kind(CartridgeKind::Mbc3 {
+            ram,
+            battery: cartridge_type == 0x13,
+            timer: false,
+        }),
         _ => Expected::Combination,
     }
 }
+
+/// Types accepted after G1: ROM-only, MBC1 and MBC3 without a clock.
+const ACCEPTED_TYPES: [u8; 7] = [0x00, 0x01, 0x02, 0x03, 0x11, 0x12, 0x13];
 
 #[test]
 fn every_rom_size_code_decodes_or_is_rejected_with_its_code() {
@@ -473,7 +490,8 @@ fn every_ram_size_code_decodes_or_is_rejected_with_its_code() {
 
 #[test]
 fn unsupported_cartridge_types_are_rejected_with_their_code() {
-    for code in 0x04..=u8::MAX {
+    // Includes the clock types 0F/10 until G4, MBC2 and MBC5.
+    for code in (0x00..=u8::MAX).filter(|code| !ACCEPTED_TYPES.contains(code)) {
         let error = Header::parse(&header_image(code, 0x00, 0x00)).expect_err("unsupported type");
         assert!(
             matches!(error, CartridgeError::UnsupportedCartridgeType { code: c } if c == code),
@@ -501,9 +519,35 @@ fn unsupported_size_codes_are_rejected_by_the_header() {
 }
 
 #[test]
+fn mbc30_sizes_and_the_clock_types_are_still_rejected_after_g1() {
+    // Decision 5: MBC30 (4 MiB ROM or 64 KiB RAM) is out. Until G2 these
+    // codes are unknown to the size types, so the size error comes first.
+    for cartridge_type in [0x11, 0x12, 0x13] {
+        let error = Header::parse(&header_image(cartridge_type, 0x07, 0x00)).unwrap_err();
+        assert!(
+            matches!(error, CartridgeError::UnsupportedRomSize { code: 0x07 }),
+            "type {cartridge_type:02X}: {error:?}"
+        );
+    }
+    let error = Header::parse(&header_image(0x13, 0x06, 0x05)).unwrap_err();
+    assert!(
+        matches!(error, CartridgeError::UnsupportedRamSize { code: 0x05 }),
+        "{error:?}"
+    );
+    // The clock arrives in G4.
+    for code in [0x0F, 0x10] {
+        let error = Header::parse(&header_image(code, 0x00, 0x00)).unwrap_err();
+        assert!(
+            matches!(error, CartridgeError::UnsupportedCartridgeType { code: c } if c == code),
+            "type {code:02X}: {error:?}"
+        );
+    }
+}
+
+#[test]
 fn every_type_size_combination_is_accepted_or_rejected_as_a_combination() {
     let mut accepted = 0;
-    for cartridge_type in 0x00..=0x03 {
+    for cartridge_type in ACCEPTED_TYPES {
         for rom_size in 0x00..=0x06 {
             for ram_size in [0x00, 0x02, 0x03] {
                 let context =
@@ -537,8 +581,9 @@ fn every_type_size_combination_is_accepted_or_rejected_as_a_combination() {
             }
         }
     }
-    // ROM-only 1; MBC1 7; MBC1+RAM and +BATTERY 7 (8 KiB) + 5 (32 KiB) each.
-    assert_eq!(accepted, 1 + 7 + 2 * (7 + 5));
+    // ROM-only 1; MBC1 7; MBC1+RAM and +BATTERY 7 (8 KiB) + 5 (32 KiB) each;
+    // MBC3 7; MBC3+RAM and +BATTERY 7 + 7 each.
+    assert_eq!(accepted, 1 + 7 + 2 * (7 + 5) + 7 + 2 * (7 + 7));
 }
 
 #[test]
