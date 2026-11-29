@@ -1,6 +1,6 @@
 # M6: common mappers
 
-**Proposed 2026-11-29; not agreed yet.** M6's gate ([plan](../PROJECT_PLAN.md)): "banking against independent models and pinned test ROMs, battery saves through the M5 path, selected software". This document proposes the architecture, the rules, the evidence and the slices. Items marked **Decision** need the user's choice, and each has a recommendation. Nothing below changes M5's agreed MBC1 behaviour.
+**Agreed 2026-11-29:** the user accepted all eight recommended decisions below, with decision 2 revised to keep the clock in step with wall time during a session as well, and with the save footer hand-encoded (no serde). The architecture is a proposal, open to the user's changes within the agreed behaviour. Each slice's test contract is agreed separately before its implementation. M6's gate ([plan](../PROJECT_PLAN.md)): "banking against independent models and pinned test ROMs, battery saves through the M5 path, selected software". Nothing below changes M5's agreed MBC1 behaviour.
 
 The user's goal sets the order: Pokémon Red and Blue need MBC3 (type `13`), Yellow needs MBC5 (`1B`), and Gold and Silver need MBC3 with the real-time clock (`10`). All are CGB-compatible (`0143 = 80`), which is already accepted and run as DMG.
 
@@ -123,7 +123,7 @@ Common to all three mappers, as for MBC1:
 
     These rules reproduce every rtc3test range case (28:63:60 ticks to 28:63:61; 60-62 minutes increment; 24-30 hours increment) and Mealybug's out-of-bounds case.
 11. **Initial state** (no save): all live and latched registers 0, running, sub-second phase 0, latch not armed (decision 6). rtc3test sets halt itself before it needs to.
-12. **Catch-up:** advancing the clock by *n* whole seconds (decision 2) is the same as *n* ticks under rule 10. It does nothing while halted, and it leaves the latched copy and the sub-second phase alone.
+12. **Advancing:** advancing the clock by *n* whole seconds (decision 2) is the same as *n* ticks under rule 10. It does nothing while halted, and it leaves the latched copy and the sub-second phase alone.
 
 ### MBC5 (types `19`-`1B`)
 
@@ -163,24 +163,27 @@ These are proposals, open to the user's changes within the agreed behaviour.
 - **External RAM is no longer just an offset.** MBC2 needs nibble reads, and MBC3 maps clock registers into A000-BFFF. Proposal: the mapper says *what* the address selects, as a small private enum (for example RAM at an offset, MBC2 RAM at an offset, an RTC register, or nothing), and `Cartridge::read`/`write` act on it. The cartridge still owns the bytes; the mapper still owns the registers. `read` stays `&self` and pure, so OAM DMA from A000-BFFF needs no special case, including from an RTC register.
 - **The clock is its own type,** owned by the MBC3 variant when the cartridge has a timer. It holds the live and latched registers, the sub-second phase and the latch state, and has no knowledge of the bus. It can be tested alone: tick, write, latch, advance.
 - **Driving the clock.** `Bus::advance_mcycle` calls the cartridge once per M-cycle, as it does the timer, the PPU and DMA. For every other cartridge this is a no-op, so **no existing fixture's M-cycle count can change**; the C2 comparison is repeated at G1, G2 and G4. Open point for G4: what emulated time does during STOP. The real crystal keeps running, and our STOP model is limited (#64).
-- **The core still does no IO and reads no host clock.** Catch-up is a number of seconds that the frontend passes in.
+- **The core still does no IO and reads no host clock.** Wall-clock sync is a number of whole seconds that the frontend passes in (decision 2), through a narrow `System` method rather than general mutable access to the cartridge.
 - **Save API.**
   - `has_battery`, `ram`, `load_ram`/`RamLengthError` and `ram_writes` keep their M5 meaning for every new mapper, so **MBC2, MBC3 and MBC5 saves without a clock need no frontend change.** G1 and G2 check this with a test, not just by assumption.
-  - The clock adds a small API in G4, names proposed there: whether there is a clock; read its live and latched registers; load them; advance by *n* seconds; and a pure encoder and decoder for the save footer (decision 3), taking the timestamp as a number.
-  - The decoder lives in the core so that a future web frontend reuses it.
+  - The clock adds a small API in G4, names proposed there: whether there is a clock; read its live and latched registers; load them; advance by *n* seconds (on the cartridge before the `System` exists, and through a narrow `System` method afterwards); and a pure encoder and decoder for the save footer (decision 3), taking the timestamp as a number.
+  - The codec lives in the core so that a future web frontend reuses it. It is hand-written with `to_le_bytes`/`from_le_bytes`, with no serde or other dependency (agreed 2026-11-29): the layout is defined by other emulators, and a serde format crate would tie it to that crate's settings.
   - Writes to RTC registers count in `ram_writes`, because they change saved state (decision 6).
 
-## Decisions (proposed; each has a recommendation)
+## Decisions (agreed 2026-11-29: all recommendations, decision 2 as revised)
 
 1. **Is MBC2 in?** Recommended: **in, as a late, independent slice (G6)** that can be dropped without touching the others.
    - For: seven Mooneye ROMs, verified on a real MBC2A, are already pinned, and the mapper is small. Its 512-byte, four-bit RAM also tests the claim that saves work unchanged for any RAM shape.
    - Against: nothing in the user's goal needs it, and **no MBC2 homebrew exists in Homebrew Hub**. A scan of all 1,260 ROM files at gbdev/database `da546b3` found no type `05` or `06`. Its software check would be waived and recorded as a limit.
-2. **How is the clock driven?** Recommended: **by emulated time, plus wall-clock catch-up between sessions.**
+2. **How is the clock driven?** Agreed: **by emulated time in the core, kept in step with wall time by the frontend.**
    - The core counts M-cycles (2^20 per second). It is deterministic, has no host clock, and can pass both RTC ROMs headless.
-   - When a save is opened, the frontend computes the seconds since the save's timestamp (0 if the host clock went backwards) and advances the clock by that much before building the `System`. This keeps M5's rule that after construction, cartridge state changes only through emulation.
-   - At normal speed, emulated time tracks wall time.
-   - **Limit:** time spent paused, or in the picker, is not counted until the next launch. Catch-up on resume could be added later through the same advance call, but it would need mutable access to the cartridge during a session.
-   - The alternative, reading wall time in the core, makes tests non-deterministic. It fails both ROMs' 1 ms tolerances under frame-paced execution, and it puts a host dependency into the core.
+   - Emulated time falls behind wall time whenever emulation stops: the pacer drops a stall longer than three frames, `unpause` starts a fresh pacer, and dragging the window on Windows or sleeping the machine stops the loop. A real cartridge's crystal keeps running even with the console off.
+   - **Sync rule (frontend):** the session keeps an anchor, a wall-clock time and an M-cycle count. On each update, the drift is wall seconds elapsed minus emulated seconds elapsed (M-cycles ÷ 2^20). When it reaches one second, the session advances the clock by the whole seconds and moves the anchor by the same amount, so the fraction carries over.
+   - **At open,** the anchor is the save's timestamp, so the time since the last save is simply drift. Catch-up between sessions and resync after a pause are one mechanism. A save with no footer, or no save, anchors at the open time.
+   - Emulated time never runs ahead, since the pacer never runs ahead of wall time, so the clock is never moved back. A host clock that went backwards gives no advance.
+   - **Core cost:** one narrow `System` method to advance the clock by whole seconds. The drift arithmetic is a pure frontend type, tested to the nanosecond like `Autosave`.
+   - **Visible effect:** after a pause or stall, the game's clock jumps forward by the lost time, as on hardware. Headless tests never use the sync.
+   - The rejected alternative, reading wall time in the core, makes tests non-deterministic. It fails both ROMs' 1 ms tolerances under frame-paced execution, and it puts a host dependency into the core.
 3. **How does clock state go into the save?** Recommended: **append the common 48-byte footer** that BGB and VBA-M write (and other emulators read):
    - five live registers (S, M, H, DL, DH), each as a little-endian `u32`;
    - the five latched registers the same way;
@@ -203,7 +206,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
    - **RTC register writes count in `ram_writes`.**
    - **At session end, a timer cartridge's save is always written** (`flush` ignores the count for it), so the footer's state and timestamp are current.
 
-   Between saves no clock-only autosave is needed. A crash loses at most the gap since the last save, and catch-up from that save's timestamp covers it, because the clock ran in step with wall time.
+   Between saves no clock-only autosave is needed. After a crash, the sync from the last save's timestamp covers the gap, because the clock ran in step with wall time.
 7. **Rumble MBC5 (`1C`-`1E`).** Recommended: **reject in M6.**
    - The motor is RAMB bit 3, so only bits 0-2 select RAM.
    - Such cartridges are mostly CGB titles.
@@ -218,19 +221,19 @@ These are proposals, open to the user's changes within the agreed behaviour.
    - Without this, the RTC evidence is rtc3test alone, which needs joypad scripting and tilemap decoding. With it, Mealybug is a plain pass/fail fixture.
    - Every existing fixture must keep its M-cycle count. The Mooneye bodies write no SB or SC, and the runner stops at `LD B,B`.
 
-## Slices (proposed issues in milestone #8)
+## Slices (milestone #8, opened 2026-11-29)
 
 Each slice gets its test contract, agreed and checked against a throwaway reference in a scratch worktree with deliberate breaks, before the user implements it. A type is accepted in the same slice that maps it, so the parser never accepts a cartridge the core cannot run.
 
 | Slice | Scope | Evidence |
 | --- | --- | --- |
-| **G1 MBC3 banking** | Header for `11`-`13`; the MBC3 mapper (rules 1-5 without the clock); the external-RAM target refactor; battery for `13` | Independent model: every ROMB value for every ROM size `00`-`06`, every RAMB/select byte, RAMG, RAM for 8 and 32 KiB, random access on every accepted combination; Bus and DMA delegation; the M5 save API over the new kinds (`load_ram` sizes, `ram_writes`, battery); unchanged M-cycle counts. Software: Adjustris (save only, 32 KiB ROM). **Manual: the user's own Pokémon Red or Blue**, where a save survives a relaunch; nothing from it is committed. |
-| **G2 MBC5** | Header for `19`-`1B`; ROM codes `07`/`08`, RAM codes `04`/`05`; the mapper | Independent model as in G1 (9-bit ROMB on every size up to 8 MiB, bank 0 selectable, RAMB 4 bits, RAMG per decision 4); updated C1 error tests; **eight Mooneye MBC5 ROMs** and **`sources-GS`** through hash-checked scripts. Software: Big2Small or 5 mazes. Manual: the user's own Pokémon Yellow. |
-| **G3 serial (minimal)** | SB/SC, internal-clock completion and the interrupt (decision 8) | Local tests for every SC bit, completion timing, SB `FF` and IF bit 3, and no completion on an external clock; every fixture's M-cycle count unchanged. |
-| **G4 RTC core** | Header for `0F`/`10`; the clock (rules 6-12); ticking from `Bus::advance_mcycle`; the clock API and the footer codec (decisions 2, 3, 6) | Independent model of rules 6-12: tick tables, invalid values, carry stickiness, halt and sub-second behaviour, latch arming, catch-up equal to repeated ticks; codec round trips for 44 and 48 bytes; **Mealybug `mbc3_rtc`**, and **rtc3test**'s three suites run headless with a joypad script and a tilemap check (no red tiles; every expected line passes). |
-| **G5 RTC saves (frontend)** | `.sav` with the footer: read 0/44/48, write 48, catch-up at open, an always-write `flush` for timer cartridges | `saves` tests in the C3 style (sizes, a clock moved backwards, catch-up arithmetic, wrong sizes never overwritten); manual: the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat, with the clock moving on across a relaunch. |
-| **G6 MBC2** (decision 1) | Header for `05`/`06`; the mapper; four-bit RAM | Independent model (A8 selection over all of 0000-3FFF, nibble RAM, echoes); the 512-byte save through the unchanged frontend path; **seven Mooneye MBC2 ROMs**. No software exists (limit). |
-| **G7 software and review** | Pin the chosen homebrew with licences; headless smoke tests checked against each game's source, as in C4; play-throughs; M6 completion review | Hash-pinned manifests; smoke tests; the user's play-throughs; the review. |
+| **G1 MBC3 banking** [#95](https://github.com/Lorithan/gameboy-emu/issues/95) | Header for `11`-`13`; the MBC3 mapper (rules 1-5 without the clock); the external-RAM target refactor; battery for `13` | Independent model: every ROMB value for every ROM size `00`-`06`, every RAMB/select byte, RAMG, RAM for 8 and 32 KiB, random access on every accepted combination; Bus and DMA delegation; the M5 save API over the new kinds (`load_ram` sizes, `ram_writes`, battery); unchanged M-cycle counts. Software: Adjustris (save only, 32 KiB ROM). **Manual: the user's own Pokémon Red or Blue**, where a save survives a relaunch; nothing from it is committed. |
+| **G2 MBC5** [#96](https://github.com/Lorithan/gameboy-emu/issues/96) | Header for `19`-`1B`; ROM codes `07`/`08`, RAM codes `04`/`05`; the mapper | Independent model as in G1 (9-bit ROMB on every size up to 8 MiB, bank 0 selectable, RAMB 4 bits, RAMG per decision 4); updated C1 error tests; **eight Mooneye MBC5 ROMs** and **`sources-GS`** through hash-checked scripts. Software: Big2Small or 5 mazes. Manual: the user's own Pokémon Yellow. |
+| **G3 serial (minimal)** [#97](https://github.com/Lorithan/gameboy-emu/issues/97) | SB/SC, internal-clock completion and the interrupt (decision 8) | Local tests for every SC bit, completion timing, SB `FF` and IF bit 3, and no completion on an external clock; every fixture's M-cycle count unchanged. |
+| **G4 RTC core** [#98](https://github.com/Lorithan/gameboy-emu/issues/98) | Header for `0F`/`10`; the clock (rules 6-12); ticking from `Bus::advance_mcycle`; the clock API, the `System` advance method and the hand-written footer codec (decisions 2, 3, 6) | Independent model of rules 6-12: tick tables, invalid values, carry stickiness, halt and sub-second behaviour, latch arming, advancing equal to repeated ticks; codec round trips and literal bytes for 44 and 48; **Mealybug `mbc3_rtc`**, and **rtc3test**'s three suites run headless with a joypad script and a tilemap check (no red tiles; every expected line passes). |
+| **G5 RTC saves and sync (frontend)** [#99](https://github.com/Lorithan/gameboy-emu/issues/99) | `.sav` with the footer: read 0/44/48, write 48, an always-write `flush` for timer cartridges; the wall-clock sync anchored at the save's timestamp (decision 2) | `saves` tests in the C3 style (sizes, wrong sizes never overwritten); a pure sync type tested to the nanosecond (whole-second steps, carried fractions, pauses, a host clock moved backwards); manual: the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat, with the clock moving on across a relaunch. |
+| **G6 MBC2** [#100](https://github.com/Lorithan/gameboy-emu/issues/100) (decision 1) | Header for `05`/`06`; the mapper; four-bit RAM | Independent model (A8 selection over all of 0000-3FFF, nibble RAM, echoes); the 512-byte save through the unchanged frontend path; **seven Mooneye MBC2 ROMs**. No software exists (limit). |
+| **G7 software and review** [#101](https://github.com/Lorithan/gameboy-emu/issues/101) | Pin the chosen homebrew with licences; headless smoke tests checked against each game's source, as in C4; play-throughs; M6 completion review | Hash-pinned manifests; smoke tests; the user's play-throughs; the review. |
 
 ## Homebrew candidates
 
