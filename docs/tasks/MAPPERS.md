@@ -235,6 +235,73 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
 | **G6 MBC2** [#100](https://github.com/Lorithan/gameboy-emu/issues/100) (decision 1) | Header for `05`/`06`; the mapper; four-bit RAM | Independent model (A8 selection over all of 0000-3FFF, nibble RAM, echoes); the 512-byte save through the unchanged frontend path; **seven Mooneye MBC2 ROMs**. No software exists (limit). |
 | **G7 software and review** [#101](https://github.com/Lorithan/gameboy-emu/issues/101) | Pin the chosen homebrew with licences; headless smoke tests checked against each game's source, as in C4; play-throughs; M6 completion review | Hash-pinned manifests; smoke tests; the user's play-throughs; the review. |
 
+## G1 test contract (proposed 2026-11-29, [#95](https://github.com/Lorithan/gameboy-emu/issues/95))
+
+**Names.** G1 adds no public method. Everything goes through the existing `Cartridge` API (`from_bytes`, `header`, `read`, `write`, `rom`, `ram`, `load_ram`, `ram_writes`, `has_battery`) and the Bus.
+- `CartridgeKind` gains `Mbc3 { ram: RamSize, battery: bool, timer: bool }`, public and with the derives of the other variants. `timer` is always `false` in G1; G4 accepts `0F`/`10` with `true`.
+- The private mapper internals are the user's choice, including the external-RAM target enum from "Proposed architecture". G1 doesn't strictly need it (an offset or nothing still suffices without the clock), so it may wait until G4.
+
+**Behaviour pinned** (MBC3 rules 1-5, "Accepted cartridges"):
+- **Types `11`, `12` and `13` are accepted** with ROM codes `00`-`06`.
+  - `11` needs RAM code `00`.
+  - `12` and `13` need `02` or `03`.
+  - There is no MBC1-style rule against a large ROM with a large RAM.
+  - Any other RAM code for these types is `InvalidHeaderCombination`.
+  - `0F` and `10` remain `UnsupportedCartridgeType`, and ROM `07` and RAM `05` remain unsupported size codes (MBC30, decision 5).
+- **Battery:** only type `13`. **RAM:** the header size, zero-filled. `load_ram` takes exactly that size.
+- **RAMG:** 0000-1FFF, low nibble `A`.
+- **ROMB:** 2000-3FFF, seven bits. Zero acts as 1, checked before masking to the ROM size. 0000-3FFF is always bank 0.
+- **Select byte:** 4000-5FFF, the full byte.
+  - `00`-`07` choose RAM bank `value mod bank count`.
+  - Every other value, including `08`-`0C`, is unmapped: reads `FF`, writes ignored and not counted.
+- **6000-7FFF** has no effect without a clock.
+- **Initial state:** bank 1 at 4000-7FFF, RAM disabled, select `00`.
+
+**Tests,** written ahead of implementation:
+- `src/memory/cartridge/tests/mbc3.rs` (12), against an independent model of the rules above:
+  - the initial state on all 35 accepted combinations;
+  - every ROMB byte on every ROM size, under six select and latch values;
+  - 14 literal bank numbers: `20`/`40`/`60` reachable, `80` → 1, `40` on 1 MiB → 0, and others;
+  - every RAMG byte at three addresses;
+  - every select byte on 32 KiB, 8 KiB and no RAM;
+  - every value written to 6000 and 7FFF, including `00`→`01`;
+  - disabled RAM kept;
+  - 4,000 random accesses on each of the 35 combinations, checking reads, the write count, the final RAM and an unchanged ROM;
+  - the battery and RAM size;
+  - the bank order of `ram()` and loads seen through every select value;
+  - exact-size `load_ram` with wrong sizes changing nothing;
+  - `ram_writes` with disabled, register, unmapped and no-RAM cases.
+- `src/memory/cartridge/tests.rs`:
+  - the C1 combination test now covers types `11`-`13` (67 accepted);
+  - the unsupported-type test skips the accepted types;
+  - +1 test pins MBC30 and the clock types as rejected for now.
+- `src/memory/tests/cartridge_bus.rs` (+1): MBC3 through the Bus against an identically driven cartridge; OAM DMA from ROM bank `40`, from RAM bank 2 and from an unmapped select (`FF`); DMA reads not counted.
+- `frontends/sdl/src/saves/tests.rs` (+1): MBC3 saves through the **unchanged** C3 path: no save file for `11`/`12` (file untouched); a 32 KiB type `13` save loaded, a change in bank 2 flushed; a wrong size refused and kept.
+- `tests/core_api.rs` (+1): `CartridgeKind::Mbc3` is public and nameable.
+
+**Validation:**
+- Against a throwaway reference in a scratch worktree, the whole workspace passes: **690 passed, 0 failed, 61 ignored** (735 + 16 new; the ignored are the ROM fixtures). Strict Clippy passes on all targets.
+- **All 28 deliberate breaks fail at least one test, and none fails only by not compiling.** The breaks covered:
+  - RAMG as a full byte, any non-zero value, or 0000-0FFF only;
+  - ROMB as 5 or 8 bits, or 2000-2FFF only;
+  - the zero check after masking, or no 0-to-1 rule;
+  - MBC1's unreachable `20`/`40`/`60`;
+  - 0000-3FFF following the bank;
+  - the clock range mapping RAM, nothing ever unmapped, only `00`-`03` mapped, the select stored as 3 bits, or 4000-4FFF only;
+  - RAM banks unmasked or ignored, or a 4 KiB offset;
+  - the latch writing the select or toggling RAM;
+  - a battery on `12`;
+  - `11` with RAM, or `12` without;
+  - MBC1's large-ROM rule;
+  - `timer: true`;
+  - RAM always 32 KiB, or a load size of 32 KiB;
+  - MBC3 mapped as MBC1.
+
+**Also required at review:**
+- Every existing fixture keeps its M-cycle count. The baseline at `c69ea99`, which is docs-only since `52e6299`, ran all ten scripts on 2026-11-29: all pass, 60 count lines recorded.
+- Software: Adjustris (CC0, MBC3+RAM+BATTERY, saves only) is pinned by hash with its licence, with a smoke test checked against its source, after implementation.
+- Manual: the user's own Pokémon Red or Blue, with a save surviving a relaunch. Nothing from it is committed. I will say before any check that opens the window.
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.
