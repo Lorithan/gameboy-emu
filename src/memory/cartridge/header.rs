@@ -121,13 +121,23 @@ pub enum CartridgeKind {
 
 impl CartridgeKind {
     fn new(type_code: u8, rom: RomSize, ram: RamSize) -> Result<Self, CartridgeError> {
-        let battery = (type_code & 0x0F) == 3;
         match (type_code, ram) {
             (0x00, RamSize::None) if rom == RomSize::Kib32 => Ok(CartridgeKind::RomOnly),
-            (0x01, RamSize::None) => Ok(CartridgeKind::Mbc1 { ram, battery }),
-            (0x02 | 0x03, RamSize::Kib8) => Ok(CartridgeKind::Mbc1 { ram, battery }),
-            (0x02 | 0x03, RamSize::Kib32) if rom <= RomSize::Kib512 => {
-                Ok(CartridgeKind::Mbc1 { ram, battery })
+            (0x01, RamSize::None) => Ok(CartridgeKind::Mbc1 {
+                ram,
+                battery: false,
+            }),
+            (0x02, RamSize::Kib8) => Ok(CartridgeKind::Mbc1 {
+                ram,
+                battery: false,
+            }),
+            (0x03, RamSize::Kib8) => Ok(CartridgeKind::Mbc1 { ram, battery: true }),
+            (0x02, RamSize::Kib32) if rom <= RomSize::Kib512 => Ok(CartridgeKind::Mbc1 {
+                ram,
+                battery: false,
+            }),
+            (0x03, RamSize::Kib32) if rom <= RomSize::Kib512 => {
+                Ok(CartridgeKind::Mbc1 { ram, battery: true })
             }
             (0x00..=0x03, _) => Err(CartridgeError::InvalidHeaderCombination {
                 cartridge_type: type_code,
@@ -136,12 +146,17 @@ impl CartridgeKind {
             }),
             (0x11, RamSize::None) => Ok(CartridgeKind::Mbc3 {
                 ram,
-                battery,
+                battery: false,
                 timer: false,
             }),
-            (0x12..=0x13, RamSize::Kib8 | RamSize::Kib32) => Ok(CartridgeKind::Mbc3 {
+            (0x12, RamSize::Kib8 | RamSize::Kib32) => Ok(CartridgeKind::Mbc3 {
                 ram,
-                battery,
+                battery: false,
+                timer: false,
+            }),
+            (0x13, RamSize::Kib8 | RamSize::Kib32) => Ok(CartridgeKind::Mbc3 {
+                ram,
+                battery: true,
                 timer: false,
             }),
             (0x11..=0x13, _) => Err(CartridgeError::InvalidHeaderCombination {

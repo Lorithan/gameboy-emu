@@ -317,10 +317,10 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
   - `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **751, zero failed, zero ignored**.
   - fmt and workspace-wide strict Clippy pass.
   - All ten fixture scripts pass, with all 60 count lines identical to the `c69ea99` baseline.
-- **Notes for later slices (not covered by G1's contract):**
-  - `battery = (type_code & 0x0F) == 3` is right for `03` and `13` but wrong for `0F`, `10` and `1B`. The G2 and G4 header tests will catch it; deciding the battery per arm avoids it.
-  - The `bank - 4` branch in `ram_offset` is redundant after the `%`.
-  - `Mapper::ram_offset` returning `None` when `ram_len == 0` will hide the clock on type `0F` in G4.
+- **Clean-up by the user** (same day; 751 passed, fmt and strict Clippy clean):
+  - the battery is now set per header arm instead of `(type_code & 0x0F) == 3`, which would have been wrong for `0F`, `10` and `1B`;
+  - the redundant `bank - 4` branch is removed.
+- **Note for G4:** `Mapper::ram_offset` returning `None` when `ram_len == 0` will hide the clock on type `0F`.
 - **Still open for G1:** Adjustris pinned with a smoke test, and the user's Pokémon Red or Blue save check.
 
 ## Homebrew candidates

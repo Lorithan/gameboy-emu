@@ -1,5 +1,3 @@
-use crate::memory::cartridge::KIB;
-
 #[derive(Debug)]
 pub(super) enum Mapper {
     RomOnly,
@@ -153,13 +151,7 @@ impl Mbc3 {
         }
 
         let bank = match self.select {
-            BankRtcSelect::Bank(bank) => {
-                if ram_len <= 32 * KIB && bank > 3 {
-                    bank - 4
-                } else {
-                    bank
-                }
-            }
+            BankRtcSelect::Bank(bank) => bank,
             BankRtcSelect::Unmapped => return None,
         };
 
