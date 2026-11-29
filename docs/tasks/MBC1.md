@@ -115,6 +115,56 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
 - **Unchanged behaviour:** every existing Mooneye fixture's M-cycle count, the demo ROM frame and picture counts and dmg-acid2's breakpoint (324,819 M-cycles, 12 frames) are identical to `32ab940`, compared line by line from the same release-build commands.
 - **Limit:** multicart_rom_8Mb is not run (decision 1).
 
+## C3 core test contract (agreed 2026-11-28, [#92](https://github.com/Lorithan/gameboy-emu/issues/92))
+
+**Names.** All `pub`, since the frontend uses them:
+- `Cartridge::has_battery(&self) -> bool`: true exactly for type `03`.
+- `Cartridge::ram(&self) -> &[u8]`: the whole RAM, bank 0 first (bank *n*'s A000-BFFF is `ram()[n * 0x2000..][..0x2000]`), the usual `.sav` layout. Empty without RAM.
+- `Cartridge::load_ram(&mut self, data: &[u8]) -> Result<(), RamLengthError>`:
+  - The length must equal `ram().len()`; a cartridge without RAM accepts only an empty slice.
+  - On success, every byte is replaced.
+  - On error, nothing changes.
+  - It never changes the mapper registers or `ram_writes()`, so a load is not a write.
+  - It works with or without a battery. Loading only battery saves is the frontend's choice.
+- `Cartridge::ram_writes(&self) -> u64`: 0 at start, plus one (wrapping) for every write that reaches RAM, including one that stores the byte already there. Writes while RAM is disabled, writes on a cartridge without RAM, register writes and reads do not count, and neither do OAM DMA reads.
+- `RamLengthError { pub actual: usize, pub expected: usize }`: its own type, not a `CartridgeError` variant, because `load_ram` fails only this way and the frontend handles it differently from a bad ROM. It derives `Debug`, `Clone`, `Copy`, `PartialEq` and `Eq`, and implements `Display` (showing both lengths) and `std::error::Error` with no source. It is exported from `memory`.
+- `Bus::cartridge(&self) -> &Cartridge` (visibility the user's choice; the tests are in the crate) and `System::cartridge(&self) -> &Cartridge` (`pub`).
+  - Access is read-only. The frontend calls `load_ram` before building the `System`, and after that RAM changes only through emulated writes.
+
+**Tests,** written ahead of implementation:
+- `src/memory/cartridge/tests/saves.rs` (11), each over every accepted MBC1 combination unless noted:
+  - only type `03` has a battery;
+  - RAM has the header size and starts zeroed;
+  - the bank layout of `ram()`, for 32 KiB and for 8 KiB with BANK2 set;
+  - `load_ram`:
+    - replaces every byte, and reads see it in every bank;
+    - leaves RAM disabled;
+    - a second load replaces the first;
+    - with no RAM, only an empty save is accepted;
+    - every other length (0, 1, ±1, double, 2, 8, 32 and 64 KiB) gives the exact error and changes nothing;
+    - leaves the count and the registers alone;
+  - `ram_writes`:
+    - literal cases: disabled, registers, repeated values, reads, re-disabled;
+    - no count without RAM;
+    - 3,000 random accesses per combination against an independent count;
+  - the error's traits and message.
+- `src/memory/tests/cartridge_bus.rs` (+1): `Bus::cartridge` and the count through the Bus, with CPU and DMA reads not counted.
+- `tests/core_api.rs` (+1): a public-API run in which a save is loaded, a program enables RAM and writes A000 and BFFF, and `System::cartridge` shows the RAM, a count of 2, the battery and the title.
+- **Validation:** against a throwaway reference in a scratch worktree, all new tests pass, as do the rest of the workspace and strict Clippy. All 18 deliberate breaks fail at least one test, and none fails only because it doesn't compile. The breaks covered:
+  - counting disabled writes, register writes or only changed bytes;
+  - setting the count instead of adding;
+  - a load that counts or resets the count;
+  - partial or short loads accepted;
+  - an empty load accepted;
+  - swapped error fields;
+  - a battery from RAM alone, or on ROM-only;
+  - a load that enables RAM or resets the mapper;
+  - `ram()` returning bank 0 only;
+  - a message without the actual length;
+  - reversed banks on load;
+  - swapped RAM banks.
+- **Not tested:** the count wrapping past `u64::MAX`, which would take 2^64 writes.
+
 ## Saves (frontend)
 
 - **Where:** next to the ROM, same stem, `.sav`: raw RAM bytes, the format other emulators use, so saves move between them (decision 4).
