@@ -32,7 +32,7 @@
 - **Carried over from M4:**
   - the scanline renderer and the unmodelled DMG quirks;
   - [#78](https://github.com/Lorithan/gameboy-emu/issues/78), the OAM corruption bug and FEA0-FEFF reads;
-  - no APU, which is M6;
+  - no APU, which is now M7;
   - skipping the boot ROM;
   - the M3 limits.
 

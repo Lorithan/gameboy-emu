@@ -2,11 +2,11 @@
 
 Proposed and agreed 2026-11-22, including the layout, behaviour, two-phase pacing and static linking below. Remaining question 2 (the demo ROM) is still open; issues F1-F4 are #85-#88. The user implements the frontend and the workspace change; the assistant owns tests, fixture wiring, review and documentation.
 
-M4's gate needs "desktop input … and an agreed ROM-only interactive demo". The core already renders frames ([rendering](RENDERING.md)), accepts buttons (`System::set_button`) and leaves pacing to the host. This document covers the program that shows those frames in a window and feeds the keyboard into the core. Audio is M6.
+M4's gate needs "desktop input … and an agreed ROM-only interactive demo". The core already renders frames ([rendering](RENDERING.md)), accepts buttons (`System::set_button`) and leaves pacing to the host. This document covers the program that shows those frames in a window and feeds the keyboard into the core. Audio is M7 (M6 until the 2026-11-29 renumbering).
 
 ## Agreed (2026-11-22)
 
-1. **SDL3, through the `sdl3` crate,** pinned to an exact version. All SDL code stays in the frontend crate, so binding upgrades touch nothing else. SDL3 has everything the frontend and M6 audio need: a window, streaming textures, vsync and timers, keyboard and gamepad events, and audio streams. The Rust wrapper is pre-1.0 and still changing its API; `sdl3-sys` is the complete low-level fallback. This replaces the earlier SDL2 plan.
+1. **SDL3, through the `sdl3` crate,** pinned to an exact version. All SDL code stays in the frontend crate, so binding upgrades touch nothing else. SDL3 has everything the frontend and M7 audio need: a window, streaming textures, vsync and timers, keyboard and gamepad events, and audio streams. The Rust wrapper is pre-1.0 and still changing its API; `sdl3-sys` is the complete low-level fallback. This replaces the earlier SDL2 plan.
 2. **A Cargo workspace.** The emulator core stays a library with no platform dependencies. Each frontend is its own crate: SDL now, web later (`wasm32-unknown-unknown` with `wasm-bindgen`; canvas, browser key events, WebAudio).
 
 ## Agreed design
@@ -26,9 +26,9 @@ M4's gate needs "desktop input … and an agreed ROM-only interactive demo". The
 | Window | 160×144 at integer scale 4 by default (640×576), resizable. The picture keeps integer scaling, centred, with nearest-neighbour filtering. |
 | Colours | Greyscale FF, AA, 55, 00 for shades 0-3, the values dmg-acid2 uses, so screenshots compare directly. Other palettes can come later. |
 | Presenting | Present whenever `frames_completed()` changes; between frames the window keeps the last image. While the LCD is off, the blank frame the core published is shown. |
-| Pacing | Vsync off, in two phases behind one small pacing boundary, such as a `Pacer` that answers whether another frame may run. **Until M6, a timer:** 70,224 dots per frame at 4,194,304 Hz is about 59.73 frames per second; the loop runs the core for the elapsed real time, capped so a stall does not cause a burst of catch-up, then sleeps. **From M6, the audio queue** (the user's suggestion): samples generated from emulated time go into an `SDL_AudioStream`, and the core runs only while the queue holds less than a target of about 2-3 frames of audio. Audio is then the master clock, so sound never stutters. The timer stays as the fallback with no audio device. A 60 Hz vsync would run about 0.5% fast and drift against audio. |
+| Pacing | Vsync off, in two phases behind one small pacing boundary, such as a `Pacer` that answers whether another frame may run. **Until M7, a timer:** 70,224 dots per frame at 4,194,304 Hz is about 59.73 frames per second; the loop runs the core for the elapsed real time, capped so a stall does not cause a burst of catch-up, then sleeps. **From M7, the audio queue** (the user's suggestion): samples generated from emulated time go into an `SDL_AudioStream`, and the core runs only while the queue holds less than a target of about 2-3 frames of audio. Audio is then the master clock, so sound never stutters. The timer stays as the fallback with no audio device. A 60 Hz vsync would run about 0.5% fast and drift against audio. |
 | Keys | Arrows: D-pad. X: A. Z: B. Enter: Start. Right Shift or Backspace: Select. Esc or closing the window: quit. Key repeat is ignored; each key sends one press and one release to `set_button`. |
-| Not included | Audio (M6), save states, rebinding, gamepads, debug views, fast-forward. |
+| Not included | Audio (M7), save states, rebinding, gamepads, debug views, fast-forward. |
 
 ### Testing
 
