@@ -322,7 +322,16 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
   - the redundant `bank - 4` branch is removed.
 - **Note for G4:** `Mapper::ram_offset` returning `None` when `ram_len == 0` will hide the clock on type `0F`.
 - **Manual (2026-11-29):** the user played their own copy of Pokémon (MBC3+RAM+BATTERY) in the window, got through a battle, saved, quit and relaunched; the save loaded. This was a short check, not a play-through. Nothing from the user's copy is in the repository.
-- **Still open for G1:** Adjustris pinned with a smoke test.
+- **Software (2026-11-29): Adjustris v1.1**, pinned in [mbc3-software.json](../../tests/fixtures/mbc3-software.json):
+  - **The ROM** is the upstream release asset. Its git blob equals the `adjustris.gb` committed at the `v1.1` tag (`b1ac0b2`), and its LICENSE (CC0) and README match their blobs there. The Homebrew Hub copy is a different build and isn't used.
+  - **Three smoke tests** in `tests/mbc3_software.rs`, run by `tests/scripts/run-mbc3-software.ps1` after it checks the hashes. Expectations come from the source (`InitSRAM`, `SaveRef`, `Null_Piece_Set`, `mem_Set`/`mem_Copy`), not from this emulator:
+    1. a fresh boot leaves exactly `InitSRAM`'s layout in A000-A0C0, after exactly 193 writes;
+    2. a valid save is unchanged after 600 frames, with zero writes;
+    3. a save whose last ID byte differs is reinitialised with 193 writes, and the bytes past A0C0 are kept.
+  - **All three passed on the first run.** In a scratch worktree, never mapping MBC3 RAM failed tests 1 and 3, and RAM reads returning `FF` (writes still landing) failed test 2.
+  - **Limit:** the ROM is 32 KiB, so this exercises MBC3 saves, not ROM banking. ROM banking rests on the local model and the user's Pokémon check.
+- **Regression:** 754 passed with `--include-ignored`, zero failed (690 passed and 64 ignored without fixtures). fmt and strict Clippy pass; run-mbc3-software.ps1 passes. No production code changed after the fixture-count comparison above.
+- **G1 is complete.**
 
 ## Homebrew candidates
 

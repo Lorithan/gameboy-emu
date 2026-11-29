@@ -1,6 +1,6 @@
 # Testing and ROM evidence
 
-Latest fixture-inclusive regression, #93 C4 MBC1 software on 2026-11-29: **735 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace (664 core, 71 frontend), including 58 hash-verified gated external fixtures (dmg-acid2 among them), the demo ROM smoke tests and the PPU calibration probe. Formatting and workspace-wide strict Clippy pass. All ten checksum-gated fixture scripts pass, including the new run-mbc1-software.ps1. Results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
+Latest fixture-inclusive regression, #95 G1 MBC3 banking on 2026-11-29: **754 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 690 and ignores 64. Formatting and workspace-wide strict Clippy pass. All eleven checksum-gated fixture scripts pass, including the new run-mbc3-software.ps1 ([G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29)). M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
 
 ## Frontend F5: opening a ROM from the window (#89)
 
@@ -228,7 +228,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-An ordinary fixture-free checkout explicitly ignores 46 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
+An ordinary fixture-free checkout explicitly ignores 64 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-reg-f.ps1
@@ -239,6 +239,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-cp
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-oam-dma.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mbc1.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc1-software.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-dmg-acid2.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-demo-roms.ps1
 ```

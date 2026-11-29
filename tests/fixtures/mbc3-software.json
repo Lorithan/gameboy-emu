@@ -1,0 +1,30 @@
+{
+    "purpose": "#95 G1 MBC3 software. Not redistributed: the ROM and licence files stay under target/test-roms.",
+    "roms": [
+        {
+            "id": "adjustris",
+            "role": "G1: MBC3+RAM+BATTERY saves (32 KiB ROM, so no ROM banking is exercised)",
+            "title": "Adjustris v1.1 by Dave VanEe (tbsp), a falling-block puzzle game with a piece editor; header title ADJUSTRIS V1.1",
+            "repository": "https://github.com/tbsp/Adjustris",
+            "repository_commit": "b1ac0b219725cc58c5e8c5fce231534e895062e8",
+            "repository_tag": "v1.1",
+            "source": "The v1.1 GitHub release asset adjustris.gb (published 2017-10-15). Its git blob equals the adjustris.gb committed at the v1.1 tag, so the binary is tied to the source at that commit. Later commits (a101fdf 'Fixed infinite loop on startup in GB Online') are not part of this build. The Homebrew Hub copy (gbdev/database da546b3, entries/adjustris/adjustris.gb) is a different file (sha256 47F1FA0B...) and is not used.",
+            "file": "adjustris/adjustris.gb",
+            "url": "https://github.com/tbsp/Adjustris/releases/download/v1.1/adjustris.gb",
+            "git_blob_sha": "9be680ec5b8398ebfe8519abddf77cd0dd125a3c",
+            "sha256": "B6C8AFFE6D906419CFC99FF459718F33A1868AF03254A2F65CEA2A9430394712",
+            "header": "title ADJUSTRIS V1.1, CGB flag 00, cartridge type 13 (MBC3+RAM+BATTERY), ROM size 00 (32 KiB), RAM size 02 (8 KiB)",
+            "license": "CC0 1.0 Universal (LICENSE.md; the README's License section dedicates the work to the public domain). Database entry: no licence field, tag Open Source.",
+            "license_file": "adjustris/LICENSE.md",
+            "license_url": "https://raw.githubusercontent.com/tbsp/Adjustris/b1ac0b219725cc58c5e8c5fce231534e895062e8/LICENSE.md",
+            "license_git_blob_sha": "ac4432845f65a7dffc23147205864ecd8f1a10a1",
+            "license_sha256": "81024528D0D900AB1D46CFBF506056C0ECD4E3CA88CA658DB3C4F78D53B57243",
+            "readme_file": "adjustris/README.md",
+            "readme_url": "https://raw.githubusercontent.com/tbsp/Adjustris/b1ac0b219725cc58c5e8c5fce231534e895062e8/README.md",
+            "readme_git_blob_sha": "68d4851436f25c04f9c5cec8811a87a1dade7a8d",
+            "readme_sha256": "CB0CBE167BAD89DC79E1E0E9367855DEC43356F67F5F27BF5622B5B9660295D7",
+            "save_layout_source": "src/init.asm InitSRAM, src/main.asm (SECTION \"Saved Data\",SRAM; SaveRef), src/room_editor/room_editor.asm Null_Piece_Set, src/engine/memory.asm mem_Set/mem_Copy, all at the pinned commit",
+            "verification": "The ROM, LICENSE.md and README.md match their git blobs at the pinned commit. The ROM is the author's release build, not rebuilt here (RGBDS). Checked 2026-11-29."
+        }
+    ]
+}
