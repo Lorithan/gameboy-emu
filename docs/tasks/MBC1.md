@@ -178,6 +178,77 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
   - `load_ram` works out the expected size from the header. `self.ram.len()` is already that size, and `copy_from_slice` would reuse the buffer instead of allocating a new one.
 - **Next:** the frontend half (`.sav` loading and writing, the save timing, and the title in the window).
 
+## C3 frontend test contract (agreed 2026-11-28, [#92](https://github.com/Lorithan/gameboy-emu/issues/92))
+
+**A new `saves` module** (`frontends/sdl/src/saves.rs`), with no SDL in it:
+- **`save_path(rom: &Path) -> PathBuf`** gives the same folder and stem as the ROM, with the extension `.sav` (`my.game.gb` → `my.game.sav`, `noextension` → `noextension.sav`).
+- **`temp_path(save: &Path) -> PathBuf`** appends `.tmp` (`tobu.sav` → `tobu.sav.tmp`).
+- **`write_save(path: &Path, data: &[u8]) -> io::Result<()>`:**
+  - writes the temporary file, calls `sync_all`, then renames it over `path`;
+  - a stale temporary file is overwritten;
+  - on any error, it removes the temporary file and leaves `path` as it was.
+- **Constants:** `QUIET` (2 s), `MAX_DELAY` (10 s) and `RETRY` (10 s), all `Duration`.
+- **`Autosave`**, a pure timer driven by `ram_writes()` values and `Instant`s:
+  - `new(writes)`: nothing is unsaved.
+  - `observe(writes, now)`: a different count is a change at `now`. The same count is not a change.
+  - `due(now) -> bool`: true when there are unsaved changes and either:
+    - `now` is at least `QUIET` after the last change, or
+    - `now` is at least `MAX_DELAY` after the first change since the last save. This cap is for games that write RAM constantly.
+
+    After a failure, it is instead true exactly when `now` is at least `RETRY` after the failure. Changes during that wait don't bring the retry forward.
+  - `saved()`: everything observed is now saved. It clears the cap and any retry wait.
+  - `failed(now)`: starts the retry wait.
+- **`OpenError`:** `WrongSize(RamLengthError)` or `Unreadable(io::Error)`. It derives `Debug`, and its `Display` shows both lengths or the I/O error.
+- **`SaveFile`** derives `Debug`:
+  - `open(rom: &Path, cartridge: &mut Cartridge) -> Result<Option<SaveFile>, OpenError>`:
+    - no battery gives `Ok(None)`, and the file is never read or written;
+    - a missing `.sav` gives fresh RAM, and the file isn't created until there is something to save;
+    - the right size is loaded into RAM;
+    - a wrong size or an unreadable file gives `Err`. Nothing is loaded, and since there is no `SaveFile`, nothing can overwrite that file this session.
+  - `path(&self) -> &Path`.
+  - `tick(&mut self, cartridge: &Cartridge, now: Instant) -> io::Result<bool>`:
+    - observes the count;
+    - writes when the timer is due;
+    - returns `Ok(true)` when it wrote;
+    - on an error, starts the retry wait and returns the error.
+  - `flush(&mut self, cartridge: &Cartridge) -> io::Result<()>`: the end-of-session write. It writes only when there are writes not yet saved, whether or not the timer is due.
+- **`session::window_title(title: Option<&str>, file_stem: &str) -> String`** gives `"TITLE - gameboy-emu"`, falling back to the file stem.
+
+**Session wiring** (manual check, no unit tests):
+- `Session` takes the ROM path, opens the save before building the `System`, and calls `tick` once per `update`.
+- It calls `flush` at every session end: Esc, opening another ROM, an emulation error, Quit and closing the window. The end-of-session save is an explicit call, not `Drop`, so its error can be shown.
+- **Errors:**
+  - while running, an open error or a failed autosave shows as a notice in the window for a few seconds;
+  - a failed final save shows on the picker;
+  - on Quit, it goes to stderr.
+- The window title uses `window_title`.
+
+**Tests,** written ahead of implementation: `frontends/sdl/src/saves/tests.rs` (22) and `session/tests.rs` (+1). They cover:
+- **Paths:** dots in folders and stems, no extension, upper case.
+- **Timer:** every boundary to the nanosecond: the quiet rule and its restart, the cap with writes every half second, `saved()` resetting the cap, and the retry wait.
+- **Writing:** a replace, a stale temporary file, a failure with a directory in the save's place.
+- **Opening:**
+  - no battery, for four cartridge kinds, with an existing file left untouched;
+  - missing;
+  - right size, for 8 and 32 KiB;
+  - five wrong sizes: not loaded, file untouched;
+  - unreadable;
+  - the error messages.
+- **Running:**
+  - `tick` timing;
+  - no rewrite without new RAM writes, checked by changing the file behind the `SaveFile`'s back;
+  - `flush` catching writes that `tick` hasn't seen;
+  - a failed autosave retried ten seconds later;
+  - a failed `flush`.
+
+**Validation:**
+- Against a throwaway reference in a scratch worktree, all 23 pass, as do the other 48 frontend tests and strict Clippy on the tests.
+- Of 28 deliberate breaks, 27 fail at least one test, and none fails only because it doesn't compile.
+- One break, a retry wait not cleared by a later save, first survived, and the retry test was strengthened to catch it.
+- The survivor starts the timer from 0 instead of the count at `open`. That's equivalent in practice, because a freshly loaded cartridge has written nothing.
+
+**Manual evidence:** with a battery game, a save survives quitting and relaunching; Esc and opening another ROM save too. I'll say before any check that opens the window.
+
 ## Saves (frontend)
 
 - **Where:** next to the ROM, same stem, `.sav`: raw RAM bytes, the format other emulators use, so saves move between them (decision 4).
