@@ -1,6 +1,6 @@
 # M5 completion review
 
-**Proposed 2026-11-29.** M5 meets its declared gate: "Bank/mode/boundary tests, save/load checks, selected supported software" ([plan](PROJECT_PLAN.md)). C1-C3 ([#90](https://github.com/Lorithan/gameboy-emu/issues/90)-[#92](https://github.com/Lorithan/gameboy-emu/issues/92)) are closed. C4 ([#93](https://github.com/Lorithan/gameboy-emu/issues/93)) closes with this review once the user agrees.
+**Closed 2026-11-29.** Proposed at [fbf2ae9](https://github.com/Lorithan/gameboy-emu/commit/fbf2ae9) and accepted by the user the same day. M5 meets its declared gate: "Bank/mode/boundary tests, save/load checks, selected supported software" ([plan](PROJECT_PLAN.md)). C1-C3 ([#90](https://github.com/Lorithan/gameboy-emu/issues/90)-[#92](https://github.com/Lorithan/gameboy-emu/issues/92)) are closed. C4 ([#93](https://github.com/Lorithan/gameboy-emu/issues/93)) closed with this review.
 
 ## Gate evidence
 
@@ -38,6 +38,4 @@
 
 ## Next
 
-If agreed: close #93 and M5. Then choose between:
-- **M6, audio and a first release**, as planned;
-- **MBC3 first**, the mapper Pokémon needs. It would be a new milestone before M6, since M6's plan doesn't depend on it.
+M5 is closed. Agreed 2026-11-29: **M6, common mappers** (MBC3, MBC5, maybe MBC2) comes next, then **M7, audio and the first release**. Game Boy Color is a candidate after the release.
