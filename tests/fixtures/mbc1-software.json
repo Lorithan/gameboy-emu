@@ -1,0 +1,29 @@
+{
+    "purpose": "#92 C3 manual save check, and #93 C4 MBC1 software. Not redistributed: the ROM and licence files stay under target/test-roms.",
+    "roms": [
+        {
+            "id": "tobutobugirl",
+            "role": "C3: battery saves survive quitting and relaunching; C4: MBC1+RAM+BATTERY play-through",
+            "title": "Tobu Tobu Girl by Tangram Games (2017), the original DMG release (not Deluxe)",
+            "repository": "https://github.com/SimonLarsen/tobutobugirl",
+            "repository_commit": "048a22c2d7ebbe25811322e8692803fa86bb643a",
+            "source": "Homebrew Hub (gbdev/database), entries/tobutobugirl/tobu.gb. The game's own repository has no releases; its README says binaries are provided through itch.io (https://tangramgames.itch.io/tobutobugirl), which needs a browser download and was not compared.",
+            "database_revision": "da546b35b9f732177a417701d527d3d9ce1df39d",
+            "file": "tobutobugirl/tobu.gb",
+            "url": "https://raw.githubusercontent.com/gbdev/database/da546b35b9f732177a417701d527d3d9ce1df39d/entries/tobutobugirl/tobu.gb",
+            "git_blob_sha": "b1e586208fe9fafa88429fffadc1f51202f5d367",
+            "sha256": "5D3871CAE77DB2287807E8914FD21F76203E73AA3FEC20955489D45CB4571D8F",
+            "header": "title TOBU, CGB flag 00, cartridge type 03 (MBC1+RAM+BATTERY), ROM size 03 (256 KiB), RAM size 02 (8 KiB)",
+            "license": "Code: MIT (LICENSE, 'Copyright (c) 2017 Tangram Games'). Assets (images, text, sound and music): CC BY 4.0, stated in the README. Database entry: license MIT, developer Tangram Games, date 12/01/2017.",
+            "license_file": "tobutobugirl/LICENSE",
+            "license_url": "https://raw.githubusercontent.com/SimonLarsen/tobutobugirl/048a22c2d7ebbe25811322e8692803fa86bb643a/LICENSE",
+            "license_git_blob_sha": "77adfa4b3ec34b75670ef898f54b81be913e6377",
+            "license_sha256": "F5529C9982C7A8F966679D5772037C5EF0B25B00BA4DAAFF5A2EE35E891D8DDA",
+            "readme_file": "tobutobugirl/README.md",
+            "readme_url": "https://raw.githubusercontent.com/SimonLarsen/tobutobugirl/048a22c2d7ebbe25811322e8692803fa86bb643a/README.md",
+            "readme_git_blob_sha": "27426f86637cf9b38708c22157b4e08f1b1bc27e",
+            "readme_sha256": "955E9C84CC191728F186646A3CFF250BA0136D7B2821F27C00766FE0BD6B0A10",
+            "verification": "The ROM matches the database's git blob at the pinned revision; LICENSE and README match their git blobs at the repository commit. The ROM is the database copy, not a build from source (the README's build needs GBDK 2.96a). Checked 2026-11-29."
+        }
+    ]
+}

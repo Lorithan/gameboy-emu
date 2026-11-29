@@ -249,6 +249,14 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
 
 **Manual evidence:** with a battery game, a save survives quitting and relaunching; Esc and opening another ROM save too. I'll say before any check that opens the window.
 
+**Assistant's window checks (2026-11-29),** with Tobu Tobu Girl, pinned early from C4 in [mbc1-software.json](../../tests/fixtures/mbc1-software.json). The ROM is MBC1+RAM+BATTERY, 256 KiB ROM and 8 KiB RAM. Each run used the release build, sent no keys, and closed the window normally:
+- **With no save:** the title showed `TOBU - gameboy-emu`. The game writes its save area at boot, and `tobu.sav` (8,192 bytes) existed after 4 s, with no `.tmp` left over.
+- **Relaunched with that save:** the file was unchanged byte for byte.
+- **With a 100-byte `tobu.sav`:** the notice read "... expected: 8192 bytes, found: 100 bytes", and the file was still the same 100 bytes after the session.
+- **Still the user's to check, since it needs play:**
+  - progress saved by the game survives quitting and relaunching;
+  - Esc and reopening the same ROM keep it.
+
 ## Saves (frontend)
 
 - **Where:** next to the ROM, same stem, `.sav`: raw RAM bytes, the format other emulators use, so saves move between them (decision 4).
