@@ -1,0 +1,259 @@
+# M6: common mappers
+
+**Proposed 2026-11-29; not agreed yet.** M6's gate ([plan](../PROJECT_PLAN.md)): "banking against independent models and pinned test ROMs, battery saves through the M5 path, selected software". This document proposes the architecture, the rules, the evidence and the slices. Items marked **Decision** need the user's choice, and each has a recommendation. Nothing below changes M5's agreed MBC1 behaviour.
+
+The user's goal sets the order: Pokémon Red and Blue need MBC3 (type `13`), Yellow needs MBC5 (`1B`), and Gold and Silver need MBC3 with the real-time clock (`10`). All are CGB-compatible (`0143 = 80`), which is already accepted and run as DMG.
+
+## Sources
+
+- **Behaviour:**
+  - Pan Docs [MBC2](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/MBC2.md), [MBC3](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/MBC3.md) and [MBC5](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/MBC5.md), pinned at gbdev/pandocs `bff7a25`.
+  - Gekkio's gb-ctr chapters [MBC2](https://github.com/Gekkio/gb-ctr/blob/8a7a0128e6cf3ca59cdfdf802d08cf9c53c01d21/chapter/cartridges/mbc2.typ) and [MBC5](https://github.com/Gekkio/gb-ctr/blob/8a7a0128e6cf3ca59cdfdf802d08cf9c53c01d21/chapter/cartridges/mbc5.typ), pinned at `8a7a012`. The Mooneye sources cite these. The MBC3 chapter is only a stub, so the MBC3 and RTC rules come from Pan Docs and from the two RTC test ROMs' documented expectations.
+- **One conflict:** Pan Docs and gb-ctr disagree on the MBC5 RAM gate (decision 4).
+
+## Test sources (recorded before any fixture is added)
+
+No ROM binary is committed. Each ROM is cached under the ignored `target/test-roms/` and checked by hash before it runs, as in M5.
+
+### Mooneye MBC2 and MBC5: already in the pinned archive
+
+The archive is `mts-20260714-0944-31510e1.zip`, sha256 `18aa2946…f7d3f2`, from source revision `31510e12eea6286d36eea060a6adde755e1067aa`, under the MIT licence. Its provenance and licence are in [mooneye-reg-f.json](../../tests/fixtures/mooneye-reg-f.json). No new download is needed. On 2026-11-29 all 32 cached `.gb`/`.sym` files below were compared with their archive entries and are identical. Each source says its result was verified on a flash cartridge with a genuine MBC2A or MBC5 chip.
+
+| ROM | Header (type/ROM/RAM) | Source blob | ROM sha256 | Symbols sha256 |
+| --- | --- | --- | --- | --- |
+| mbc2/bits_ramg | 06 / 00 / 00 | `0bd3fb2f` | `6b112253bf92c83da4fedc7dc29ee6457ea88ee9ed15de71fddc9714440129c9` | `de2b2dc88948fd9c94347d90f773b04797c7b3ceb8a307c1c839e35cb7e10d4c` |
+| mbc2/bits_romb | 06 / 01 / 00 | `4b26be38` | `7d7684f05ce489be7485dfe0b2e789f8c85b317e981637afb2813047002b8e7c` | `2d207f57e07df3f0613113fd94c83008dce0f397ef2cdd0167a97eaa4511efa3` |
+| mbc2/bits_unused | 06 / 03 / 00 | `7d06603f` | `14813cb3305e52ecfd84887797ed606b6b804db68196397bb6a7cd0d824d57b3` | `e722aa1cd5989b82fcaf0254e66aa61b56b81b1c56fa1a327551481513254c07` |
+| mbc2/ram | 06 / 00 / 00 | `535d13ed` | `dc039f0796c35bc749d564610aee7cace339560555298256e4824e915a38c141` | `d64c7580325f7b645014a5eca4c10fc2b6e6ae0b2dbefca656d8486a9faf1fef` |
+| mbc2/rom_512kb | 05 / 01 / 00 | `91363dec` | `4748aeda444bee6520e1bd2268870b53c080a61adc4039c8f32eb101a03df635` | `2e7b229728b5b5494fa2f36c2d66a8c776855c3ae49580b2caab4f40278e6475` |
+| mbc2/rom_1Mb | 05 / 02 / 00 | `cd5f9c68` | `d1f772ae92234265bc54a023924ac98d4efcb1b59b3c8c2f388afbaca19969d7` | `ec6116d441c4f23fe734b55bfc4319192d729394bdbba13d615ec14936ede880` |
+| mbc2/rom_2Mb | 05 / 03 / 00 | `6cdb4e57` | `0463c1a364b717d10680e58b2e95854dadcacbdfabe9f7d39f17eb826ef42e69` | `49430796b0f6dfaa1de60c6030efb7b756020c4d5bd8281165472668a3f1fa20` |
+| mbc5/rom_512kb | 19 / 01 / 00 | `560a49a3` | `6aad3b6b80f5b7308e79ef1acda4a045febe1eddf5021cecc3873d63c3e734ff` | `4d726cfef5932c6649b136d9f62c2f89654d49077c102b0f79bc382f4dee4bd2` |
+| mbc5/rom_1Mb | 19 / 02 / 00 | `232b9dfe` | `5170771b8183f7e5e10c2f40d7b3e18d170657b5906305caf111776e2277b425` | `ab951b2e53f2499624b82b174f76ab57409fa4ddd94b6d9700b5f9ba3bea0203` |
+| mbc5/rom_2Mb | 19 / 03 / 00 | `21fff04c` | `e93c53a71292b0066cba749a46fde2119b8733580b403189d3987e922588f0ca` | `bd87cba4e6d04b2a39a0854e3ee62c98d026c08fc2c73b4dd72d1cca1bb12aed` |
+| mbc5/rom_4Mb | 19 / 04 / 00 | `81b4ab75` | `188410388f84a5569c2a9f9d6c6e9e269f40d831ea4b718c0ae251d518ecf8c3` | `65c3a1fe84b581108e54801b525802ca474723f5ff317888361ae57b11c7352a` |
+| mbc5/rom_8Mb | 19 / 05 / 00 | `d08181a0` | `81e32dc0cfe3940f3be759b1206ac5c46ca42acc64b7848e7de586ec1aa1973e` | `3fa320d08dd97f118c467ee944eb1c7dd022a08d40ac668ef106f54fc9886ac4` |
+| mbc5/rom_16Mb | 19 / 06 / 00 | `ad3a2a70` | `315ac9d9d7a3adda80f5fa8dee5826912bd99961e9539bd39ca8b440464ae794` | `7adec22332f48ff72ff2a5397c7bd0a3a3933b7ad1bca3135f601e42c84222b4` |
+| mbc5/rom_32Mb | 19 / 07 / 00 | `ceeeeef0` | `665b18d5e876f527e2c05579f7166641539fe895522711906c468f75bd00ec90` | `dbe99ad6cf84de117f96972f50f7de6a04d6b66a9861864d74f61fe1ca0cf68f` |
+| mbc5/rom_64Mb | 19 / 08 / 00 | `a98b780e` | `e02ff0175932f76e01421a11b202a3840eb4dad70d735819b7dca45aedefe3c5` | `72596ea15a31b3aee995b29b5d73c05ff4a6bb680c18fa56f85ab3d40a6eaf3b` |
+| acceptance/oam_dma/sources-GS | 1B / 00 / 02 | `01519282` | `35a38c640047c38b63da0b929f9d744914ee53555e7ccc6853bcc0e82185f11e` | `3604f44de57b56e914d908cb9ec52f91921bb2424ae1246adf5aa5b4056e79ad` |
+
+Notes:
+- The full 40-character blob SHAs are recorded when the manifests are written.
+- `sources-GS` is the OAM DMA ROM that M4 [excluded](../../tests/fixtures/mooneye-oam-dma.json) because it needs MBC5. It can be run once MBC5 exists.
+- The MBC5 suite has **no RAM tests**: all eight ROMs are type `19` without RAM. MBC5 RAM is covered by the local model, `sources-GS` and software.
+- `rom_32Mb` and `rom_64Mb` are 4 and 8 MiB, which needs ROM size codes `07` and `08`.
+
+### MBC3 real-time clock
+
+| | Mealybug `mbc3_rtc` | rtc3test v004 |
+| --- | --- | --- |
+| Source | [mattcurrie/mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests) `70e88fb90b59d19dfbb9c3ac36c64105202bb1f4`, `src/mbc/mbc3_rtc.asm` blob `7650508bad2f0a4622c97d889ee86aca5a0f9cb4` (mgblib submodule `1d9045a4`) | [aaaaaa123456789/rtc3test](https://github.com/aaaaaa123456789/rtc3test), tag `v004` = `80ae792bf1b3c3387929b912e6df001af3511e24` |
+| Licence | MIT | Unlicense (public domain) |
+| Binary | Not released upstream. Built by c-sp in [game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms) v7.0 (MIT), `game-boy-test-roms-v7.0.zip` sha256 `b9a9d7a1075aa35a3d07c07c34974048672d8520dca9e07a50178f5860c3832c`, entry `mealybug-tearoom-tests/mbc/mbc3_rtc.gb` | The upstream release asset `rtc3test.gb` (the release records no digest) |
+| ROM sha256 | `6cde433ad6464a553b7bdba77f0f101b447d8c5cfa614302692174415ce77915` | `a271013fb37ea1d927b854798401320b220d57abb3ca77f3d318ceb8a9def30d` (`.sym` `8e203cc964b458e82863c31ac4ace6877113033d47fb0b9cbdec034ed1d31f74`) |
+| Header | `10` MBC3+TIMER+RAM+BATTERY, 32 KiB ROM, 32 KiB RAM, CGB flag `80` | `0F` MBC3+TIMER+BATTERY, 32 KiB ROM, **no RAM**, CGB flag `80` |
+| Reports | Automatically: `Quit` sets B/C/D/E/H/L to 3/5/8/13/21/34 on a pass (`42` on a fail) and executes `LD B,B`, the convention the existing runner reads. **Before that it sends six bytes over serial and polls SC bit 7**, and this Bus reads FF02 as `FF`, so without a serial model it never finishes (decision 8). | On screen. A menu (A runs, Up/Down select) of three suites: basic, range and sub-second writes. Results go to the 9C00 tilemap; adding `0x40` to a tile marks green (pass) and `0x80` red (fail). Headless: drive the joypad, then decode the tilemap with the ROM's `charmap.asm`. |
+| Expects | Nine tests: seconds tick, minute writes not resetting the sub-second counter, rollovers, latching, halting, a seconds write, **"a written value is not readable until latched"**, out-of-range increments, register widths. Expected bytes are in the ROM (`CorrectResults`). One second is `1048576` M-cycles in its source. No hardware-verification claim. | Documented in [tests.md](https://github.com/aaaaaa123456789/rtc3test/blob/80ae792bf1b3c3387929b912e6df001af3511e24/tests.md), with tolerances of 1 ms (tick) and 1.5 ms (sub-second writes), measured with DIV and TIMA. Written for flash carts; the expectations come from hardware. |
+| Build | Not reproduced (RGBDS) | Not reproduced (RGBDS) |
+
+Both time the clock against the CPU's own timer to within about a millisecond. They can only pass, and only run headless, if the clock advances with emulated cycles (decision 2).
+
+### Considered and excluded
+
+- **MBC3 Tester** (HyperHacker, disassembled by EricKirschenmann; in c-sp v7.0 as `mbc3-tester/mbc3-tester.gb`, sha256 `0d8e975612715b58997b51d54ae832508e0cd9139fe8bc765552d9c0e21f5583`):
+  - The ROM is 4 MiB (ROM code `07`, type `11`), and the reference image ticks all 256 banks. That is MBC30 behaviour (an 8-bit bank register), outside MBC3's 2 MiB.
+  - The reference is a screenshot from emulators, not hardware.
+  - The upstream repository has no licence.
+  - Excluded unless MBC30 is brought in (decision 5).
+- **No Mooneye MBC3 suite exists.** MBC3 *banking* therefore has no external pass/fail ROM. Its evidence is the independent local model, software and the user's own Pokémon Red or Blue.
+
+## Rules
+
+Common to all three mappers, as for MBC1:
+- Writes to 0000-7FFF go to the mapper, and ROM is never written.
+- ROM bank numbers are masked to the cartridge's bank count, and RAM bank numbers to its RAM bank count. The address lines above the chip's size are not connected.
+- Disabled RAM, missing RAM and unmapped selections read `0xFF` and ignore writes (project policy for open bus, as in M5).
+- Register writes take effect immediately. Only the RTC has time.
+
+### MBC2 (types `05`, `06`)
+
+1. **Registers** are written anywhere in 0000-3FFF, and **address bit 8** chooses which:
+   - **A8 = 0: RAMG.** Low nibble `0xA` enables RAM; any other value disables it.
+   - **A8 = 1: ROMB.** Four bits. Writing 0 stores 1.
+   - Both start disabled and at 1 respectively.
+   - Writes to 4000-7FFF do nothing (`bits_unused`).
+2. **ROM:** 0000-3FFF is always bank 0; 4000-7FFF is bank ROMB. ROM is at most 256 KiB (codes `00`-`03`).
+3. **RAM** is built in: 512 four-bit cells, addressed by bits 0-8, so A000-BFFF repeats every 0x200 bytes.
+   - A write stores the low nibble.
+   - A read returns `0xF0 | nibble`. gb-ctr says the upper bits are undriven ("usually 1"), and Mooneye `ram` round 6 compares against `0xF0 | nibble`.
+   - `ram()` is 512 bytes holding values `00`-`0F` (bank layout trivial).
+   - The header's RAM code must be `00`.
+
+### MBC3 (types `0F`-`13`)
+
+1. **RAMG** (0000-1FFF): low nibble `0xA` enables both RAM and the RTC registers; anything else disables both. Pan Docs says "mostly the same as for MBC1". No ROM checks this.
+2. **ROMB** (2000-3FFF): seven bits; higher bits are discarded. If the seven-bit value is 0 it acts as 1, which makes banks `20`, `40` and `60` reachable, unlike MBC1. The check comes before masking to the ROM size, as in MBC1 rule 2. 0000-3FFF is always bank 0. ROM is at most 2 MiB (codes `00`-`06`).
+3. **RAMB/RTC select** (4000-5FFF), as a full byte:
+   - `00`-`07`: the RAM bank, masked to the RAM bank count. Pan Docs lists `00`-`07`; with at most 32 KiB, `04`-`07` mirror `00`-`03`.
+   - `08`-`0C`: an RTC register, on cartridges with a timer. Without a timer these are unmapped.
+   - Anything else: unmapped (project policy; hardware behaviour unknown).
+4. **RAM** is 8 or 32 KiB (codes `02`, `03`); bank n is at `n × 0x2000`, as in MBC1.
+5. **Latch** (6000-7FFF): writing `01` latches when the previous write to this range was `00`. The latched copy changes only at a latch. A `01` with no `00` before it does nothing.
+
+**The clock (types `0F`, `10`).** The registers, as the game sees them:
+
+| Select | Register | Bits kept on write | Range a game normally writes |
+| --- | --- | --- | --- |
+| `08` | S, seconds | 0-5 | 0-59 |
+| `09` | M, minutes | 0-5 | 0-59 |
+| `0A` | H, hours | 0-4 | 0-23 |
+| `0B` | DL, day bits 0-7 | 0-7 | 0-255 |
+| `0C` | DH: bit 0 day bit 8, bit 6 halt, bit 7 day carry | 0, 6, 7 | |
+
+6. **Reads return the latched copy**, with unused bits 0 (rtc3test "valid bits"; Mealybug register widths: writes of `FF` read back `C1`, `1F`, `3F`, `3F`).
+7. **Writes change the live counter, not the latched copy** (Mealybug "not readable until latched": write `10`, latch, write `20`, read `10`; latch again, read `20`).
+8. **Timebase.** While not halted, the clock counts emulated time. One second is **1,048,576 M-cycles** (2^20, the 32.768 kHz crystal against the 4.194304 MHz system clock; Mealybug's `ONE_SECOND`). Halting freezes the sub-second phase, and clearing halt resumes it (rtc3test "RTC off/400").
+9. **Writing S resets the sub-second phase**, so the next tick comes a full second later (rtc3test RTCS/500 and RTCS/900). Writing M, H, DL or DH does not (RTCM/50, RTCH/200, RTCDL/800, RTCDH/300).
+10. **One tick**, from the 6-bit, 6-bit, 5-bit and 9-bit counters:
+    - S: 59 becomes 0 and carries; any other value becomes `(S + 1) & 0x3F`, with no carry (so 63 becomes 0 without carrying).
+    - On a carry, M does the same with 59 and 63.
+    - On a carry, H: 23 becomes 0 and carries; any other value becomes `(H + 1) & 0x1F`, with no carry.
+    - On a carry, the day: 511 becomes 0 and **sets** DH bit 7; any other value adds 1. Bit 7 stays set until the game clears it.
+
+    These rules reproduce every rtc3test range case (28:63:60 ticks to 28:63:61; 60-62 minutes increment; 24-30 hours increment) and Mealybug's out-of-bounds case.
+11. **Initial state** (no save): all live and latched registers 0, running, sub-second phase 0, latch not armed (decision 6). rtc3test sets halt itself before it needs to.
+12. **Catch-up:** advancing the clock by *n* whole seconds (decision 2) is the same as *n* ticks under rule 10. It does nothing while halted, and it leaves the latched copy and the sub-second phase alone.
+
+### MBC5 (types `19`-`1B`)
+
+1. **RAMG** (0000-1FFF): see decision 4. The recommendation is gb-ctr: only exactly `0A` enables.
+2. **ROMB0** (2000-2FFF): bits 0-7 of the bank. **ROMB1** (3000-3FFF): bit 0 is bank bit 8, and other bits are ignored. They start at 1 and 0. **Bank 0 is selectable** at 4000-7FFF, with no 0-to-1 rule. 0000-3FFF is always bank 0. ROM is at most 8 MiB (codes `00`-`08`).
+3. **RAMB** (4000-5FFF): four bits, masked to the RAM bank count. 6000-7FFF does nothing.
+4. **RAM** is 8, 32, 64 or 128 KiB (codes `02`, `03`, `05`, `04`).
+
+## Accepted cartridges
+
+| 0147 type | Kind | RAM codes | ROM codes | Battery |
+| --- | --- | --- | --- | --- |
+| `00`, `01`-`03` | as in M5 | as in M5 | as in M5 | `03` |
+| `05` / `06` | MBC2 / +BATTERY | `00` only (512×4 built in) | `00`-`03` | `06` |
+| `0F` | MBC3+TIMER+BATTERY | `00` only | `00`-`06` | yes |
+| `10` | MBC3+TIMER+RAM+BATTERY | `02`, `03` | `00`-`06` | yes |
+| `11` / `12` / `13` | MBC3 / +RAM / +RAM+BATTERY | `00` / `02`,`03` / `02`,`03` | `00`-`06` | `13` |
+| `19` / `1A` / `1B` | MBC5 / +RAM / +RAM+BATTERY | `00` / `02`-`05` / `02`-`05` | `00`-`08` | `1B` |
+
+Notes:
+- **Rejected** with their type code: rumble MBC5 (`1C`-`1E`, decision 7), MBC30 (MBC3 with ROM `07` or RAM `05`, decision 5), and everything else as before.
+- **Error changes:**
+  - `RomSize` gains `07` (4 MiB) and `08` (8 MiB), and `RamSize` gains `04` (128 KiB) and `05` (64 KiB). Their derived order must still follow size, so 64 KiB is declared before 128 KiB.
+  - ROM codes `07` and `08` with ROM-only, MBC1, MBC2 or MBC3, and RAM codes `04` and `05` outside MBC5, become `InvalidHeaderCombination` instead of `UnsupportedRomSize` or `UnsupportedRamSize`. A few C1 tests change accordingly. `01` (2 KiB) stays rejected (M5 decision 2).
+
+## Proposed architecture
+
+These are proposals, open to the user's changes within the agreed behaviour.
+
+- **Header.** `CartridgeKind` gains one variant per mapper, so invalid combinations stay unrepresentable:
+  - `Mbc2 { battery }`, since its RAM is implied;
+  - `Mbc3 { ram: RamSize, battery, timer }`;
+  - `Mbc5 { ram: RamSize, battery }`.
+
+  `CartridgeKind::new` keeps reading like the table above. `has_battery` and the RAM size used by `load_ram` follow from the kind; MBC2's is 512. M5 review note: `self.ram.len()` is already the right size.
+- **Mapper enum.** It becomes `RomOnly | Mbc1 | Mbc2 | Mbc3 | Mbc5`, each holding its registers. It stays an enum, not a trait object (M5 reasoning: closed set, `Debug`, every case in one `match`).
+- **External RAM is no longer just an offset.** MBC2 needs nibble reads, and MBC3 maps clock registers into A000-BFFF. Proposal: the mapper says *what* the address selects, as a small private enum (for example RAM at an offset, MBC2 RAM at an offset, an RTC register, or nothing), and `Cartridge::read`/`write` act on it. The cartridge still owns the bytes; the mapper still owns the registers. `read` stays `&self` and pure, so OAM DMA from A000-BFFF needs no special case, including from an RTC register.
+- **The clock is its own type,** owned by the MBC3 variant when the cartridge has a timer. It holds the live and latched registers, the sub-second phase and the latch state, and has no knowledge of the bus. It can be tested alone: tick, write, latch, advance.
+- **Driving the clock.** `Bus::advance_mcycle` calls the cartridge once per M-cycle, as it does the timer, the PPU and DMA. For every other cartridge this is a no-op, so **no existing fixture's M-cycle count can change**; the C2 comparison is repeated at G1, G2 and G4. Open point for G4: what emulated time does during STOP. The real crystal keeps running, and our STOP model is limited (#64).
+- **The core still does no IO and reads no host clock.** Catch-up is a number of seconds that the frontend passes in.
+- **Save API.**
+  - `has_battery`, `ram`, `load_ram`/`RamLengthError` and `ram_writes` keep their M5 meaning for every new mapper, so **MBC2, MBC3 and MBC5 saves without a clock need no frontend change.** G1 and G2 check this with a test, not just by assumption.
+  - The clock adds a small API in G4, names proposed there: whether there is a clock; read its live and latched registers; load them; advance by *n* seconds; and a pure encoder and decoder for the save footer (decision 3), taking the timestamp as a number.
+  - The decoder lives in the core so that a future web frontend reuses it.
+  - Writes to RTC registers count in `ram_writes`, because they change saved state (decision 6).
+
+## Decisions (proposed; each has a recommendation)
+
+1. **Is MBC2 in?** Recommended: **in, as a late, independent slice (G6)** that can be dropped without touching the others.
+   - For: seven Mooneye ROMs, verified on a real MBC2A, are already pinned, and the mapper is small. Its 512-byte, four-bit RAM also tests the claim that saves work unchanged for any RAM shape.
+   - Against: nothing in the user's goal needs it, and **no MBC2 homebrew exists in Homebrew Hub**. A scan of all 1,260 ROM files at gbdev/database `da546b3` found no type `05` or `06`. Its software check would be waived and recorded as a limit.
+2. **How is the clock driven?** Recommended: **by emulated time, plus wall-clock catch-up between sessions.**
+   - The core counts M-cycles (2^20 per second). It is deterministic, has no host clock, and can pass both RTC ROMs headless.
+   - When a save is opened, the frontend computes the seconds since the save's timestamp (0 if the host clock went backwards) and advances the clock by that much before building the `System`. This keeps M5's rule that after construction, cartridge state changes only through emulation.
+   - At normal speed, emulated time tracks wall time.
+   - **Limit:** time spent paused, or in the picker, is not counted until the next launch. Catch-up on resume could be added later through the same advance call, but it would need mutable access to the cartridge during a session.
+   - The alternative, reading wall time in the core, makes tests non-deterministic. It fails both ROMs' 1 ms tolerances under frame-paced execution, and it puts a host dependency into the core.
+3. **How does clock state go into the save?** Recommended: **append the common 48-byte footer** that BGB and VBA-M write (and other emulators read):
+   - five live registers (S, M, H, DL, DH), each as a little-endian `u32`;
+   - the five latched registers the same way;
+   - the UNIX time of the save as a little-endian `u64`.
+
+   Details:
+   - Only timer cartridges (`0F`, `10`) have it. Their `.sav` is RAM + 48 bytes (32,816 for Gold; 48 for rtc3test).
+   - **Reading** accepts RAM + 48, RAM + 44 (the older 32-bit timestamp) and RAM alone, which starts a fresh clock and keeps the RAM. Any other length is `WrongSize`, as now, and is never overwritten.
+   - **Writing** always produces 48 bytes, through the same temporary file and rename.
+   - The alternative, a separate `.rtc` file, breaks moving saves between emulators and makes two writes, which cannot both be atomic.
+4. **MBC5 RAM gate.**
+   - gb-ctr says RAMG is a full 8-bit register and only `0A` enables (even `8A` disables).
+   - Pan Docs says real MBCs enable on any low nibble `A`, but recommends that software write `0A`.
+   - No pinned ROM checks it.
+
+   Recommended: **gb-ctr**, from the same hardware research as the Mooneye suites. The conflict is recorded, and the tests pin the choice. Commercial software writes `0A` and `00`, so either rule runs them.
+5. **MBC30.** Recommended: **out.** Only Japanese Pokémon Crystal used it, so it is a rarer mapper. The MBC3 Tester stays excluded, since its reference needs MBC30 and came from emulators.
+6. **Clock policies.**
+   - Recommended: **a fresh clock starts at zero and running.**
+   - **RTC register writes count in `ram_writes`.**
+   - **At session end, a timer cartridge's save is always written** (`flush` ignores the count for it), so the footer's state and timestamp are current.
+
+   Between saves no clock-only autosave is needed. A crash loses at most the gap since the last save, and catch-up from that save's timestamp covers it, because the clock ran in step with wall time.
+7. **Rumble MBC5 (`1C`-`1E`).** Recommended: **reject in M6.**
+   - The motor is RAMB bit 3, so only bits 0-2 select RAM.
+   - Such cartridges are mostly CGB titles.
+   - No pinned ROM or open homebrew uses rumble; the only one found is under CC BY-NC-ND.
+   - Easy to add later.
+8. **A minimal serial port, needed only for Mealybug's `Quit`.** Recommended: **yes, as its own small slice (G3), before the clock.**
+   - SB reads and writes.
+   - SC keeps bits 7 and 0, and other bits read 1.
+   - Writing SC with bits 7 and 0 set starts an internal-clock transfer. With no link partner, it completes after 8 × 128 M-cycles: SB becomes `FF`, bit 7 clears, and IF bit 3 is set.
+   - An external-clock transfer never completes.
+   - Sub-bit phase against DIV is not modelled, and that is recorded as an approximation.
+   - Without this, the RTC evidence is rtc3test alone, which needs joypad scripting and tilemap decoding. With it, Mealybug is a plain pass/fail fixture.
+   - Every existing fixture must keep its M-cycle count. The Mooneye bodies write no SB or SC, and the runner stops at `LD B,B`.
+
+## Slices (proposed issues in milestone #8)
+
+Each slice gets its test contract, agreed and checked against a throwaway reference in a scratch worktree with deliberate breaks, before the user implements it. A type is accepted in the same slice that maps it, so the parser never accepts a cartridge the core cannot run.
+
+| Slice | Scope | Evidence |
+| --- | --- | --- |
+| **G1 MBC3 banking** | Header for `11`-`13`; the MBC3 mapper (rules 1-5 without the clock); the external-RAM target refactor; battery for `13` | Independent model: every ROMB value for every ROM size `00`-`06`, every RAMB/select byte, RAMG, RAM for 8 and 32 KiB, random access on every accepted combination; Bus and DMA delegation; the M5 save API over the new kinds (`load_ram` sizes, `ram_writes`, battery); unchanged M-cycle counts. Software: Adjustris (save only, 32 KiB ROM). **Manual: the user's own Pokémon Red or Blue**, where a save survives a relaunch; nothing from it is committed. |
+| **G2 MBC5** | Header for `19`-`1B`; ROM codes `07`/`08`, RAM codes `04`/`05`; the mapper | Independent model as in G1 (9-bit ROMB on every size up to 8 MiB, bank 0 selectable, RAMB 4 bits, RAMG per decision 4); updated C1 error tests; **eight Mooneye MBC5 ROMs** and **`sources-GS`** through hash-checked scripts. Software: Big2Small or 5 mazes. Manual: the user's own Pokémon Yellow. |
+| **G3 serial (minimal)** | SB/SC, internal-clock completion and the interrupt (decision 8) | Local tests for every SC bit, completion timing, SB `FF` and IF bit 3, and no completion on an external clock; every fixture's M-cycle count unchanged. |
+| **G4 RTC core** | Header for `0F`/`10`; the clock (rules 6-12); ticking from `Bus::advance_mcycle`; the clock API and the footer codec (decisions 2, 3, 6) | Independent model of rules 6-12: tick tables, invalid values, carry stickiness, halt and sub-second behaviour, latch arming, catch-up equal to repeated ticks; codec round trips for 44 and 48 bytes; **Mealybug `mbc3_rtc`**, and **rtc3test**'s three suites run headless with a joypad script and a tilemap check (no red tiles; every expected line passes). |
+| **G5 RTC saves (frontend)** | `.sav` with the footer: read 0/44/48, write 48, catch-up at open, an always-write `flush` for timer cartridges | `saves` tests in the C3 style (sizes, a clock moved backwards, catch-up arithmetic, wrong sizes never overwritten); manual: the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat, with the clock moving on across a relaunch. |
+| **G6 MBC2** (decision 1) | Header for `05`/`06`; the mapper; four-bit RAM | Independent model (A8 selection over all of 0000-3FFF, nibble RAM, echoes); the 512-byte save through the unchanged frontend path; **seven Mooneye MBC2 ROMs**. No software exists (limit). |
+| **G7 software and review** | Pin the chosen homebrew with licences; headless smoke tests checked against each game's source, as in C4; play-throughs; M6 completion review | Hash-pinned manifests; smoke tests; the user's play-throughs; the review. |
+
+## Homebrew candidates
+
+Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.
+
+| Mapper | Game | Header (type/ROM/RAM/CGB) | Licence | Why |
+| --- | --- | --- | --- | --- |
+| MBC3+RAM+BATTERY | [Adjustris](https://github.com/tbsp/Adjustris) v1.1 | 13 / 32 KiB / 8 KiB / 00 | CC0-1.0 | Saves on MBC3; no ROM banking |
+| MBC3+TIMER+RAM+BATTERY | [totp-gb](https://github.com/dmang-dev/totp-gb) | 10 / 32 KiB / 8 KiB / 00 | MIT | Uses the clock for real: its codes should match a phone authenticator across a relaunch. No upstream release; the Hub copy would be pinned. |
+| MBC3+TIMER+RAM+BATTERY | [Breksta's Cat](https://github.com/NotImplementedLife/brekstascat) 1.3 | 10 / 128 KiB / 8 KiB / 00 | GPL-3.0 | Clock-type MBC3 with ROM banking |
+| MBC5+RAM+BATTERY | [Big2Small](https://github.com/mdsteele/big2small) v1.0.0 | 1B / 64 KiB / 8 KiB / 80 | GPL-3.0 | Puzzle game with saves |
+| MBC5+RAM+BATTERY | [5 mazes](https://github.com/godai78/5-Mazes) | 1B / 256 KiB / 32 KiB / 00 | CC BY-SA 4.0 (Hub record; check the repository) | Four RAM banks on MBC5 |
+| MBC5+RAM+BATTERY | [Renegade Rush](https://github.com/QuinnPainter/Renegade-Rush) | 1B / 64 KiB / 8 KiB / 00 | MIT (Hub record) | DMG-only MBC5 |
+
+Notes:
+- **Not candidates:**
+  - uCity is CGB-only, with 128 KiB RAM.
+  - Tuff is listed as MIT on the Hub, but its repository has no licence file.
+  - ClockBoy and SAND have no recorded licence.
+  - Scorching Light is CC BY-NC-ND and uses rumble.
+- **Pokémon** checks use the user's own copies. They are manual only, nothing from them enters the repository, and they are reported as such.
+
+## Existing limits carried in
+
+- M5's limits stand: MBC1M, RAM code `01`, zero-filled RAM, saves next to the ROM, and the M4/M3 carry-overs.
+- M-cycle counts must stay identical to `52e6299` for every existing fixture.
