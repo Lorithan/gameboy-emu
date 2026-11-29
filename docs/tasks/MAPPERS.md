@@ -321,7 +321,8 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
   - the battery is now set per header arm instead of `(type_code & 0x0F) == 3`, which would have been wrong for `0F`, `10` and `1B`;
   - the redundant `bank - 4` branch is removed.
 - **Note for G4:** `Mapper::ram_offset` returning `None` when `ram_len == 0` will hide the clock on type `0F`.
-- **Still open for G1:** Adjustris pinned with a smoke test, and the user's Pokémon Red or Blue save check.
+- **Manual (2026-11-29):** the user played their own copy of Pokémon (MBC3+RAM+BATTERY) in the window, got through a battle, saved, quit and relaunched; the save loaded. This was a short check, not a play-through. Nothing from the user's copy is in the repository.
+- **Still open for G1:** Adjustris pinned with a smoke test.
 
 ## Homebrew candidates
 
