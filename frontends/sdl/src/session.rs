@@ -1,5 +1,7 @@
 use std::{
     error::Error,
+    io,
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -16,6 +18,7 @@ use crate::{
     display::{RGBA_LEN, write_rgba32},
     input::Input,
     pacing::{MCYCLES_PER_FRAME, Pacer},
+    saves::SaveFile,
 };
 
 #[cfg(test)]
@@ -49,6 +52,9 @@ impl Stopwatch {
     }
 }
 
+/// How long a save notice stays on screen.
+const NOTICE_TIME: Duration = Duration::from_secs(5);
+
 pub struct Session {
     name: String,
     system: System,
@@ -57,10 +63,26 @@ pub struct Session {
     paused: bool,
     stopwatch: Stopwatch,
     frame_count: u64,
+    save_file: Option<SaveFile>,
+    notice: Option<(String, Instant)>,
 }
 
 impl Session {
-    pub fn new(cartridge: Cartridge, name: String) -> Self {
+    pub fn new(mut cartridge: Cartridge, rom_path: &Path) -> Self {
+        // On an error there is no SaveFile, so the file is never overwritten.
+        let (save_file, notice) = match SaveFile::open(rom_path, &mut cartridge) {
+            Ok(save_file) => (save_file, None),
+            Err(e) => (None, Some((format!("{e}"), Instant::now()))),
+        };
+
+        let stem = rom_path
+            .file_stem()
+            .unwrap_or(rom_path.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+
+        let name = window_title(cartridge.header().title.as_deref(), &stem);
+
         let system = System::new(cartridge);
         let pacer = Pacer::new(Instant::now());
         let last_frame = u64::MAX;
@@ -77,7 +99,9 @@ impl Session {
             last_frame,
             paused: false,
             stopwatch,
+            save_file,
             frame_count: 0,
+            notice,
         }
     }
 
@@ -149,6 +173,21 @@ impl Session {
                 self.frame_count += 1;
             }
         }
+
+        // After the frames, so this update's writes are seen at once; also
+        // while paused, so a pending save still completes.
+        if let Some(save) = self.save_file.as_mut()
+            && let Err(e) = save.tick(self.system.cartridge(), Instant::now())
+        {
+            let file = save
+                .path()
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            let message = format!("{file} not written: {e}");
+            self.show_notice(message);
+        }
+
         Ok(())
     }
 
@@ -175,6 +214,25 @@ impl Session {
             None
         }
     }
+
+    pub fn show_notice(&mut self, message: String) {
+        self.notice = Some((message, Instant::now()));
+    }
+
+    /// The current notice, for `NOTICE_TIME` after it was set.
+    pub fn notice(&self) -> Option<&str> {
+        self.notice
+            .as_ref()
+            .filter(|(_, since)| since.elapsed() < NOTICE_TIME)
+            .map(|(message, _)| message.as_str())
+    }
+
+    pub fn flush(&mut self) -> io::Result<()> {
+        match self.save_file.as_mut() {
+            Some(saves) => saves.flush(self.system.cartridge()),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Drop for Session {
@@ -187,4 +245,10 @@ impl Drop for Session {
             self.frame_count as f64 / secs
         );
     }
+}
+
+pub fn window_title(cartridge_title: Option<&str>, stem: &str) -> String {
+    let name = cartridge_title.unwrap_or(stem);
+
+    format!("{name} - gameboy-emu")
 }

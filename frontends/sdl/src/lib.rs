@@ -28,6 +28,7 @@ mod display;
 mod input;
 mod layout;
 mod pacing;
+mod saves;
 mod session;
 
 pub use sdl3::event::Event as Sdl3Event;
@@ -38,6 +39,20 @@ enum Screen {
 }
 
 impl Screen {
+    /// Shows `message` on this screen: after any error the picker already
+    /// has (that one explains why the game stopped), or as a session notice.
+    fn report(&mut self, message: String) {
+        match self {
+            Screen::Picker { error } => {
+                *error = Some(match error.take() {
+                    Some(earlier) => format!("{earlier}. {message}"),
+                    None => message,
+                });
+            }
+            Screen::Running(session) => session.show_notice(message),
+        }
+    }
+
     fn handle_input(
         &mut self,
         event: &sdl3::event::Event,
@@ -164,7 +179,7 @@ impl Application {
 
     pub fn with_rom_path(rom_path: impl AsRef<Path>) -> Result<Self, Box<dyn Error>> {
         let mut new_app = Self::new()?;
-        let screen = Application::load(&rom_path);
+        let screen = new_app.load(rom_path.as_ref());
         new_app.set_screen(screen);
 
         Ok(new_app)
@@ -185,7 +200,7 @@ impl Application {
             while let Ok(outcome) = self.dialog_rx.try_recv() {
                 match outcome {
                     DialogOutcome::Chosen(path_buf) => {
-                        let new_screen = Self::load(&path_buf);
+                        let new_screen = self.load(&path_buf);
                         self.set_screen(new_screen);
                     }
                     DialogOutcome::Cancelled => {
@@ -237,6 +252,11 @@ impl Application {
             }
         }
 
+        // Quit or the window closed: no screen is left to show an error on.
+        if let Some(message) = self.flush_session() {
+            eprintln!("{message}");
+        }
+
         Ok(())
     }
 
@@ -269,7 +289,7 @@ impl Application {
             match action {
                 Action::Quit => ControlFlow::Quit,
                 Action::Load(path_buf) => {
-                    let screen = Application::load(&path_buf);
+                    let screen = self.load(&path_buf);
                     ControlFlow::ChangeScreen(screen)
                 }
                 Action::ToPicker => ControlFlow::ChangeScreen(Screen::Picker { error: None }),
@@ -376,6 +396,15 @@ impl Application {
 
                     paused_box.draw(&mut self.canvas)?;
                 }
+
+                if let Some(notice) = session.notice() {
+                    let scale = text_scale(w, h);
+                    let notice_box = Label::new(notice, scale, 30, Color::WHITE)
+                        .with_background(Color::BLACK)
+                        .centered_on((w as f32 / 2.0, h as f32 * 0.85));
+
+                    notice_box.draw(&mut self.canvas)?;
+                }
             }
         }
 
@@ -384,36 +413,38 @@ impl Application {
         Ok(())
     }
 
-    fn load(rom_path: &impl AsRef<Path>) -> Screen {
-        let cartridge = match Cartridge::from_filepath(rom_path) {
-            Ok(cart) => cart,
-            Err(err) => {
-                let error = format!("{err}");
-                return Screen::Picker { error: Some(error) };
-            }
+    /// Builds the screen for `rom_path`. The running game is saved first, so
+    /// reopening the same ROM reads the latest save, not the one before it.
+    fn load(&mut self, rom_path: &Path) -> Screen {
+        let save_error = self.flush_session();
+
+        let mut screen = match Cartridge::from_filepath(rom_path) {
+            Ok(cartridge) => Screen::Running(Box::new(Session::new(cartridge, rom_path))),
+            Err(err) => Screen::Picker {
+                error: Some(format!("{err}")),
+            },
         };
 
-        let path = rom_path.as_ref();
-        let name = path
-            .file_stem()
-            .unwrap_or(path.as_os_str())
-            .to_string_lossy()
-            .into_owned();
-
-        let session = Session::new(cartridge, name);
-        Screen::Running(Box::new(session))
+        if let Some(message) = save_error {
+            screen.report(message);
+        }
+        screen
     }
 
-    fn set_screen(&mut self, screen: Screen) {
+    /// Every session end comes through here (Esc, another ROM, an emulation
+    /// error), so the outgoing game is saved first. Flushing twice is
+    /// harmless: the second finds nothing unsaved.
+    fn set_screen(&mut self, mut screen: Screen) {
+        if let Some(message) = self.flush_session() {
+            screen.report(message);
+        }
+
         match &screen {
             Screen::Picker { .. } => {
                 let _ = self.canvas.window_mut().set_title("gameboy-emu");
             }
             Screen::Running(session) => {
-                let _ = self
-                    .canvas
-                    .window_mut()
-                    .set_title(&format!("{} - gameboy-emu", session.name()));
+                let _ = self.canvas.window_mut().set_title(session.name());
             }
         }
         self.release_all_buttons();
@@ -435,6 +466,18 @@ impl Application {
                 true
             }
             ControlFlow::Continue => true,
+        }
+    }
+
+    /// Writes the running game's save, if it has unsaved changes. Returns
+    /// the message to show when that fails.
+    fn flush_session(&mut self) -> Option<String> {
+        match &mut self.screen {
+            Screen::Running(session) => session
+                .flush()
+                .err()
+                .map(|e| format!("Save not written: {e}")),
+            Screen::Picker { .. } => None,
         }
     }
 }

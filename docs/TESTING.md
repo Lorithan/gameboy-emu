@@ -1,6 +1,6 @@
 # Testing and ROM evidence
 
-Latest fixture-inclusive regression, #92 C3 core save API on 2026-11-28: **709 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace (661 core, 48 frontend), including 55 hash-verified gated external fixtures (dmg-acid2 among them), the demo ROM smoke tests and the PPU calibration probe. Formatting and workspace-wide strict Clippy pass. All nine checksum-gated fixture scripts pass. Results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3 core](tasks/MBC1.md#c3-core-result-complete-2026-11-28).
+Latest fixture-inclusive regression, #92 C3 frontend saves on 2026-11-29: **732 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace (661 core, 71 frontend), including 55 hash-verified gated external fixtures (dmg-acid2 among them), the demo ROM smoke tests and the PPU calibration probe. Formatting and workspace-wide strict Clippy pass. All nine checksum-gated fixture scripts pass. Results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3 core](tasks/MBC1.md#c3-core-result-complete-2026-11-28).
 
 ## Frontend F5: opening a ROM from the window (#89)
 

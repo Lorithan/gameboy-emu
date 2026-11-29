@@ -64,3 +64,14 @@ fn starting_or_stopping_twice_changes_nothing() {
     watch.stop(t + ms(900)); // already stopped: adds nothing
     assert_eq!(watch.elapsed(t + ms(1_000)), ms(500));
 }
+
+/// #92 C3: the window title prefers the header title over the file name.
+#[test]
+fn the_window_title_uses_the_header_title_when_there_is_one() {
+    use super::window_title;
+    assert_eq!(
+        window_title(Some("TOBU"), "tobu-v1.2"),
+        "TOBU - gameboy-emu"
+    );
+    assert_eq!(window_title(None, "tobu-v1.2"), "tobu-v1.2 - gameboy-emu");
+}
