@@ -257,6 +257,29 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
   - progress saved by the game survives quitting and relaunching;
   - Esc and reopening the same ROM keep it.
 
+## C3 result (complete 2026-11-29)
+
+- **Implemented by the user:**
+  - in the core, as in "C3 core result";
+  - in `frontends/sdl/src/saves.rs`, as contracted: paths, `write_save` through a temporary file, `Autosave`, `OpenError` and `SaveFile`;
+  - in `session.rs`: `SaveFile` opened before the `System`, `tick` after the frames and also while paused, `flush`, notices for 5 s, and `window_title`.
+- **Wiring in `lib.rs`, done by the assistant at the user's request:**
+  - `flush_session()` and `Screen::report`. A picker appends a save error to an error it already has; a session shows it as a notice.
+  - `set_screen` flushes the outgoing game, and on Quit an error goes to stderr.
+  - **An ordering bug fixed:** `load` built the new session, which reads the `.sav`, before the old one was saved. So reopening the same ROM could load the older save, and then overwrite the newer one with it. `load` now saves first. Saving twice in a row is safe, because the second save finds nothing unsaved.
+- **Review caught:**
+  - in `Autosave`: no change check in `observe`, an unreachable quiet rule, `>` for `>=`, and a retry wait that started at `now` and was never cleared;
+  - `File::open` for the temporary file;
+  - an `is_file()` check that treated an unreadable save as missing, so it would later have been overwritten;
+  - cleanup only after a failed create, which had nothing to clean up;
+  - a doubled " - gameboy-emu" in the window title.
+- **Regression:** `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **732, zero failed, zero ignored** (661 core, 71 frontend). fmt and workspace-wide strict Clippy pass.
+- **Manual:**
+  - the assistant's window checks above;
+  - the user cleared a level in Tobu Tobu Girl, and the save survived quitting and relaunching;
+  - `tobu.sav` was rewritten at 8,192 bytes, with no temporary file left, holding new data at 0000-0001 and 003A.
+- **Limit:** Esc, or reopening the same ROM, with *unsaved* progress (within 2 s of a write) was not shown by hand. It relies on the save in `load` and on a second save writing nothing, which the `flush` tests cover.
+
 ## Saves (frontend)
 
 - **Where:** next to the ROM, same stem, `.sav`: raw RAM bytes, the format other emulators use, so saves move between them (decision 4).
