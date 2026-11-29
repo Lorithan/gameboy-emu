@@ -5,7 +5,7 @@ mod ppu;
 mod timer;
 
 pub use cartridge::{
-    Cartridge, CartridgeError, CartridgeKind, CgbSupport, Header, RamSize, RomSize,
+    Cartridge, CartridgeError, CartridgeKind, CgbSupport, Header, RamLengthError, RamSize, RomSize,
 };
 pub use interrupts::Interrupt;
 use interrupts::InterruptController;
@@ -224,6 +224,10 @@ impl Bus {
 
     pub(super) fn frames_completed(&self) -> u64 {
         self.ppu.frames_completed()
+    }
+
+    pub fn cartridge(&self) -> &Cartridge {
+        &self.cart
     }
 
     pub(crate) fn request_interrupt(&mut self, interrupt: Interrupt) {

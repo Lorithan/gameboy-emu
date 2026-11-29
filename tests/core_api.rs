@@ -161,3 +161,52 @@ fn unsupported_fetch_consumes_time_but_subsequent_faults_do_not() {
         assert_eq!(system.cpu_snapshot(), faulted);
     }
 }
+
+/// #92 C3: a frontend loads a save before building the System, then reads
+/// the RAM, the write count and the header back through `System::cartridge`.
+#[test]
+fn a_frontend_can_load_a_save_and_read_ram_back_through_the_system() {
+    use gameboy_emu::memory::RamLengthError;
+
+    let mut rom = vec![0; 32_768];
+    rom[0x0134..0x013C].copy_from_slice(b"SAVETEST");
+    rom[0x0147] = 0x03; // MBC1+RAM+BATTERY
+    rom[0x0149] = 0x02; // 8 KiB RAM
+    let sum: i32 = rom[0x0134..=0x014C].iter().map(|&b| i32::from(b)).sum();
+    rom[0x014D] = (-sum - 25).rem_euclid(256) as u8;
+    rom[0x0100..0x0103].copy_from_slice(&[0xC3, 0x50, 0x01]); // JP 0150
+    rom[0x0150..0x015F].copy_from_slice(&[
+        0x3E, 0x0A, 0xEA, 0x00, 0x00, // LD A,0A; LD (0000),A: RAM on
+        0x3E, 0x5A, 0xEA, 0x00, 0xA0, // LD A,5A; LD (A000),A
+        0x3E, 0xA5, 0xEA, 0xFF, 0xBF, // LD A,A5; LD (BFFF),A
+    ]);
+    rom[0x015F..0x0161].copy_from_slice(&[0x18, 0xFE]); // JR -2
+
+    let mut cartridge = Cartridge::from_bytes(&rom).expect("valid MBC1 program");
+    assert!(cartridge.has_battery());
+    let error: RamLengthError = cartridge.load_ram(&[0; 3]).unwrap_err();
+    assert_eq!(
+        error,
+        RamLengthError {
+            actual: 3,
+            expected: 0x2000
+        }
+    );
+    let save: Vec<u8> = (0..0x2000).map(|i| (i % 251) as u8).collect();
+    cartridge.load_ram(&save).expect("exact-size save");
+
+    let mut system = System::new(cartridge);
+    assert!(system.cartridge().ram() == save.as_slice());
+    assert_eq!(system.cartridge().ram_writes(), 0);
+    for _ in 0..7 {
+        system.step_instruction(16).expect("synthetic program runs");
+    }
+
+    let cartridge = system.cartridge();
+    let mut expected = save.clone();
+    expected[0x0000] = 0x5A;
+    expected[0x1FFF] = 0xA5;
+    assert!(cartridge.ram() == expected.as_slice());
+    assert_eq!(cartridge.ram_writes(), 2);
+    assert_eq!(cartridge.header().title.as_deref(), Some("SAVETEST"));
+}

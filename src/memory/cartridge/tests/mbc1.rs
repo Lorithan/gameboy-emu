@@ -16,7 +16,7 @@ const ROM_PROBES: [u16; 8] = [
 const RAM_PROBES: [u16; 4] = [0xA000, 0xA001, 0xB000, 0xBFFF];
 
 /// Every accepted MBC1 combination of type, ROM code and RAM code.
-fn mbc1_combinations() -> Vec<(u8, u8, u8)> {
+pub(super) fn mbc1_combinations() -> Vec<(u8, u8, u8)> {
     let mut combinations = Vec::new();
     for rom in 0x00..=0x06 {
         combinations.push((0x01, rom, 0x00));
@@ -39,7 +39,7 @@ fn pattern(index: usize) -> u8 {
 }
 
 /// A whole cartridge of the declared size, patterned outside a valid header.
-fn image(cartridge_type: u8, rom_code: u8, ram_code: u8) -> Vec<u8> {
+pub(super) fn image(cartridge_type: u8, rom_code: u8, ram_code: u8) -> Vec<u8> {
     let mut rom: Vec<u8> = (0..0x8000usize << rom_code).map(pattern).collect();
     rom[0x0100..0x0150].fill(0);
     rom[0x0147] = cartridge_type;
@@ -49,7 +49,7 @@ fn image(cartridge_type: u8, rom_code: u8, ram_code: u8) -> Vec<u8> {
     rom
 }
 
-fn ram_bytes(ram_code: u8) -> usize {
+pub(super) fn ram_bytes(ram_code: u8) -> usize {
     match ram_code {
         0x00 => 0,
         0x02 => 0x2000,
@@ -389,17 +389,17 @@ fn disabling_ram_keeps_its_contents() {
 }
 
 /// Small deterministic generator (xorshift64), so failures reproduce.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn next(&mut self) -> u64 {
+    pub(super) fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0
     }
 
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         self.next() % n
     }
 }

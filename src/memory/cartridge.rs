@@ -108,6 +108,24 @@ impl std::error::Error for CartridgeError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RamLengthError {
+    pub actual: usize,
+    pub expected: usize,
+}
+
+impl std::fmt::Display for RamLengthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "could not load ram due to mismatch size. expected: {} bytes, received: {} bytes",
+            self.expected, self.actual
+        )
+    }
+}
+
+impl std::error::Error for RamLengthError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CgbSupport {
     DmgOnly,
     CgbCompatible,
@@ -376,6 +394,7 @@ pub struct Cartridge {
     bytes: Box<[u8]>,
     ram: Box<[u8]>,
     mapper: Mapper,
+    ram_writes: u64,
 }
 
 impl Cartridge {
@@ -404,6 +423,7 @@ impl Cartridge {
             header,
             mapper,
             ram,
+            ram_writes: 0,
         })
     }
 
@@ -441,6 +461,7 @@ impl Cartridge {
             0xA000..0xC000 => {
                 if let Some(offset) = self.mapper.ram_offset(addr, self.ram.len()) {
                     self.ram[offset] = value;
+                    self.ram_writes += 1;
                 }
             }
             _ => {}
@@ -449,6 +470,38 @@ impl Cartridge {
 
     pub fn rom(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub fn has_battery(&self) -> bool {
+        match self.header.kind {
+            CartridgeKind::RomOnly => false,
+            CartridgeKind::Mbc1 { battery, .. } => battery,
+        }
+    }
+
+    pub fn ram(&self) -> &[u8] {
+        &self.ram
+    }
+
+    pub fn load_ram(&mut self, ram: &[u8]) -> Result<(), RamLengthError> {
+        let expected_size = match self.header.kind {
+            CartridgeKind::RomOnly => 0,
+            CartridgeKind::Mbc1 { ram, .. } => ram.bytes(),
+        };
+
+        if ram.len() != expected_size {
+            return Err(RamLengthError {
+                expected: expected_size,
+                actual: ram.len(),
+            });
+        }
+
+        self.ram = ram.into();
+        Ok(())
+    }
+
+    pub fn ram_writes(&self) -> u64 {
+        self.ram_writes
     }
 }
 

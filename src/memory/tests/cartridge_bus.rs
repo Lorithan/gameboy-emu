@@ -127,3 +127,35 @@ fn oam_dma_copies_cartridge_ram_and_the_selected_rom_bank() {
     let bank0: Vec<u8> = rom[0x1200..][..160].to_vec();
     assert_eq!(dma(&mut bus, 0x12), bank0, "from ROM bank 0 at 1200");
 }
+
+/// #92 C3: the Bus lends its cartridge out read-only, for the frontend's
+/// saves; CPU reads and OAM DMA reads are not RAM writes.
+#[test]
+fn the_bus_exposes_its_cartridge_and_only_ram_writes_count() {
+    let rom = image(0x03, 0x01, 0x02); // 64 KiB ROM, 8 KiB RAM, battery.
+    let mut bus = Bus::new(Cartridge::from_bytes(&rom).unwrap());
+    lcd_off(&mut bus);
+    assert!(bus.cartridge().has_battery());
+    assert_eq!(bus.cartridge().ram_writes(), 0);
+
+    bus.write(0xA000, 0x11); // RAM still disabled.
+    bus.write(0x0000, 0x0A);
+    bus.write(0x2000, 0x02);
+    assert_eq!(
+        bus.cartridge().ram_writes(),
+        0,
+        "disabled and register writes"
+    );
+
+    for (index, value) in [0x5A, 0xA5, 0x3C].into_iter().enumerate() {
+        bus.write(0xB000 + index as u16, value);
+    }
+    assert_eq!(bus.cartridge().ram_writes(), 3);
+    assert_eq!(&bus.cartridge().ram()[0x1000..0x1003], &[0x5A, 0xA5, 0x3C]);
+
+    bus.read(0xB000);
+    dma(&mut bus, 0xB0);
+    dma(&mut bus, 0x40);
+    assert_eq!(bus.cartridge().ram_writes(), 3, "CPU and DMA reads");
+    assert_eq!(bus.cartridge().rom(), rom.as_slice());
+}

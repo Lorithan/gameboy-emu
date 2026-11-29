@@ -111,6 +111,10 @@ impl System {
         self.cpu.snapshot()
     }
 
+    pub fn cartridge(&self) -> &Cartridge {
+        self.memory.cartridge()
+    }
+
     pub fn step_machine_cycle(&mut self) -> Result<MachineStep, SystemError> {
         // Handle any pending interrupts before executing the next CPU cycle.
         let pending_interrupts = self.memory.pending_interrupts();

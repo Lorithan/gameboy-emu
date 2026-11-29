@@ -165,6 +165,19 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
   - swapped RAM banks.
 - **Not tested:** the count wrapping past `u64::MAX`, which would take 2^64 writes.
 
+## C3 core result (complete 2026-11-28)
+
+- **Implemented by the user** in `src/memory/cartridge.rs`, `src/memory.rs` and `src/system.rs`, as agreed:
+  - `has_battery`, `ram`, `load_ram` and `ram_writes` on `Cartridge`;
+  - `RamLengthError`, exported from `memory`;
+  - the count is bumped only inside the branch where a write reaches RAM;
+  - `Bus::cartridge` and `System::cartridge`, both `pub`.
+- **Regression:** `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **709, zero failed, zero ignored** (661 core, 48 frontend). fmt and workspace-wide strict Clippy pass; all nine checksum-gated fixture scripts pass.
+- **Review notes (optional, not covered by the contract):**
+  - The count uses `+= 1`. The contract says wrapping, and `wrapping_add(1)` says so in the code, although 2^64 writes can never happen.
+  - `load_ram` works out the expected size from the header. `self.ram.len()` is already that size, and `copy_from_slice` would reuse the buffer instead of allocating a new one.
+- **Next:** the frontend half (`.sav` loading and writing, the save timing, and the title in the window).
+
 ## Saves (frontend)
 
 - **Where:** next to the ROM, same stem, `.sav`: raw RAM bytes, the format other emulators use, so saves move between them (decision 4).

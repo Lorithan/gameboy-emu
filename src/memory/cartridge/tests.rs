@@ -7,6 +7,7 @@ use std::{
 };
 
 mod mbc1;
+mod saves;
 
 // Synthetic, non-bootable inputs; no game or boot ROM is required.
 const ROM_LENGTH: usize = 32_768;
