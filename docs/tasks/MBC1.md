@@ -280,6 +280,17 @@ Sizes in the names are in bits (512 kb = 64 KiB). Each ROM reports through the s
   - `tobu.sav` was rewritten at 8,192 bytes, with no temporary file left, holding new data at 0000-0001 and 003A.
 - **Limit:** Esc, or reopening the same ROM, with *unsaved* progress (within 2 s of a write) was not shown by hand. It relies on the save in `load` and on a second save writing nothing, which the `flush` tests cover.
 
+## C4 result (2026-11-29, [#93](https://github.com/Lorithan/gameboy-emu/issues/93))
+
+- **Pinned:** Tobu Tobu Girl, in [mbc1-software.json](../../tests/fixtures/mbc1-software.json). The ROM is Homebrew Hub's copy at a pinned revision, and it matches that revision's git blob. Its LICENSE and README match their blobs at the game repository's commit.
+- **Smoke tests** in `tests/mbc1_software.rs` (3, ignored), run by `tests/scripts/run-mbc1-software.ps1` after it checks the three hashes. The expected save contents come from the game's source (`main.c` `initRAM`, `ram.c`, `ram.h`), not from this emulator:
+  1. **A fresh boot:** RAM equals the signature `TOBUTOBU` at offset 120 plus a dash counter of 1 at 58, and nothing else, after exactly 73 writes.
+  2. **An existing save** (signature, a level 1 record, dash counter 0) is unchanged after 600 frames, with zero writes.
+  3. **Start:** after 600 frames at least two distinct pictures have been drawn, which needs banked data. Pressing Start three times shows pictures that two identical runs without input never show, and those two runs match each other. A first version that only counted new pictures passed even without input, because the title screen animates, so it was replaced. With the presses removed, the test fails.
+- **Play-through:** the user cleared a level, and the save survived quitting and relaunching (C3 result).
+- **Regression:** 735 passed, zero failed, zero ignored (664 core, 71 frontend). fmt and strict Clippy pass; all ten fixture scripts pass.
+- **Review:** [M5 completion review](../M5_COMPLETION_REVIEW.md), proposed.
+
 ## Saves (frontend)
 
 - **Where:** next to the ROM, same stem, `.sav`: raw RAM bytes, the format other emulators use, so saves move between them (decision 4).
