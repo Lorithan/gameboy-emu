@@ -1,6 +1,6 @@
 # Testing and ROM evidence
 
-Latest fixture-inclusive regression, #96 G2 MBC5 on 2026-12-01: **779 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 706 and ignores 73. Formatting and workspace-wide strict Clippy pass. All twelve checksum-gated fixture scripts pass, including the new run-mooneye-mbc5.ps1 and sources-GS in run-mooneye-oam-dma.ps1, and every earlier fixture count is unchanged ([G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01)). Earlier: [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
+Latest fixture-inclusive regression, #96 G2 MBC5 on 2026-12-01: **783 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 706 and ignores 77. Formatting and workspace-wide strict Clippy pass. All thirteen checksum-gated fixture scripts pass, including the new run-mooneye-mbc5.ps1 and run-mbc5-software.ps1 and sources-GS in run-mooneye-oam-dma.ps1, and every earlier fixture count is unchanged ([G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01)). Earlier: [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
 
 ## Frontend F5: opening a ROM from the window (#89)
 
@@ -228,7 +228,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-An ordinary fixture-free checkout explicitly ignores 73 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
+An ordinary fixture-free checkout explicitly ignores 77 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-reg-f.ps1
@@ -241,6 +241,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mb
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mbc5.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc1-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-software.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc5-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-dmg-acid2.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-demo-roms.ps1
 ```

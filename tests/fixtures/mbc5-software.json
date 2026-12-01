@@ -1,0 +1,30 @@
+{
+    "purpose": "#96 G2 MBC5 software. Not redistributed: the ROM and licence files stay under target/test-roms.",
+    "roms": [
+        {
+            "id": "renegade-rush",
+            "role": "G2: MBC5+RAM+BATTERY saves, and ROM banks 1-3 switched through ROMB0 every frame by the title loop's audio code",
+            "title": "Renegade Rush v1.0 (GB Compo 21 Version) by Quinn Painter, a top-down car game; header title RENEGADERUSH",
+            "repository": "https://github.com/QuinnPainter/Renegade-Rush",
+            "repository_commit": "84f5bf1af0a8fda258e6f963dad411f983923f5a",
+            "repository_tag": "v1.0",
+            "source": "The v1.0 GitHub release asset RenegadeRush.gb (uploaded 2021-10-01T09:06:51Z; the release records no digest). The repository does not commit the binary, so it is tied to the source only by the release: v1.0 points at 84f5bf1 (2021-09-30T20:17:51Z), the last commit before the upload. The Homebrew Hub copy (gbdev/database da546b3, entries/renegade-rush/RenegadeRush.gb) has the same git blob.",
+            "file": "renegade-rush/RenegadeRush.gb",
+            "url": "https://github.com/QuinnPainter/Renegade-Rush/releases/download/v1.0/RenegadeRush.gb",
+            "git_blob_sha": "030472e8af78a9196716a859343f73d60fac21ea",
+            "sha256": "0511A3DE1BB59A5BD8BCF4E1463DF7EA03A2AAE66F30542B85EE51AA25F527A6",
+            "header": "title RENEGADERUSH, CGB flag 00, cartridge type 1B (MBC5+RAM+BATTERY), ROM size 01 (64 KiB), RAM size 02 (8 KiB)",
+            "license": "MIT (LICENSE, Copyright (c) 2021 Quinn Painter). The README credits third-party assets (hUGEDriver, the WitchFont8 font and two itch.io art packs) whose own terms are not reviewed here; nothing is redistributed.",
+            "license_file": "renegade-rush/LICENSE",
+            "license_url": "https://raw.githubusercontent.com/QuinnPainter/Renegade-Rush/84f5bf1af0a8fda258e6f963dad411f983923f5a/LICENSE",
+            "license_git_blob_sha": "a0a23859db1479b261a7d2dae61df889b3898382",
+            "license_sha256": "3DA2EE181DB2B818A40EA4A4C36FC3D64570A8F540E87A5611299C109B6FBEE6",
+            "readme_file": "renegade-rush/README.md",
+            "readme_url": "https://raw.githubusercontent.com/QuinnPainter/Renegade-Rush/84f5bf1af0a8fda258e6f963dad411f983923f5a/README.md",
+            "readme_git_blob_sha": "bb54c2b12c2bd3a704b93cfd4c25fa1bd8822842",
+            "readme_sha256": "317672A12EF177F54A21A6957BB367B9BA0550AA5585C753E897BBA3211025F4",
+            "save_layout_source": "src/saving.asm (SaveVerifyString, SramInitialState, loadGameSave, initialiseSaveRAM), src/mainmenu.asm EntryPoint, src/header.asm memcpyFast, src/include/spriteallocation.inc NUM_PLAYER_CARS, src/audio.asm updateAudio, all at the pinned commit",
+            "verification": "The LICENSE and README match their git blobs at the pinned commit; the ROM matches the Hub copy's blob. The ROM is the author's release build, not rebuilt here (RGBDS, Python). Checked 2026-12-01."
+        }
+    ]
+}

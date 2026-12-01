@@ -432,7 +432,21 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
   - fmt and workspace-wide strict Clippy pass.
   - All twelve fixture scripts pass. The 60 G1 count lines are identical, and the Adjustris write counts are unchanged (193, 0, 193).
   - New: every Mooneye MBC5 ROM passes in 232,356 M-cycles and `sources-GS` in 636,277, matching the scratch reference.
-- **Still open for G2:** one pinned MBC5 homebrew with a source-checked smoke test, and the user's Pokémon Yellow save check.
+- **Clean-up by the user** (`f5105bd`; 779 passed, fmt and strict Clippy clean, all 73 fixture output lines identical):
+  - the ROM size limit is checked once, before the `match`, for ROM-only, MBC1 and MBC3 only. A first version applied it to every non-MBC5 type, which turned `1C` with an 8 MiB ROM into `InvalidHeaderCombination`; the rumble test caught it;
+  - `(0x1A | 0x1B, RamSize::None)` is rejected explicitly, so the MBC5 RAM arms need no guard;
+  - `Mbc5` holds ROMB0 and ROMB1 as separate `u8` fields combined by `rom_bank()`, and the three mappers share `offset_from_bank`.
+- **Software (2026-12-01): Renegade Rush v1.0** (MIT, MBC5+RAM+BATTERY, 64 KiB, 8 KiB RAM, DMG-only), pinned in [mbc5-software.json](../../tests/fixtures/mbc5-software.json):
+  - **The ROM** is the upstream release asset. The repository doesn't commit the binary, so it is tied to the source by the release only: tag `v1.0` (`84f5bf1`) is the last commit before the upload. The Homebrew Hub copy is the same file. LICENSE and README match their blobs at the tag. 5 mazes was not used: it is a GB Studio project with no hand-written save code to check against, and its repository (MIT) and Hub record (CC BY-SA) disagree on the licence.
+  - **Four smoke tests** in `tests/mbc5_software.rs`, run by `tests/scripts/run-mbc5-software.ps1` after it checks the hashes. Expectations come from the source (`loadGameSave`, `initialiseSaveRAM`, `SaveVerifyString`, `SramInitialState`, `NUM_PLAYER_CARS`, `memcpyFast`, `updateAudio`), not from this emulator:
+    1. a fresh boot leaves exactly the 12-byte string and the 11-byte initial state in A000-A016, after exactly 23 writes (the initial state is one byte longer than the save's car array, so A016 is written too);
+    2. a valid save is unchanged after 600 frames, with zero writes;
+    3. a save whose last string byte differs is reinitialised with 23 writes, and the bytes past A016 are kept;
+    4. the title loop, which switches ROMB0 to the sound and music banks every frame, keeps running for 600 frames (two distinct pictures from the flashing prompt) and writes nothing more.
+  - **All four passed on the first run.** In a scratch worktree, ignoring ROMB0 writes or pinning the bank at 1 failed all four (the game reached a `STOP` in the wrong bank); never mapping RAM failed tests 1, 3 and 4. A RAMB break is unobservable with one 8 KiB bank.
+  - **Limit:** 64 KiB, so only banks 1-3 and one RAM bank. Bank bit 8 and multiple RAM banks rest on the local model.
+- **Regression:** 783 passed with `--include-ignored`, zero failed (706 passed and 77 ignored without fixtures). fmt and strict Clippy pass; run-mbc5-software.ps1 passes. No production code changed after the fixture-count comparison above.
+- **Still open for G2:** the user's Pokémon Yellow save check.
 
 ## Homebrew candidates
 
@@ -445,7 +459,7 @@ Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a41770
 | MBC3+TIMER+RAM+BATTERY | [Breksta's Cat](https://github.com/NotImplementedLife/brekstascat) 1.3 | 10 / 128 KiB / 8 KiB / 00 | GPL-3.0 | Clock-type MBC3 with ROM banking |
 | MBC5+RAM+BATTERY | [Big2Small](https://github.com/mdsteele/big2small) v1.0.0 | 1B / 64 KiB / 8 KiB / 80 | GPL-3.0 | Puzzle game with saves |
 | MBC5+RAM+BATTERY | [5 mazes](https://github.com/godai78/5-Mazes) | 1B / 256 KiB / 32 KiB / 00 | CC BY-SA 4.0 (Hub record; check the repository) | Four RAM banks on MBC5 |
-| MBC5+RAM+BATTERY | [Renegade Rush](https://github.com/QuinnPainter/Renegade-Rush) | 1B / 64 KiB / 8 KiB / 00 | MIT (Hub record) | DMG-only MBC5 |
+| MBC5+RAM+BATTERY | [Renegade Rush](https://github.com/QuinnPainter/Renegade-Rush) v1.0 | 1B / 64 KiB / 8 KiB / 00 | MIT (repository) | DMG-only MBC5; **pinned in G2** |
 
 Notes:
 - **Not candidates:**
