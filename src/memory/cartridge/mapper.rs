@@ -79,7 +79,7 @@ impl Mbc1 {
 
         let bank = bank & (banks - 1);
 
-        bank * 0x4000 + (addr as usize & 0x3FFF)
+        offset_from_bank(bank, addr)
     }
 
     fn ram_offset(&self, addr: u16, ram_len: usize) -> Option<usize> {
@@ -146,7 +146,7 @@ impl Mbc3 {
 
         let bank = bank & (banks - 1);
 
-        bank * 0x4000 + (addr as usize & 0x3FFF)
+        offset_from_bank(bank, addr)
     }
 
     fn ram_offset(&self, addr: u16, ram_len: usize) -> Option<usize> {
@@ -168,16 +168,18 @@ impl Mbc3 {
 #[derive(Debug, Clone)]
 pub(super) struct Mbc5 {
     ram_enabled: bool,
-    rom_bank: u16,
+    rom_bank_high: u8,
+    rom_bank_low: u8,
     ram_bank: u8,
 }
 
 impl Default for Mbc5 {
     fn default() -> Self {
         Self {
-            rom_bank: 1,
-            ram_enabled: Default::default(),
-            ram_bank: Default::default(),
+            ram_enabled: false,
+            rom_bank_low: 1, // MBC5 powers up with bank 1 at 4000-7FFF
+            rom_bank_high: 0,
+            ram_bank: 0,
         }
     }
 }
@@ -186,8 +188,8 @@ impl Mbc5 {
     fn write(&mut self, addr: u16, value: u8) {
         match addr {
             0x0000..0x2000 => self.ram_enabled = value == 0x0A,
-            0x2000..0x3000 => self.rom_bank = value as u16 | (self.rom_bank & 0xFF00),
-            0x3000..0x4000 => self.rom_bank = ((value as u16 & 0x01) << 8) | (self.rom_bank & 0xFF),
+            0x2000..0x3000 => self.rom_bank_low = value,
+            0x3000..0x4000 => self.rom_bank_high = value & 0x01,
             0x4000..0x6000 => self.ram_bank = value & 0x0F,
             _ => {}
         }
@@ -196,13 +198,13 @@ impl Mbc5 {
     fn rom_offset(&self, addr: u16, banks: usize) -> usize {
         let bank = match addr {
             0x0000..0x4000 => 0,
-            0x4000..0x8000 => self.rom_bank as usize,
+            0x4000..0x8000 => self.rom_bank(),
             _ => 0,
         };
 
         let bank = bank & (banks - 1);
 
-        bank * 0x4000 + (addr as usize & 0x3FFF)
+        offset_from_bank(bank, addr)
     }
 
     fn ram_offset(&self, addr: u16, ram_len: usize) -> Option<usize> {
@@ -214,4 +216,12 @@ impl Mbc5 {
 
         Some(bank * 0x2000 + (addr as usize - 0xA000))
     }
+
+    fn rom_bank(&self) -> usize {
+        usize::from(self.rom_bank_high) << 8 | usize::from(self.rom_bank_low)
+    }
+}
+
+fn offset_from_bank(bank: usize, addr: u16) -> usize {
+    bank * 0x4000 + (addr as usize & 0x3FFF)
 }

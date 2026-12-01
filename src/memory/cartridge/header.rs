@@ -148,19 +148,23 @@ impl CartridgeKind {
             rom_size: rom.code(),
             ram_size: ram.code(),
         });
+
+        // Roms greater than 2 MiB only valid on MBC5
+        if matches!(type_code, 0x00..=0x03 | 0x11..=0x13) && rom > RomSize::Mib2 {
+            return invalid_header;
+        }
+
         match (type_code, ram) {
             (0x00, RamSize::None) if rom == RomSize::Kib32 => Ok(CartridgeKind::RomOnly),
-            (0x01, RamSize::None) if rom < RomSize::Mib4 => Ok(CartridgeKind::Mbc1 {
+            (0x01, RamSize::None) => Ok(CartridgeKind::Mbc1 {
                 ram,
                 battery: false,
             }),
-            (0x02, RamSize::Kib8) if rom < RomSize::Mib4 => Ok(CartridgeKind::Mbc1 {
+            (0x02, RamSize::Kib8) => Ok(CartridgeKind::Mbc1 {
                 ram,
                 battery: false,
             }),
-            (0x03, RamSize::Kib8) if rom < RomSize::Mib4 => {
-                Ok(CartridgeKind::Mbc1 { ram, battery: true })
-            }
+            (0x03, RamSize::Kib8) => Ok(CartridgeKind::Mbc1 { ram, battery: true }),
             (0x02, RamSize::Kib32) if rom <= RomSize::Kib512 => Ok(CartridgeKind::Mbc1 {
                 ram,
                 battery: false,
@@ -169,35 +173,32 @@ impl CartridgeKind {
                 Ok(CartridgeKind::Mbc1 { ram, battery: true })
             }
             (0x00..=0x03, _) => invalid_header,
-            (0x11, RamSize::None) if rom < RomSize::Mib4 => Ok(CartridgeKind::Mbc3 {
+            (0x11, RamSize::None) => Ok(CartridgeKind::Mbc3 {
                 ram,
                 battery: false,
                 timer: false,
             }),
-            (0x12, RamSize::Kib8 | RamSize::Kib32) if rom < RomSize::Mib4 => {
-                Ok(CartridgeKind::Mbc3 {
-                    ram,
-                    battery: false,
-                    timer: false,
-                })
-            }
-            (0x13, RamSize::Kib8 | RamSize::Kib32) if rom < RomSize::Mib4 => {
-                Ok(CartridgeKind::Mbc3 {
-                    ram,
-                    battery: true,
-                    timer: false,
-                })
-            }
+            (0x12, RamSize::Kib8 | RamSize::Kib32) => Ok(CartridgeKind::Mbc3 {
+                ram,
+                battery: false,
+                timer: false,
+            }),
+            (0x13, RamSize::Kib8 | RamSize::Kib32) => Ok(CartridgeKind::Mbc3 {
+                ram,
+                battery: true,
+                timer: false,
+            }),
             (0x11..=0x13, _) => invalid_header,
             (0x19, RamSize::None) => Ok(CartridgeKind::Mbc5 {
                 ram,
                 battery: false,
             }),
-            (0x1A, ram) if ram != RamSize::None => Ok(CartridgeKind::Mbc5 {
+            (0x1A | 0x1B, RamSize::None) => invalid_header,
+            (0x1A, _) => Ok(CartridgeKind::Mbc5 {
                 ram,
                 battery: false,
             }),
-            (0x1B, ram) if ram != RamSize::None => Ok(CartridgeKind::Mbc5 { ram, battery: true }),
+            (0x1B, _) => Ok(CartridgeKind::Mbc5 { ram, battery: true }),
             (0x19..=0x1B, _) => invalid_header,
             (code, _) => Err(CartridgeError::UnsupportedCartridgeType { code }),
         }
