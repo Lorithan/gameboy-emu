@@ -40,7 +40,7 @@ The archive is `mts-20260714-0944-31510e1.zip`, sha256 `18aa2946…f7d3f2`, from
 
 Notes:
 - The full 40-character blob SHAs are recorded when the manifests are written.
-- `sources-GS` is the OAM DMA ROM that M4 [excluded](../../tests/fixtures/mooneye-oam-dma.json) because it needs MBC5. It can be run once MBC5 exists.
+- `sources-GS` is the OAM DMA ROM that M4 [excluded](../../tests/fixtures/mooneye-oam-dma.json) because it needs MBC5. It joins the OAM DMA fixtures in G2.
 - The MBC5 suite has **no RAM tests**: all eight ROMs are type `19` without RAM. MBC5 RAM is covered by the local model, `sources-GS` and software.
 - `rom_32Mb` and `rom_64Mb` are 4 and 8 MiB, which needs ROM size codes `07` and `08`.
 
@@ -332,6 +332,87 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
   - **Limit:** the ROM is 32 KiB, so this exercises MBC3 saves, not ROM banking. ROM banking rests on the local model and the user's Pokémon check.
 - **Regression:** 754 passed with `--include-ignored`, zero failed (690 passed and 64 ignored without fixtures). fmt and strict Clippy pass; run-mbc3-software.ps1 passes. No production code changed after the fixture-count comparison above.
 - **G1 is complete.**
+
+## G2 test contract (proposed 2026-12-01, [#96](https://github.com/Lorithan/gameboy-emu/issues/96))
+
+**Names.** G2 adds no method. Everything goes through the existing `Cartridge` API and the Bus. The tests name four new variants and one new kind, all public with the existing derives:
+- `RomSize::Mib4` and `RomSize::Mib8` (codes `07` and `08`; 256 and 512 banks);
+- `RamSize::Kib64` and `RamSize::Kib128` (codes `05` and `04`). **They must be declared in size order** (`Kib32`, `Kib64`, `Kib128`), because the derived `Ord` is used as "smaller" (`rom <= RomSize::Kib512` in the MBC1 arm) and a test checks it;
+- `CartridgeKind::Mbc5 { ram: RamSize, battery: bool }`.
+
+The mapper's private shape is the user's choice. A hint, not a requirement: G1's `ram_offset` already masks by `ram_len`, and MBC5 needs nothing beyond an offset or nothing either, so the external-RAM target enum can still wait for G4.
+
+**Behaviour pinned** (MBC5 rules 1-4, decision 4, "Accepted cartridges"):
+- **Types `19`, `1A` and `1B` are accepted** with ROM codes `00`-`08`.
+  - `19` needs RAM code `00`.
+  - `1A` and `1B` need `02`, `03`, `04` or `05`.
+  - Any other RAM code for these types is `InvalidHeaderCombination`.
+  - There is no MBC1-style rule against a large ROM with a large RAM.
+- **The large sizes belong to MBC5 only.** ROM codes `07`/`08` and RAM codes `04`/`05` now decode, so on ROM-only, MBC1 or MBC3 they are `InvalidHeaderCombination` rather than an unknown size code. On MBC3 that is MBC30, which stays out (decision 5). Codes `09` and up (ROM) and `01`, `06` and up (RAM) stay unknown sizes. Rumble types `1C`-`1E` stay `UnsupportedCartridgeType`, whatever their sizes (decision 7).
+- **Battery:** only type `1B`. **RAM:** the header size, zero-filled. `load_ram` takes exactly that size.
+- **RAMG** (0000-1FFF): **only exactly `0A` enables**; `1A`, `8A` and every other value disable (decision 4).
+- **ROMB0** (2000-2FFF): all eight bits are the bank's bits 0-7. **ROMB1** (3000-3FFF): bit 0 is bank bit 8; bits 1-7 are ignored.
+- **4000-7FFF** shows bank `ROMB1:ROMB0`, masked to the ROM's bank count. **There is no 0-to-1 rule**: bank 0 is selectable, and a value that masks to 0 stays 0. **0000-3FFF** is always bank 0.
+- **RAMB** (4000-5FFF): the low four bits, masked to the RAM's bank count (1, 4, 8 or 16).
+- **6000-7FFF** does nothing.
+- **Initial state:** ROMB0 `01`, ROMB1 `00` (bank 1 at 4000-7FFF), RAM disabled, RAMB `00`.
+
+**Tests,** written ahead of implementation:
+- `src/memory/cartridge/tests/mbc5.rs` (13), against an independent model of the rules above. Its ROM image writes each bank's 9-bit number into the bank's first two bytes, as the Mooneye ROMs do, and its pattern differs between banks 256 apart. The shared G1 pattern repeats every 256 banks and would hide a lost bit 8.
+  - a guard that the image names every bank, including `100` and `1FF`;
+  - the initial state on all 81 accepted combinations (nine ROM sizes; `19`, and `1A`/`1B` with four RAM sizes);
+  - every ROMB0 byte with ROMB1 `00`, `01`, `FE` and `FF`, on every ROM size, under RAMB and 6000-7FFF writes, with both registers written at the ends and middle of their ranges;
+  - 20 literal bank numbers: bank 0 selectable, `100`, `1FF`, `101` from ROMB1 `FF`, 3000 not being ROMB0 and 2FFF not being ROMB1, bit 8 masked off on 4 MiB, `80` → 0 on 2 MiB, `20` reachable unlike MBC1, and others;
+  - every RAMG byte at three addresses (only `0A` enables);
+  - every RAMB byte at both ends of its range, on each of the four RAM sizes;
+  - every value written to 6000, 6ABC and 7FFF;
+  - disabled RAM kept, across 16 banks;
+  - 4,000 random accesses on each of the 81 combinations, checking reads, the write count, the final RAM and an unchanged ROM;
+  - the battery and RAM size on every combination;
+  - the bank order of `ram()` for 128 KiB, and a load seen through 32 RAMB values;
+  - exact-size `load_ram`, with wrong sizes up to 256 KiB changing nothing;
+  - `ram_writes` with disabled RAM, `8A`, register writes, a masked RAMB and no RAM.
+- `src/memory/cartridge/tests.rs`:
+  - the C1 size-code tests take ROM `00`-`08` and RAM `00` and `02`-`05`, and check the declared order;
+  - the combination test covers types `19`-`1B` and all nine ROM and five RAM codes: **148 accepted** (67 + 81);
+  - the exact-size test covers 4 and 8 MiB;
+  - the G1 test that pinned ROM `07` and RAM `05` as unknown sizes is **replaced** by one that pins them, and `08` and `04`, as `InvalidHeaderCombination` on ROM-only, MBC1 and MBC3, with the rumble and clock types still unsupported.
+- `src/memory/tests/cartridge_bus.rs` (+1): MBC5 through the Bus against an identically driven cartridge (8 MiB, 128 KiB); OAM DMA from ROM bank `1FF`, from bank 0 at 4000-7FFF, from RAM bank 15, and from disabled RAM (`FF`); DMA reads not counted.
+- `frontends/sdl/src/saves/tests.rs` (+1): MBC5 saves through the **unchanged** C3 path: no save file for `19`/`1A` (file untouched); a 128 KiB type `1B` save loaded, a change in bank 15 flushed; a 64 KiB save refused and kept.
+- `tests/core_api.rs` (+1): `CartridgeKind::Mbc5` and the four new size variants are public.
+- **Mooneye** (ignored until run by their scripts):
+  - the eight MBC5 ROMs in `tests/cpu_rom_runner.rs`, pinned in the new [mooneye-mbc5.json](../../tests/fixtures/mooneye-mbc5.json) and run by `tests/scripts/run-mooneye-mbc5.ps1`;
+  - `sources-GS`, added to [mooneye-oam-dma.json](../../tests/fixtures/mooneye-oam-dma.json) and run by the existing `run-mooneye-oam-dma.ps1`.
+
+  All nine binaries were re-hashed on 2026-12-01 and match the table above. **Limit:** the Mooneye MBC5 harness (`common/harness/mbc5_rom.s`) steps through banks `000`-`0FF` only, so no external ROM ever selects a bank with bit 8 set. Every ROM takes 232,356 M-cycles whatever its size, which agrees. Bit 8 rests on the local model, the Bus test and software.
+
+**Validation:**
+- Against a throwaway reference in a scratch worktree, the whole workspace passes: **706 passed, 0 failed, 73 ignored** (690 + 16 new; 64 + 9 new ignored ROM fixtures). The nine new ROM tests pass against it: each MBC5 ROM in 232,356 M-cycles and `sources-GS` in 636,277, all under the default 1,000,000 cap.
+- Strict Clippy passes on all targets with the tests in place.
+- **All 29 deliberate breaks fail at least one test, and none fails only by not compiling.** The breaks covered:
+  - RAMG by low nibble (the MBC1/MBC3 rule), by any non-zero value, or over 0000-0FFF only;
+  - ROMB0 over all of 2000-3FFF, as 7 bits, or with a 2000 write also setting bit 8;
+  - ROMB1 ignored;
+  - a 0-to-1 rule before or after masking;
+  - 0000-3FFF following the bank;
+  - ROMB0 starting at 0;
+  - RAMB as 3 bits, ignored, clamped instead of masked, over 4000-4FFF only, also written by 6000-7FFF, or with a 4 KiB offset;
+  - a battery on `1A`; `19` with RAM; `1A` without;
+  - RAM codes `04`/`05` swapped, or `Kib128` declared before `Kib64`;
+  - MBC30 sizes accepted on MBC3; ROM code `08` unknown; rumble `1C` accepted; MBC1's large-ROM rule applied to MBC5;
+  - MBC5 mapped as MBC3; RAM always 32 KiB; a load size of 8 KiB.
+- **What the Mooneye ROMs see.** Of the 11 breaks also run against the nine ROMs, they caught 6: ROMB0 over 2000-3FFF, both 0-to-1 rules, 7-bit ROMB0, 0000-3FFF following the bank, and MBC5 mapped as MBC3. They missed:
+  - RAMG by low nibble (`sources-GS` writes `0A`);
+  - ROMB1 ignored, and a 2000 write setting bit 8 (bit 8 is never set, as above);
+  - RAMB ignored (`sources-GS` uses one bank).
+
+  The local tests catch all four.
+- **One break is equivalent, not counted:** keeping all eight ROMB1 bits. They become bank bits 8-15, and masking to at most 512 banks drops bits 9-15, so no test can tell the two apart. The rule "bits 1-7 are ignored" is therefore a description, not a separately testable claim.
+
+**Also required at review:**
+- Every existing fixture keeps its M-cycle count: all eleven scripts are rerun and compared with the 60 lines from G1, plus the Adjustris lines.
+- Software, after implementation: one MBC5 homebrew pinned by hash with its licence and a smoke test checked against its source, as for Adjustris. First choice **5 mazes** (256 KiB ROM and four RAM banks) if its repository confirms the licence; otherwise Big2Small or Renegade Rush.
+- Manual: the user's own Pokémon Yellow (`1B`, 1 MiB, 32 KiB RAM), with a save surviving a relaunch. Nothing from it is committed. I will say before any check that opens the window.
 
 ## Homebrew candidates
 

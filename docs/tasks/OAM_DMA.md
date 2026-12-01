@@ -15,7 +15,7 @@ All at the pinned Mooneye revision `31510e12`, verified on DMG. The ROMs are alr
 | oam_dma_timing | ROM only | OAM still reads FF one M-cycle before the end and reads the data exactly at the end |
 | oam_dma_restart | ROM only | a second write mid-transfer restarts it; the same end alignment applies to the second transfer |
 | oam_dma_start | ROM only | the first M-cycles of a fresh and a restarted transfer, observed by fetching code from OAM |
-| oam_dma/sources-GS | MBC5 | source areas, including `E0-FF`; **not runnable** (MBC5 is outside planned scope), so its table is reproduced as local tests |
+| oam_dma/sources-GS | MBC5 | source areas, including `E0-FF`; **not runnable** in M4 (it needs MBC5), so its table is reproduced as local tests; it joins the fixtures with MBC5 in M6 G2 ([#96](https://github.com/Lorithan/gameboy-emu/issues/96)) |
 
 `oam_dma_start` states the timeline directly. For a fresh transfer: M=0 the FF46 write, M=1 nothing (OAM still accessible), M=2 the transfer starts and OAM reads return FF. For a restart: the previous transfer keeps running, and blocking OAM, during M=0 and M=1; the new one starts at M=2.
 
