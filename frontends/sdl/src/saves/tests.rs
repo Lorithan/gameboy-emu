@@ -401,6 +401,59 @@ fn mbc3_saves_use_the_same_path_unchanged() {
     assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x2000));
 }
 
+/// #96 G2: MBC5 battery saves use the C3 path unchanged, up to 128 KiB
+/// (docs/tasks/MAPPERS.md, "Save API"); MBC5 without a battery has no save
+/// file.
+#[test]
+fn mbc5_saves_use_the_same_path_unchanged() {
+    for (cartridge_type, ram_code) in [(0x19, 0x00), (0x1A, 0x02), (0x1A, 0x04)] {
+        let dir = ScratchDirectory::create();
+        let existing = save_bytes(0x2_0000);
+        fs::write(dir.save(), &existing).unwrap();
+        let mut cartridge = cartridge(cartridge_type, ram_code);
+        let opened = SaveFile::open(&dir.rom(), &mut cartridge);
+        assert!(
+            matches!(opened, Ok(None)),
+            "type {cartridge_type:02X}: {opened:?}"
+        );
+        assert_eq!(fs::read(dir.save()).unwrap(), existing, "not touched");
+    }
+
+    // MBC5+RAM+BATTERY with sixteen RAM banks: load, play, flush.
+    let dir = ScratchDirectory::create();
+    let data = save_bytes(0x2_0000);
+    fs::write(dir.save(), &data).unwrap();
+    let mut mbc5 = cartridge(0x1B, 0x04);
+    let mut save = open(&dir, &mut mbc5);
+    assert!(mbc5.ram() == data.as_slice(), "loaded");
+    mbc5.write(0x0000, 0x0A);
+    mbc5.write(0x4000, 0x0F);
+    assert_eq!(mbc5.read(0xA000), data[0x1_E000], "bank 15 visible");
+    mbc5.write(0xBFFF, !data[0x1_FFFF]);
+    save.flush(&mbc5).unwrap();
+    let written = fs::read(dir.save()).unwrap();
+    assert_eq!(written, mbc5.ram());
+    assert_eq!(written.len(), 0x2_0000);
+    assert_eq!(written[0x1_FFFF], !data[0x1_FFFF], "bank 15, BFFF");
+    assert!(!dir.temp().exists());
+
+    // A 64 KiB save is the wrong size for 128 KiB: refused and kept.
+    let dir = ScratchDirectory::create();
+    fs::write(dir.save(), save_bytes(0x1_0000)).unwrap();
+    let mut mbc5 = cartridge(0x1B, 0x04);
+    match SaveFile::open(&dir.rom(), &mut mbc5) {
+        Err(OpenError::WrongSize(error)) => assert_eq!(
+            error,
+            RamLengthError {
+                actual: 0x1_0000,
+                expected: 0x2_0000
+            }
+        ),
+        other => panic!("expected WrongSize, got {other:?}"),
+    }
+    assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x1_0000));
+}
+
 #[test]
 fn open_errors_describe_the_problem() {
     let wrong = OpenError::WrongSize(RamLengthError {

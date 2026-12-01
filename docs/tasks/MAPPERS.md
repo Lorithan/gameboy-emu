@@ -414,6 +414,26 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
 - Software, after implementation: one MBC5 homebrew pinned by hash with its licence and a smoke test checked against its source, as for Adjustris. First choice **5 mazes** (256 KiB ROM and four RAM banks) if its repository confirms the licence; otherwise Big2Small or Renegade Rush.
 - Manual: the user's own Pokémon Yellow (`1B`, 1 MiB, 32 KiB RAM), with a save surviving a relaunch. Nothing from it is committed. I will say before any check that opens the window.
 
+## G2 mapper result (2026-12-01)
+
+- **Agreed** by the user implementing against the contract as written.
+- **Implemented by the user:**
+  - `RomSize::Mib4`/`Mib8`, `RamSize::Kib64`/`Kib128` in size order, and `CartridgeKind::Mbc5`;
+  - header arms for `19`-`1B`, with ROM guards keeping 4 and 8 MiB off ROM-only, MBC1 and MBC3, and a shared `invalid_header` result;
+  - `Mbc5` in `mapper.rs`: an exact-`0A` RAMG, a 9-bit ROM bank held in one `u16` (each register write keeps the other register's bits), a 4-bit RAMB masked by `ram_len`, and a hand-written `Default` starting at bank 1.
+- **Review and the tests caught:**
+  - a derived `Default` that would start at bank 0;
+  - a private `Mbc5` inside the `pub(super)` enum;
+  - each ROM bank write replacing the whole `u16`, which lost bit 8 on a ROMB0 write and bits 0-7 on a ROMB1 write;
+  - RAM codes `04` and `05` swapped;
+  - MBC1 still accepting ROM codes `07` and `08`.
+- **Regression:**
+  - `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **779, zero failed, zero ignored**.
+  - fmt and workspace-wide strict Clippy pass.
+  - All twelve fixture scripts pass. The 60 G1 count lines are identical, and the Adjustris write counts are unchanged (193, 0, 193).
+  - New: every Mooneye MBC5 ROM passes in 232,356 M-cycles and `sources-GS` in 636,277, matching the scratch reference.
+- **Still open for G2:** one pinned MBC5 homebrew with a source-checked smoke test, and the user's Pokémon Yellow save check.
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.

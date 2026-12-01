@@ -8,6 +8,7 @@ use std::{
 
 mod mbc1;
 mod mbc3;
+mod mbc5;
 mod saves;
 
 // Synthetic, non-bootable inputs; no game or boot ROM is required.
@@ -384,9 +385,16 @@ fn expected_kind(cartridge_type: u8, rom_size: u8, ram_size: u8) -> Expected {
         0x00 => RamSize::None,
         0x02 => RamSize::Kib8,
         0x03 => RamSize::Kib32,
+        0x04 => RamSize::Kib128,
+        0x05 => RamSize::Kib64,
         _ => unreachable!(),
     };
     let large_rom = rom_size >= 0x05; // 1 MiB or more
+    // #96 G2: 4 and 8 MiB ROMs and 64 and 128 KiB RAM exist only on MBC5.
+    let mbc5_sizes = rom_size >= 0x07 || matches!(ram, RamSize::Kib64 | RamSize::Kib128);
+    if mbc5_sizes && !matches!(cartridge_type, 0x19..=0x1B) {
+        return Expected::Combination;
+    }
     match (cartridge_type, ram) {
         (0x00, RamSize::None) if rom_size == 0x00 => Expected::Kind(CartridgeKind::RomOnly),
         (0x01, RamSize::None) => Expected::Kind(CartridgeKind::Mbc1 {
@@ -414,22 +422,33 @@ fn expected_kind(cartridge_type: u8, rom_size: u8, ram_size: u8) -> Expected {
             battery: cartridge_type == 0x13,
             timer: false,
         }),
+        // #96 G2: MBC5, any ROM code 00-08; RAM only with 1A/1B, any size.
+        (0x19, RamSize::None) => Expected::Kind(CartridgeKind::Mbc5 {
+            ram,
+            battery: false,
+        }),
+        (0x1A | 0x1B, RamSize::None) => Expected::Combination,
+        (0x1A | 0x1B, _) => Expected::Kind(CartridgeKind::Mbc5 {
+            ram,
+            battery: cartridge_type == 0x1B,
+        }),
         _ => Expected::Combination,
     }
 }
 
-/// Types accepted after G1: ROM-only, MBC1 and MBC3 without a clock.
-const ACCEPTED_TYPES: [u8; 7] = [0x00, 0x01, 0x02, 0x03, 0x11, 0x12, 0x13];
+/// Types accepted after G2: ROM-only, MBC1, MBC3 without a clock and MBC5
+/// without rumble.
+const ACCEPTED_TYPES: [u8; 10] = [0x00, 0x01, 0x02, 0x03, 0x11, 0x12, 0x13, 0x19, 0x1A, 0x1B];
 
 #[test]
 fn every_rom_size_code_decodes_or_is_rejected_with_its_code() {
     for code in 0..=u8::MAX {
         match (code, RomSize::from_code(code)) {
-            (0x00..=0x06, Ok(size)) => {
+            (0x00..=0x08, Ok(size)) => {
                 assert_eq!(size.banks(), 2 << code, "code {code:#04X}");
                 assert_eq!(size.bytes(), 0x8000 << code, "code {code:#04X}");
             }
-            (0x00..=0x06, Err(error)) => panic!("code {code:#04X} rejected: {error:?}"),
+            (0x00..=0x08, Err(error)) => panic!("code {code:#04X} rejected: {error:?}"),
             (_, Ok(size)) => panic!("code {code:#04X} accepted as {size:?}"),
             (_, Err(error)) => assert!(
                 matches!(error, CartridgeError::UnsupportedRomSize { code: c } if c == code),
@@ -438,15 +457,20 @@ fn every_rom_size_code_decodes_or_is_rejected_with_its_code() {
         }
     }
     assert_eq!(RomSize::from_code(0x06).unwrap().bytes(), 2 * 1024 * 1024);
+    assert_eq!(RomSize::from_code(0x07).unwrap(), RomSize::Mib4);
+    assert_eq!(RomSize::from_code(0x08).unwrap(), RomSize::Mib8);
+    assert_eq!(RomSize::Mib8.bytes(), 8 * 1024 * 1024);
+    assert_eq!(RomSize::Mib8.banks(), 512);
 }
 
 #[test]
 fn size_ordering_agrees_with_byte_counts() {
     // The derived order follows declaration order; it must mean "smaller".
-    let roms: Vec<RomSize> = (0x00..=0x06)
+    let roms: Vec<RomSize> = (0x00..=0x08)
         .map(|code| RomSize::from_code(code).unwrap())
         .collect();
-    let rams: Vec<RamSize> = [0x00, 0x02, 0x03]
+    // Codes 04 (128 KiB) and 05 (64 KiB) are out of size order.
+    let rams: Vec<RamSize> = [0x00, 0x02, 0x03, 0x04, 0x05]
         .into_iter()
         .map(|code| RamSize::from_code(code).unwrap())
         .collect();
@@ -469,7 +493,9 @@ fn every_ram_size_code_decodes_or_is_rejected_with_its_code() {
             0x00 => Some((RamSize::None, 0)),
             0x02 => Some((RamSize::Kib8, 8 * 1024)),
             0x03 => Some((RamSize::Kib32, 32 * 1024)),
-            // 01 (the unofficial 2 KiB), 04, 05 and the rest (decision 2).
+            0x04 => Some((RamSize::Kib128, 128 * 1024)),
+            0x05 => Some((RamSize::Kib64, 64 * 1024)),
+            // 01 (the unofficial 2 KiB, M5 decision 2) and the rest.
             _ => None,
         };
         match (expected, RamSize::from_code(code)) {
@@ -490,7 +516,8 @@ fn every_ram_size_code_decodes_or_is_rejected_with_its_code() {
 
 #[test]
 fn unsupported_cartridge_types_are_rejected_with_their_code() {
-    // Includes the clock types 0F/10 until G4, MBC2 and MBC5.
+    // Includes the clock types 0F/10 until G4, MBC2 until G6 and rumble MBC5
+    // (1C-1E, decision 7).
     for code in (0x00..=u8::MAX).filter(|code| !ACCEPTED_TYPES.contains(code)) {
         let error = Header::parse(&header_image(code, 0x00, 0x00)).expect_err("unsupported type");
         assert!(
@@ -502,15 +529,16 @@ fn unsupported_cartridge_types_are_rejected_with_their_code() {
 
 #[test]
 fn unsupported_size_codes_are_rejected_by_the_header() {
-    for code in [0x07, 0x08, 0x52, 0x53, 0x54, 0xFF] {
-        let error = Header::parse(&header_image(0x01, code, 0x00)).expect_err("ROM size");
+    // MBC5, the one mapper that takes every known size, still rejects these.
+    for code in [0x09, 0x52, 0x53, 0x54, 0xFF] {
+        let error = Header::parse(&header_image(0x19, code, 0x00)).expect_err("ROM size");
         assert!(
             matches!(error, CartridgeError::UnsupportedRomSize { code: c } if c == code),
             "ROM code {code:#04X}: {error:?}"
         );
     }
-    for code in [0x01, 0x04, 0x05, 0xFF] {
-        let error = Header::parse(&header_image(0x03, 0x00, code)).expect_err("RAM size");
+    for code in [0x01, 0x06, 0xFF] {
+        let error = Header::parse(&header_image(0x1B, 0x00, code)).expect_err("RAM size");
         assert!(
             matches!(error, CartridgeError::UnsupportedRamSize { code: c } if c == code),
             "RAM code {code:#04X}: {error:?}"
@@ -519,22 +547,57 @@ fn unsupported_size_codes_are_rejected_by_the_header() {
 }
 
 #[test]
-fn mbc30_sizes_and_the_clock_types_are_still_rejected_after_g1() {
-    // Decision 5: MBC30 (4 MiB ROM or 64 KiB RAM) is out. Until G2 these
-    // codes are unknown to the size types, so the size error comes first.
-    for cartridge_type in [0x11, 0x12, 0x13] {
-        let error = Header::parse(&header_image(cartridge_type, 0x07, 0x00)).unwrap_err();
+fn the_large_sizes_are_mbc5_only_and_the_clock_and_rumble_types_stay_rejected() {
+    // #96 G2: ROM 07/08 and RAM 04/05 now decode, so on any other mapper they
+    // are a bad combination rather than an unknown code. On MBC3 this is
+    // MBC30, which stays out (decision 5).
+    let combination = |cartridge_type: u8, rom_size: u8, ram_size: u8| {
+        let error = Header::parse(&header_image(cartridge_type, rom_size, ram_size)).unwrap_err();
         assert!(
-            matches!(error, CartridgeError::UnsupportedRomSize { code: 0x07 }),
-            "type {cartridge_type:02X}: {error:?}"
+            matches!(
+                error,
+                CartridgeError::InvalidHeaderCombination {
+                    cartridge_type: t,
+                    rom_size: r,
+                    ram_size: m
+                } if (t, r, m) == (cartridge_type, rom_size, ram_size)
+            ),
+            "type {cartridge_type:02X}, ROM {rom_size:02X}, RAM {ram_size:02X}: {error:?}"
+        );
+    };
+    for rom_size in [0x07, 0x08] {
+        combination(0x00, rom_size, 0x00);
+        combination(0x01, rom_size, 0x00);
+        combination(0x03, rom_size, 0x02);
+        combination(0x11, rom_size, 0x00);
+        combination(0x13, rom_size, 0x03);
+    }
+    for ram_size in [0x04, 0x05] {
+        combination(0x00, 0x00, ram_size);
+        combination(0x02, 0x00, ram_size);
+        combination(0x03, 0x04, ram_size);
+        combination(0x12, 0x00, ram_size);
+        combination(0x13, 0x06, ram_size);
+    }
+    // MBC5 takes them all, including 8 MiB with 128 KiB.
+    let header = Header::parse(&header_image(0x1B, 0x08, 0x04)).unwrap();
+    assert_eq!(header.rom_size, RomSize::Mib8);
+    assert_eq!(
+        header.kind,
+        CartridgeKind::Mbc5 {
+            ram: RamSize::Kib128,
+            battery: true
+        }
+    );
+    // Rumble (decision 7) and the clock (G4) are still unknown types, even
+    // with sizes MBC5 accepts.
+    for code in [0x1C, 0x1D, 0x1E] {
+        let error = Header::parse(&header_image(code, 0x08, 0x04)).unwrap_err();
+        assert!(
+            matches!(error, CartridgeError::UnsupportedCartridgeType { code: c } if c == code),
+            "type {code:02X}: {error:?}"
         );
     }
-    let error = Header::parse(&header_image(0x13, 0x06, 0x05)).unwrap_err();
-    assert!(
-        matches!(error, CartridgeError::UnsupportedRamSize { code: 0x05 }),
-        "{error:?}"
-    );
-    // The clock arrives in G4.
     for code in [0x0F, 0x10] {
         let error = Header::parse(&header_image(code, 0x00, 0x00)).unwrap_err();
         assert!(
@@ -548,8 +611,8 @@ fn mbc30_sizes_and_the_clock_types_are_still_rejected_after_g1() {
 fn every_type_size_combination_is_accepted_or_rejected_as_a_combination() {
     let mut accepted = 0;
     for cartridge_type in ACCEPTED_TYPES {
-        for rom_size in 0x00..=0x06 {
-            for ram_size in [0x00, 0x02, 0x03] {
+        for rom_size in 0x00..=0x08 {
+            for ram_size in [0x00, 0x02, 0x03, 0x04, 0x05] {
                 let context =
                     format!("type {cartridge_type:02X}, ROM {rom_size:02X}, RAM {ram_size:02X}");
                 let parsed = Header::parse(&header_image(cartridge_type, rom_size, ram_size));
@@ -582,14 +645,22 @@ fn every_type_size_combination_is_accepted_or_rejected_as_a_combination() {
         }
     }
     // ROM-only 1; MBC1 7; MBC1+RAM and +BATTERY 7 (8 KiB) + 5 (32 KiB) each;
-    // MBC3 7; MBC3+RAM and +BATTERY 7 + 7 each.
-    assert_eq!(accepted, 1 + 7 + 2 * (7 + 5) + 7 + 2 * (7 + 7));
+    // MBC3 7; MBC3+RAM and +BATTERY 7 + 7 each; MBC5 9; MBC5+RAM and
+    // +BATTERY 9 for each of four RAM sizes.
+    assert_eq!(
+        accepted,
+        1 + 7 + 2 * (7 + 5) + 7 + 2 * (7 + 7) + 9 + 2 * (9 * 4)
+    );
 }
 
 #[test]
 fn a_cartridge_must_be_exactly_its_declared_size() {
-    for rom_size in 0x00..=0x06u8 {
-        let cartridge_type = if rom_size == 0 { 0x00 } else { 0x01 };
+    for rom_size in 0x00..=0x08u8 {
+        let cartridge_type = match rom_size {
+            0x00 => 0x00,
+            0x01..=0x06 => 0x01,
+            _ => 0x19, // 4 and 8 MiB need MBC5.
+        };
         let image = full_image(cartridge_type, rom_size, 0x00);
         let expected = 0x8000 << rom_size;
         assert_eq!(image.len(), expected);

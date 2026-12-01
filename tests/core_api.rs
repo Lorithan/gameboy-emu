@@ -65,6 +65,28 @@ fn an_mbc3_header_is_public() {
 }
 
 #[test]
+fn an_mbc5_header_and_the_large_sizes_are_public() {
+    let mut rom = vec![0; 32_768];
+    rom[0x0147] = 0x1B;
+    rom[0x0149] = 0x04;
+    let sum: i32 = rom[0x0134..=0x014C].iter().map(|&b| i32::from(b)).sum();
+    rom[0x014D] = (-sum - 25).rem_euclid(256) as u8;
+    let cartridge = Cartridge::from_bytes(&rom).expect("MBC5+RAM+BATTERY");
+    assert_eq!(
+        cartridge.header().kind,
+        CartridgeKind::Mbc5 {
+            ram: RamSize::Kib128,
+            battery: true,
+        }
+    );
+    assert!(cartridge.has_battery());
+    assert_eq!(cartridge.ram().len(), 128 * 1024);
+    assert_eq!(RamSize::from_code(0x05).unwrap(), RamSize::Kib64);
+    assert_eq!(RomSize::from_code(0x07).unwrap(), RomSize::Mib4);
+    assert_eq!(RomSize::from_code(0x08).unwrap(), RomSize::Mib8);
+}
+
+#[test]
 fn public_bus_api_routes_rom_and_work_ram() {
     let mut rom = vec![0; 32_768];
     rom[0x014D] = 0xE7;

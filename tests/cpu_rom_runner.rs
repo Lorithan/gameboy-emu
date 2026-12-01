@@ -234,6 +234,14 @@ fn mooneye_oam_dma_start() {
     run_cpu_fixture("acceptance/oam_dma_start.gb");
 }
 
+// #96 G2: excluded from #80 because it needs MBC5 (type 1B, 8 KiB RAM). It
+// checks every DMA source area, A000-BFFF through the cartridge included.
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-oam-dma.ps1"]
+fn mooneye_oam_dma_sources_gs() {
+    run_cpu_fixture("acceptance/oam_dma/sources-GS.gb");
+}
+
 // #91: pinned Mooneye MBC1 ROMs (tests/fixtures/mooneye-mbc1.json).
 // multicart_rom_8Mb is excluded: MBC1M wiring is out of M5 (decision 1).
 // Measured 2026-11-27 against a scratch reference: rom_* 232,348 M-cycles,
@@ -347,6 +355,57 @@ fn mooneye_mbc1_rom_8mb() {
 #[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc1.ps1"]
 fn mooneye_mbc1_rom_16mb() {
     run_cpu_fixture("emulator-only/mbc1/rom_16Mb.gb");
+}
+
+// #96 G2: pinned Mooneye MBC5 ROMs (tests/fixtures/mooneye-mbc5.json). All are
+// type 19 without RAM. Their harness steps through banks 000-0FF only, so bank
+// bit 8 is covered by the local model, not by these ROMs.
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_512kb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_512kb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_1mb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_1Mb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_2mb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_2Mb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_4mb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_4Mb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_8mb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_8Mb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_16mb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_16Mb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_32mb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_32Mb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc5.ps1"]
+fn mooneye_mbc5_rom_64mb() {
+    run_cpu_fixture("emulator-only/mbc5/rom_64Mb.gb");
 }
 
 // #79: pinned Mooneye HALT/EI/DI/interrupt-entry ROMs

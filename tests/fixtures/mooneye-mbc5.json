@@ -1,0 +1,23 @@
+{
+    "suite": "Gekkio/mooneye-test-suite",
+    "source_revision": "31510e12eea6286d36eea060a6adde755e1067aa",
+    "shared_provenance_manifest": "mooneye-reg-f.json",
+    "archive_sha256": "18aa29462dfe1fcd32a2cb3621733abdc72410074918b9245aa99a6920f7d3f2",
+    "verification": "All eight ROMs and symbol files match their entries in the pinned official ZIP (mts-20260714-0944-31510e1/emulator-only/mbc5/); compared 2026-11-29 and re-hashed 2026-12-01. Source blob SHAs taken from the GitHub tree at the pinned revision.",
+    "target": "DMG current skipped-boot model with the #96 G2 MBC5 contract (docs/tasks/MAPPERS.md)",
+    "components": "Inherit official prebuilt WLA-DX workflow, MIT notice and separate Darkrose font provenance/limits from the shared manifest; no independently reproduced build or binary redistribution",
+    "reporting": "Audited bodies write no SB/SC; all report through common quit (quit_ok, quit_inline). Require the first packet and B/C/D/E/H/L signature. Every header is type 19 (MBC5, no RAM). Each source says its results were verified on a flash cartridge with a genuine MBC5 chip.",
+    "harness": "common/harness/mbc5_rom.s (blob 743bfb7a64d9d70b23dcdf683f36ac0a8c90af7c). For each bank number 000-0FF it writes ROMB0 and writes ROMB1 with bits 1-7 set ('to expose bugs'), then expects 00 00 at 0000-0001 and the bank's own number (masked to the ROM size) at 4000-4001. The loop stops at 100, so no bank with bit 8 set is selected: ROMB1 bit 8 is covered by the local model only (src/memory/cartridge/tests/mbc5.rs).",
+    "limits_review": "No LY or timer waits. Measured against a scratch reference on 2026-12-01: every ROM 232,356 M-cycles whatever its size, consistent with the fixed 256-bank loop. The default 1,000,000 M-cycle and 10 host-second caps are kept.",
+    "excluded": "None. The suite has no MBC5 RAM test; RAM is covered by the local model, acceptance/oam_dma/sources-GS (type 1B, 8 KiB) and software.",
+    "fixtures": [
+        {"id": "rom_512kb", "source_git_blob_sha": "560a49a38f4b21370d5c22f90493399c97a842d1", "sha256": "6aad3b6b80f5b7308e79ef1acda4a045febe1eddf5021cecc3873d63c3e734ff", "symbols_sha256": "4d726cfef5932c6649b136d9f62c2f89654d49077c102b0f79bc382f4dee4bd2", "checks": "Banking of a 512 kbit (64 KiB) ROM, ROM code 01"},
+        {"id": "rom_1Mb", "source_git_blob_sha": "232b9dfede7949418830ca30ead2e0036ddb3b8f", "sha256": "5170771b8183f7e5e10c2f40d7b3e18d170657b5906305caf111776e2277b425", "symbols_sha256": "ab951b2e53f2499624b82b174f76ab57409fa4ddd94b6d9700b5f9ba3bea0203", "checks": "Banking of a 1 Mbit (128 KiB) ROM, ROM code 02"},
+        {"id": "rom_2Mb", "source_git_blob_sha": "21fff04c9a2552700849375161c6383360ca135f", "sha256": "e93c53a71292b0066cba749a46fde2119b8733580b403189d3987e922588f0ca", "symbols_sha256": "bd87cba4e6d04b2a39a0854e3ee62c98d026c08fc2c73b4dd72d1cca1bb12aed", "checks": "Banking of a 2 Mbit (256 KiB) ROM, ROM code 03"},
+        {"id": "rom_4Mb", "source_git_blob_sha": "81b4ab75a79753a71873cce2789c1689d5c482bf", "sha256": "188410388f84a5569c2a9f9d6c6e9e269f40d831ea4b718c0ae251d518ecf8c3", "symbols_sha256": "65c3a1fe84b581108e54801b525802ca474723f5ff317888361ae57b11c7352a", "checks": "Banking of a 4 Mbit (512 KiB) ROM, ROM code 04"},
+        {"id": "rom_8Mb", "source_git_blob_sha": "d08181a04ce29a94de19bbce26dd35dbf1a70d9d", "sha256": "81e32dc0cfe3940f3be759b1206ac5c46ca42acc64b7848e7de586ec1aa1973e", "symbols_sha256": "3fa320d08dd97f118c467ee944eb1c7dd022a08d40ac668ef106f54fc9886ac4", "checks": "Banking of an 8 Mbit (1 MiB) ROM, ROM code 05"},
+        {"id": "rom_16Mb", "source_git_blob_sha": "ad3a2a70bed793e74e9e508a996d431df88d7339", "sha256": "315ac9d9d7a3adda80f5fa8dee5826912bd99961e9539bd39ca8b440464ae794", "symbols_sha256": "7adec22332f48ff72ff2a5397c7bd0a3a3933b7ad1bca3135f601e42c84222b4", "checks": "Banking of a 16 Mbit (2 MiB) ROM, ROM code 06"},
+        {"id": "rom_32Mb", "source_git_blob_sha": "ceeeeef0f551c5a2052b81b18f2721a0783be249", "sha256": "665b18d5e876f527e2c05579f7166641539fe895522711906c468f75bd00ec90", "symbols_sha256": "dbe99ad6cf84de117f96972f50f7de6a04d6b66a9861864d74f61fe1ca0cf68f", "checks": "Banking of a 32 Mbit (4 MiB) ROM, ROM code 07 (banks 000-0FF only)"},
+        {"id": "rom_64Mb", "source_git_blob_sha": "a98b780ee3fd22e4108b17e9ba81995b911ed494", "sha256": "e02ff0175932f76e01421a11b202a3840eb4dad70d735819b7dca45aedefe3c5", "symbols_sha256": "72596ea15a31b3aee995b29b5d73c05ff4a6bb680c18fa56f85ab3d40a6eaf3b", "checks": "Banking of a 64 Mbit (8 MiB) ROM, ROM code 08 (banks 000-0FF only)"}
+    ]
+}

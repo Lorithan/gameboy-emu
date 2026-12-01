@@ -3,6 +3,7 @@ pub(super) enum Mapper {
     RomOnly,
     Mbc1(Mbc1),
     Mbc3(Mbc3),
+    Mbc5(Mbc5),
 }
 
 impl Mapper {
@@ -11,6 +12,7 @@ impl Mapper {
             Mapper::RomOnly => {}
             Mapper::Mbc1(m) => m.write(addr, value),
             Mapper::Mbc3(m) => m.write(addr, value),
+            Mapper::Mbc5(m) => m.write(addr, value),
         }
     }
 
@@ -19,6 +21,7 @@ impl Mapper {
             Mapper::RomOnly => addr as usize,
             Mapper::Mbc1(m) => m.rom_offset(addr, banks),
             Mapper::Mbc3(m) => m.rom_offset(addr, banks),
+            Mapper::Mbc5(m) => m.rom_offset(addr, banks),
         }
     }
 
@@ -30,6 +33,7 @@ impl Mapper {
             Mapper::RomOnly => None,
             Mapper::Mbc1(m) => m.ram_offset(addr, ram_len),
             Mapper::Mbc3(m) => m.ram_offset(addr, ram_len),
+            Mapper::Mbc5(m) => m.ram_offset(addr, ram_len),
         }
     }
 }
@@ -156,6 +160,57 @@ impl Mbc3 {
         };
 
         let bank = bank % (ram_len / 0x2000); // Constrain the bank count to how much ram there is.
+
+        Some(bank * 0x2000 + (addr as usize - 0xA000))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Mbc5 {
+    ram_enabled: bool,
+    rom_bank: u16,
+    ram_bank: u8,
+}
+
+impl Default for Mbc5 {
+    fn default() -> Self {
+        Self {
+            rom_bank: 1,
+            ram_enabled: Default::default(),
+            ram_bank: Default::default(),
+        }
+    }
+}
+
+impl Mbc5 {
+    fn write(&mut self, addr: u16, value: u8) {
+        match addr {
+            0x0000..0x2000 => self.ram_enabled = value == 0x0A,
+            0x2000..0x3000 => self.rom_bank = value as u16 | (self.rom_bank & 0xFF00),
+            0x3000..0x4000 => self.rom_bank = ((value as u16 & 0x01) << 8) | (self.rom_bank & 0xFF),
+            0x4000..0x6000 => self.ram_bank = value & 0x0F,
+            _ => {}
+        }
+    }
+
+    fn rom_offset(&self, addr: u16, banks: usize) -> usize {
+        let bank = match addr {
+            0x0000..0x4000 => 0,
+            0x4000..0x8000 => self.rom_bank as usize,
+            _ => 0,
+        };
+
+        let bank = bank & (banks - 1);
+
+        bank * 0x4000 + (addr as usize & 0x3FFF)
+    }
+
+    fn ram_offset(&self, addr: u16, ram_len: usize) -> Option<usize> {
+        if !self.ram_enabled {
+            return None;
+        }
+
+        let bank = self.ram_bank as usize % (ram_len / 0x2000); // Constrain the bank count to how much ram there is.
 
         Some(bank * 0x2000 + (addr as usize - 0xA000))
     }

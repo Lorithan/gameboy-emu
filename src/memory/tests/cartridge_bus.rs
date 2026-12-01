@@ -174,6 +174,72 @@ fn the_bus_and_oam_dma_route_an_mbc3_cartridge() {
     );
 }
 
+/// #96 G2: MBC5 through the Bus and OAM DMA, including bank bit 8 and the
+/// sixteenth RAM bank (docs/tasks/MAPPERS.md, G2 test contract).
+#[test]
+fn the_bus_and_oam_dma_route_an_mbc5_cartridge() {
+    // 8 MiB ROM, 128 KiB RAM, battery. `image` repeats every 256 banks, so
+    // the upper half is inverted to tell bank 1FF from bank FF.
+    let mut rom = image(0x1B, 0x08, 0x04);
+    for byte in &mut rom[0x100 * 0x4000..] {
+        *byte = !*byte;
+    }
+    let (mut bus, mut reference) = pair(&rom);
+    lcd_off(&mut bus);
+    let writes: [(u16, u8); 11] = [
+        (0x2000, 0xFF), // ROMB0
+        (0x3000, 0x01), // ROMB1: bank 1FF
+        (0x0000, 0x0A), // RAM on
+        (0x4000, 0x0F), // RAM bank 15
+        (0xA000, 0x66),
+        (0x0000, 0x8A), // decision 4: off
+        (0xA000, 0x77), // lost
+        (0x0000, 0x0A),
+        (0x6000, 0x01), // nothing
+        (0x2000, 0x00), // bank 100
+        (0x3000, 0x00), // bank 0, selectable
+    ];
+    for (step, (addr, value)) in writes.into_iter().enumerate() {
+        bus.write(addr, value);
+        reference.write(addr, value);
+        assert_bus_matches(&bus, &reference, &format!("after write {step}"));
+    }
+    assert_eq!(bus.read(0xA000), 0x66, "RAM bank 15");
+    assert_eq!(bus.read(0x4123), rom[0x0123], "ROM bank 0 at 4000-7FFF");
+    assert_eq!(bus.cartridge().ram_writes(), 1, "only the mapped write");
+
+    bus.write(0x2000, 0xFF);
+    bus.write(0x3000, 0x01);
+    let bank1ff: Vec<u8> = rom[0x1FF * 0x4000 + 0x1200..][..160].to_vec();
+    assert_ne!(bank1ff, rom[0xFF * 0x4000 + 0x1200..][..160].to_vec());
+    assert_eq!(dma(&mut bus, 0x52), bank1ff, "DMA from ROM bank 1FF");
+    bus.write(0x2000, 0x00);
+    bus.write(0x3000, 0x00);
+    let bank0: Vec<u8> = rom[0x3F00..][..160].to_vec();
+    assert_eq!(dma(&mut bus, 0x7F), bank0, "DMA from ROM bank 0 at 7F00");
+
+    let ram: Vec<u8> = (0..OAM_LEN).map(|index| (index as u8) ^ 0x96).collect();
+    for (index, &value) in ram.iter().enumerate() {
+        bus.write(0xBF00 + index as u16, value);
+    }
+    assert_eq!(dma(&mut bus, 0xBF), ram, "DMA from RAM bank 15");
+    bus.write(0x0000, 0x00);
+    assert_eq!(
+        dma(&mut bus, 0xBF),
+        vec![0xFF; 160],
+        "DMA from disabled RAM"
+    );
+    assert_eq!(
+        bus.cartridge().ram_writes(),
+        1 + 160,
+        "DMA reads not counted"
+    );
+    assert_eq!(
+        &bus.cartridge().ram()[15 * 0x2000 + 0x1F00..][..160],
+        &ram[..]
+    );
+}
+
 /// #92 C3: the Bus lends its cartridge out read-only, for the frontend's
 /// saves; CPU reads and OAM DMA reads are not RAM writes.
 #[test]

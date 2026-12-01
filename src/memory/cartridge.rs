@@ -41,6 +41,10 @@ impl Cartridge {
                 let ram = vec![0; ram.bytes()];
                 (Mapper::Mbc3(Default::default()), ram.into())
             }
+            CartridgeKind::Mbc5 { ram, .. } => {
+                let ram = vec![0; ram.bytes()];
+                (Mapper::Mbc5(Default::default()), ram.into())
+            }
         };
 
         let bytes = data.into();
@@ -104,6 +108,7 @@ impl Cartridge {
             CartridgeKind::RomOnly => false,
             CartridgeKind::Mbc1 { battery, .. } => battery,
             CartridgeKind::Mbc3 { battery, .. } => battery,
+            CartridgeKind::Mbc5 { battery, .. } => battery,
         }
     }
 
@@ -116,6 +121,7 @@ impl Cartridge {
             CartridgeKind::RomOnly => 0,
             CartridgeKind::Mbc1 { ram, .. } => ram.bytes(),
             CartridgeKind::Mbc3 { ram, .. } => ram.bytes(),
+            CartridgeKind::Mbc5 { ram, .. } => ram.bytes(),
         };
 
         if ram.len() != expected_size {
