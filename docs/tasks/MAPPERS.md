@@ -446,7 +446,8 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
   - **All four passed on the first run.** In a scratch worktree, ignoring ROMB0 writes or pinning the bank at 1 failed all four (the game reached a `STOP` in the wrong bank); never mapping RAM failed tests 1, 3 and 4. A RAMB break is unobservable with one 8 KiB bank.
   - **Limit:** 64 KiB, so only banks 1-3 and one RAM bank. Bank bit 8 and multiple RAM banks rest on the local model.
 - **Regression:** 783 passed with `--include-ignored`, zero failed (706 passed and 77 ignored without fixtures). fmt and strict Clippy pass; run-mbc5-software.ps1 passes. No production code changed after the fixture-count comparison above.
-- **Still open for G2:** the user's Pokémon Yellow save check.
+- **Manual (2026-12-01):** the user played their own copy of Pokémon Yellow (MBC5+RAM+BATTERY) in the window, saved, quit and relaunched; the save loaded. This was a short check, not a play-through. Nothing from the user's copy is in the repository.
+- **G2 is complete.**
 
 ## Homebrew candidates
 
