@@ -234,7 +234,8 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
 | **G1 MBC3 banking** [#95](https://github.com/Lorithan/gameboy-emu/issues/95) | Header for `11`-`13`; the MBC3 mapper (rules 1-5 without the clock); the external-RAM target refactor; battery for `13` | Independent model: every ROMB value for every ROM size `00`-`06`, every RAMB/select byte, RAMG, RAM for 8 and 32 KiB, random access on every accepted combination; Bus and DMA delegation; the M5 save API over the new kinds (`load_ram` sizes, `ram_writes`, battery); unchanged M-cycle counts. Software: Adjustris (save only, 32 KiB ROM). **Manual: the user's own Pokémon Red or Blue**, where a save survives a relaunch; nothing from it is committed. |
 | **G2 MBC5** [#96](https://github.com/Lorithan/gameboy-emu/issues/96) | Header for `19`-`1B`; ROM codes `07`/`08`, RAM codes `04`/`05`; the mapper | Independent model as in G1 (9-bit ROMB on every size up to 8 MiB, bank 0 selectable, RAMB 4 bits, RAMG per decision 4); updated C1 error tests; **eight Mooneye MBC5 ROMs** and **`sources-GS`** through hash-checked scripts. Software: Big2Small or 5 mazes. Manual: the user's own Pokémon Yellow. |
 | **G3 serial (minimal)** [#97](https://github.com/Lorithan/gameboy-emu/issues/97) | SB/SC, internal-clock completion and the interrupt (decision 8) | Local tests for every SC bit, completion timing, SB `FF` and IF bit 3, and no completion on an external clock; every fixture's M-cycle count unchanged. |
-| **G4 RTC core** [#98](https://github.com/Lorithan/gameboy-emu/issues/98) | Header for `0F`/`10`; the clock (rules 6-12); ticking from `Bus::advance_mcycle`; the clock API, the `System` advance method and the hand-written footer codec (decisions 2, 3, 6) | Independent model of rules 6-12: tick tables, invalid values, carry stickiness, halt and sub-second behaviour, latch arming, advancing equal to repeated ticks; codec round trips and literal bytes for 44 and 48; **Mealybug `mbc3_rtc`**, and **rtc3test**'s three suites run headless with a joypad script and a tilemap check (no red tiles; every expected line passes). |
+| **G4 RTC core** [#98](https://github.com/Lorithan/gameboy-emu/issues/98) (narrowed 2026-12-01) | Header for `0F`/`10`; the clock (rules 6-11); ticking from `Bus::advance_mcycle` | Independent model of rules 6-11: tick tables, invalid values, carry stickiness, halt and sub-second behaviour, latch arming; **Mealybug `mbc3_rtc`**, and **rtc3test**'s three suites run headless with a joypad script and a tilemap check (no red tiles; every expected line passes). |
+| **G4b clock API and footer** [#102](https://github.com/Lorithan/gameboy-emu/issues/102) (split from G4, 2026-12-01) | The public clock API (read and load the clock state, advance by n seconds: rule 12), the narrow `System` advance method, the hand-written footer codec (decisions 2, 3, 6), and an optional switch to stop counting emulated cycles | Advancing n seconds equals n ticks; codec round trips and literal bytes for 44 and 48; no fixture output changes. |
 | **G5 RTC saves and sync (frontend)** [#99](https://github.com/Lorithan/gameboy-emu/issues/99) | `.sav` with the footer: read 0/44/48, write 48, an always-write `flush` for timer cartridges; the wall-clock sync anchored at the save's timestamp (decision 2) | `saves` tests in the C3 style (sizes, wrong sizes never overwritten); a pure sync type tested to the nanosecond (whole-second steps, carried fractions, pauses, a host clock moved backwards); manual: the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat, with the clock moving on across a relaunch. |
 | **G6 MBC2** [#100](https://github.com/Lorithan/gameboy-emu/issues/100) (decision 1) | Header for `05`/`06`; the mapper; four-bit RAM | Independent model (A8 selection over all of 0000-3FFF, nibble RAM, echoes); the 512-byte save through the unchanged frontend path; **seven Mooneye MBC2 ROMs**. No software exists (limit). |
 | **G7 software and review** [#101](https://github.com/Lorithan/gameboy-emu/issues/101) | Pin the chosen homebrew with licences; headless smoke tests checked against each game's source, as in C4; play-throughs; M6 completion review | Hash-pinned manifests; smoke tests; the user's play-throughs; the review. |
@@ -502,6 +503,53 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
   - All fourteen fixture scripts pass. `boot_sclk_align` passes in 185,110 M-cycles, as against the reference. All 65 Mooneye count lines are exactly 1,523 M-cycles above G2's, with unchanged outcomes (63 passes, two PPU probes still reporting failure), and the 18 other output lines (dmg-acid2, demos, MBC1/MBC3/MBC5 software) are identical.
 - **Note:** counts recorded in older manifests and docs (for example 232,356 for the MBC5 ROMs) were measured before G3; each Mooneye count is now 1,523 higher.
 - **G3 is complete.**
+
+## G4 test contract (proposed 2026-12-01, [#98](https://github.com/Lorithan/gameboy-emu/issues/98))
+
+**Scope.** Narrowed on 2026-12-01: G4 is the clock's behaviour. The public clock API, rule 12 (advance by n seconds), the `System` advance method and the save footer moved to G4b ([#102](https://github.com/Lorithan/gameboy-emu/issues/102)), so they can be reviewed against a working clock.
+
+**Names.**
+- `CartridgeKind::Mbc3 { ram, battery: true, timer: true }` for types `0F` and `10`.
+- **`Cartridge::advance_mcycle(&mut self)`, `pub(crate)`.** It advances the cartridge by one M-cycle; it does nothing on a cartridge without a clock. `Bus::advance_mcycle` calls it exactly once per M-cycle, and the tests call it directly so a second costs 2^20 cheap calls rather than 2^20 Bus cycles.
+- The clock's internals are the user's (proposed: its own type, owned by the MBC3 variant when the cartridge has a timer, with no knowledge of the bus).
+- A hint, from the G1 note: `Mapper::ram_offset` returns `None` when `ram_len == 0`, which hides the clock on type `0F`. The register path has to be decided before that check.
+
+**Behaviour pinned** (MBC3 rules 3 and 5-11, decisions 6 and 8):
+- **Header:** `0F` takes RAM code `00` only; `10` takes `02` or `03`; both take ROM codes `00`-`06` and have a battery. Other RAM codes, and ROM `07`/`08`, are `InvalidHeaderCombination` (MBC30 stays out).
+- **Mapping:** with a timer, select bytes `08`-`0C` map S, M, H, DL and DH at every address in A000-BFFF. `0D` and up stay unmapped. RAMG gates the registers exactly as it gates RAM: disabled, they read `FF` and ignore writes. Without a timer (`11`-`13`), `08`-`0C` stay unmapped and nothing ticks (G1 unchanged). On `10`, selects `00`-`07` are still RAM banks.
+- **Reads** return the latched copy; **writes** change the live registers, keeping only the valid bits (S, M `3F`; H `1F`; DL `FF`; DH `C1`).
+- **Latch:** a `01` written to 6000-7FFF copies the live registers when the previous write to 6000-7FFF was exactly `00`. Any other value disarms it, including a second `01`. Writes outside 6000-7FFF don't affect the arming. **Project policy** (no source covers it): the latch works whether or not RAMG is enabled, and only the full bytes `00` and `01` count.
+- **Time:** each `advance_mcycle` adds one M-cycle to the sub-second phase while the clock is running (DH bit 6 clear). At 2^20 the phase returns to 0 and the live registers tick once by rule 10. A seconds write sets the phase to 0, so the tick comes exactly 2^20 M-cycles later. Writes to M, H, DL and DH, latching and reads don't touch the phase. Halting freezes it, and clearing halt resumes it.
+- **Ticks** follow rule 10: 59 seconds and 59 minutes carry; other values add 1 in 6 bits (63 wraps to 0 without a carry); 23 hours carries; other hours add 1 in 5 bits; day 511 wraps to 0 and sets DH bit 7, which stays set until written.
+- **Initial state:** all registers and the latched copy 0, running, phase 0, latch disarmed (decision 6).
+- **Saves:** `has_battery` is true for both types. `ram()` and `load_ram` cover RAM only, unchanged; the clock is not in them until G4b. Clock register writes count in `ram_writes`; latches, reads and ticks don't (decision 6).
+- **Frontend, until G5:** a clock cartridge's `.sav` is its RAM alone. A save from another emulator with the 48-byte footer is refused (`WrongSize`) and kept, never overwritten.
+- **Limit:** during STOP, `System` doesn't advance the Bus, so the clock stops too. On hardware the clock crystal keeps running. G5's wall-clock sync covers lost time outside tests.
+
+**Tests,** written ahead of implementation:
+- `src/memory/cartridge/tests/rtc.rs` (16): header kinds and batteries; a fresh clock and the RAMG gate; every address in A000-BFFF; `10`'s RAM banks beside the clock; latched reads and live writes (Mealybug's case); every value written to every register; 11 latch sequences and disarming; exactly 2^20 M-cycles per second; seconds writes against the other registers and latching; halting; 22 literal ticks (all of rtc3test's and Mealybug's rollover and out-of-range cases); a fresh clock running for 61 seconds; timerless types; `ram_writes`; the unchanged RAM save API; and 9 random runs against an independent model, including runs to just before, at and just after each tick.
+- `src/memory/cartridge/tests.rs`: `0F` and `10` join the accepted types (169 accepted combinations); ROM `07`/`08` on them are combinations; the G2 test no longer expects the clock types to be unknown.
+- `src/memory/tests/cartridge_bus.rs` (+1): 2^20 `Bus::advance_mcycle` calls make one second, and OAM DMA from a clock register reads its latched value without counting.
+- `frontends/sdl/src/saves/tests.rs` (+1): footer saves refused and kept for `0F` and `10`; a RAM-only save still loads and flushes.
+- `tests/mbc3_rtc.rs` (2, ignored): Mealybug `mbc3_rtc` through the shared runner, and rtc3test's three suites driven by joypad presses with the 9C00 map shadowed from the CPU's own writes. All 23 results must be green, with no red tile and no N/A. Pinned in the new [mbc3-rtc.json](../../tests/fixtures/mbc3-rtc.json) with both licence files, run by `tests/scripts/run-mbc3-rtc.ps1`.
+
+**Validation:**
+- Against a throwaway reference in a scratch worktree, the whole workspace passes: **739 passed, 0 failed, 80 ignored** (721 + 18; 78 + 2 ignored ROM fixtures). Strict Clippy is clean.
+- **Mealybug** passes in 20,345,895 M-cycles. **rtc3test** shows all 23 results green, with exact timings (`1000.0ms`, `50.0ms`, `600.0ms`, and so on, because the clock and the CPU timer share emulated time), in 46,207,392 M-cycles.
+- **Fixtures:** all fifteen scripts pass against the reference; every Mooneye count and every other output line is identical to G3.
+- **All 32 deliberate breaks fail at least one test, and none fails only by not compiling.** They covered:
+  - the phase: a seconds write keeping it, every write resetting it, halt resetting it, halt ignored;
+  - the second: 2^20 + 1, 2^20 - 1, or 2^22 (T-cycles) M-cycles;
+  - live reads, writes also reaching the latched copy;
+  - the latch on any `01`, on any non-zero value, staying armed, or on bit 0 only;
+  - no masks, a DH mask of `C7`;
+  - 63 seconds or minutes carrying, 60 seconds wrapping, 24 hours wrapping, a carry that isn't sticky, day 511 without a carry, day bit 8 ignored;
+  - clock writes not counted, the registers without RAMG, a clock on every MBC3, select `0D` as DH;
+  - the Bus never ticking, or ticking twice;
+  - `0F` rejected, `10` without a battery, MBC30 sizes on the clock types, `0F` with RAM.
+- **What the two ROMs see.** Of the 22 breaks also run against them, they caught 18 (Mealybug 14, rtc3test 15). They missed four, which only the local tests catch: a second one M-cycle long or short (inside both tolerances), a carry that's cleared by ordinary ticks (rtc3test's stickiness test sets it again at day 511), and the registers answering without RAMG.
+
+**Also required at review:** the same fixture comparison against the user's implementation, with no changes from G3.
 
 ## Homebrew candidates
 
