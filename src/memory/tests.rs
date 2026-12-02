@@ -5,6 +5,7 @@ mod joypad;
 mod lcd_registers;
 mod oam_dma;
 mod ppu;
+mod serial;
 mod timer_registers;
 
 #[test]
@@ -171,7 +172,7 @@ fn every_unimplemented_address_ignores_writes_without_corrupting_storage() {
     bus.write(0xC000, 0x35);
     bus.write(0xDFFF, 0x76);
     for address in 0u16..=u16::MAX {
-        if matches!(address, 0x0000..=0x7FFF | 0x8000..=0x9FFF | 0xC000..=0xFDFF | 0xFE00..=0xFE9F | 0xFF80..=0xFFFF | 0xFF00 | 0xFF04..=0xFF07 | 0xFF0F | 0xFF40..=0xFF4B)
+        if matches!(address, 0x0000..=0x7FFF | 0x8000..=0x9FFF | 0xC000..=0xFDFF | 0xFE00..=0xFE9F | 0xFF80..=0xFFFF | 0xFF00..=0xFF02 | 0xFF04..=0xFF07 | 0xFF0F | 0xFF40..=0xFF4B)
         {
             continue;
         }
@@ -203,6 +204,8 @@ fn full_address_space_routes_to_expected_storage() {
             0xE000..=0xFDFF => expected_ram[usize::from(address - 0xE000)],
             0xFF80..=0xFFFE => expected_hram[usize::from(address - 0xFF80)],
             0xFF00 => 0xCF,
+            0xFF01 => 0x00,
+            0xFF02 => 0x7E, // #97 G3: DMG post-boot SC.
             0xFF04 => 0xAB,
             0xFF05 | 0xFF06 => 0,
             0xFF07 => 0xF8,

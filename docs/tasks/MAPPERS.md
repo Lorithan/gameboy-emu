@@ -486,6 +486,23 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
 
 **Also required at review:** the same fixture comparison against the user's implementation, expecting the same +1,523 on every Mooneye line and nothing else.
 
+## G3 result (2026-12-01)
+
+- **Agreed** by the user implementing against the contract as written.
+- **Implemented by the user:**
+  - `Serial` in `src/memory/serial.rs`: SB, the two real SC bits (read with `| 0x7E`) and a bit count reset by every SC write. `clock_edge` shifts in a 1 and reports completion on the eighth bit.
+  - `Timer::serial_clock_bit` exposes counter bit 8.
+  - The Bus wraps every counter change (each timer tick, the DIV write, STOP entry) in a generic `with_serial_clock`. It takes the change as a closure over `&mut Timer` and returns its result. It compares bit 8 before and after, and requests `Interrupt::Serial` when `clock_edge` reports completion.
+- **Review and the tests caught:**
+  - a rising-edge check, which put every bit half a bit late (the six failures matched the `rising_edge` break exactly);
+  - DIV writes and STOP not being edges.
+- **Regression:**
+  - `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **799, zero failed, zero ignored**.
+  - fmt and workspace-wide strict Clippy pass.
+  - All fourteen fixture scripts pass. `boot_sclk_align` passes in 185,110 M-cycles, as against the reference. All 65 Mooneye count lines are exactly 1,523 M-cycles above G2's, with unchanged outcomes (63 passes, two PPU probes still reporting failure), and the 18 other output lines (dmg-acid2, demos, MBC1/MBC3/MBC5 software) are identical.
+- **Note:** counts recorded in older manifests and docs (for example 232,356 for the MBC5 ROMs) were measured before G3; each Mooneye count is now 1,523 higher.
+- **G3 is complete.**
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.

@@ -1,0 +1,15 @@
+{
+    "suite": "Gekkio/mooneye-test-suite",
+    "source_revision": "31510e12eea6286d36eea060a6adde755e1067aa",
+    "shared_provenance_manifest": "mooneye-reg-f.json",
+    "archive_sha256": "18aa29462dfe1fcd32a2cb3621733abdc72410074918b9245aa99a6920f7d3f2",
+    "verification": "The ROM and symbol file match their entries in the pinned official ZIP (mts-20260714-0944-31510e1/acceptance/serial/), compared 2026-12-01. Source blob SHA taken from the GitHub tree at the pinned revision.",
+    "target": "DMG current skipped-boot model with the #97 G3 serial contract (docs/tasks/MAPPERS.md)",
+    "components": "Inherit official prebuilt WLA-DX workflow, MIT notice and separate Darkrose font provenance/limits from the shared manifest; no independently reproduced build or binary redistribution",
+    "reporting": "The body enables only the serial interrupt, writes 81 to SC and counts in seven registers until the serial interrupt jumps to the assertions (A 12, B 91, C-L 90). It reports through common quit (quit_failure_string, quit_check_asserts). quit executes LD B,B (magic_breakpoint) before its own serial dump, so the runner stops before quit touches SB or SC. Require the first packet and B/C/D/E/H/L signature. Source header: pass on DMG ABC and MGB; fail on DMG 0, SGB, SGB2, CGB, AGB and AGS.",
+    "limits_review": "No LY or timer waits. Measured against the G3 scratch reference on 2026-12-01: 185,110 M-cycles. The default 1,000,000 M-cycle and 10 host-second caps are kept.",
+    "excluded": "None; it is the suite's only serial test.",
+    "fixtures": [
+        {"id": "serial/boot_sclk_align-dmgABCmgb", "source_git_blob_sha": "96864bcdfb18881396f20b226c9ad6c77f971c5c", "sha256": "14c48977ddf9c734d53c23ad435a21d2db7fbd90411f99d2c7713b2335e55778", "symbols_sha256": "15c074135fb443c2b34eebb5279120a0e5342c97683b8f8e3030006a29b01715", "checks": "A transfer started after boot completes on the counter's serial clock edges (aligned to reset), not 1024 M-cycles after the SC write, and raises the serial interrupt"}
+    ]
+}

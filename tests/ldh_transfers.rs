@@ -172,11 +172,13 @@ fn ldh_c_and_immediate_forms_agree_with_absolute_addressing_for_every_offset() {
                 complete(&mut system, if immediate { 3 } else { 2 });
                 complete(&mut system, 4);
                 let mapped =
-                    matches!(offset, 5 | 6 | 0x40 | 0x42..=0x43 | 0x45..=0x4B | 0x80..=0xFF);
+                    matches!(offset, 1 | 5 | 6 | 0x40 | 0x42..=0x43 | 0x45..=0x4B | 0x80..=0xFF);
                 assert_eq!(
                     system.cpu_snapshot().af,
                     u16::from(if offset == 0 {
                         0xCF | (value & 0x30)
+                    } else if offset == 0x02 {
+                        value | 0x7E // #97 G3: SC keeps bits 7 and 0.
                     } else if offset == 0x04 {
                         0 // A DIV write resets the counter instead of storing the byte.
                     } else if offset == 0x07 {
@@ -203,6 +205,8 @@ fn ldh_c_and_immediate_forms_agree_with_absolute_addressing_for_every_offset() {
                     system.cpu_snapshot().af,
                     u16::from(if offset == 0 {
                         0xCF | ((255 - value) & 0x30)
+                    } else if offset == 0x02 {
+                        (255 - value) | 0x7E
                     } else if offset == 0x04 {
                         0
                     } else if offset == 0x07 {

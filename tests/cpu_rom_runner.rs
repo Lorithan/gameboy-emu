@@ -242,6 +242,14 @@ fn mooneye_oam_dma_sources_gs() {
     run_cpu_fixture("acceptance/oam_dma/sources-GS.gb");
 }
 
+// #97 G3: pinned Mooneye serial ROM (tests/fixtures/mooneye-serial.json). Its
+// quit reaches LD B,B before any serial dump, so the runner stops first.
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-serial.ps1"]
+fn mooneye_serial_boot_sclk_align_dmg_abc_mgb() {
+    run_cpu_fixture("acceptance/serial/boot_sclk_align-dmgABCmgb.gb");
+}
+
 // #91: pinned Mooneye MBC1 ROMs (tests/fixtures/mooneye-mbc1.json).
 // multicart_rom_8Mb is excluded: MBC1M wiring is out of M5 (decision 1).
 // Measured 2026-11-27 against a scratch reference: rom_* 232,348 M-cycles,

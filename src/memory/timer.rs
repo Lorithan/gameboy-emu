@@ -121,6 +121,10 @@ impl Timer {
         self.counter = 0;
     }
 
+    pub(super) fn serial_clock_bit(&self) -> bool {
+        self.counter & 0x100 != 0
+    }
+
     fn timer_input(&self) -> bool {
         if self.tac & 0b100 == 0 {
             return false;

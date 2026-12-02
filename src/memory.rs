@@ -2,6 +2,7 @@ mod cartridge;
 mod interrupts;
 mod joypad;
 mod ppu;
+mod serial;
 mod timer;
 
 pub use cartridge::{
@@ -15,6 +16,7 @@ use crate::{
     memory::{
         joypad::{Joypad, JoypadEvent},
         ppu::{Ppu, PpuEffects},
+        serial::Serial,
         timer::Timer,
     },
     video::Frame,
@@ -112,6 +114,7 @@ pub struct Bus {
     joypad: Joypad,
     ppu: Ppu,
     dma: OamDma,
+    serial: Serial,
 }
 
 impl Bus {
@@ -125,6 +128,7 @@ impl Bus {
             joypad: Joypad::dmg_post_boot(),
             ppu: Ppu::dmg_post_boot(),
             dma: OamDma::dmg_post_boot(),
+            serial: Serial::dmg_post_boot(),
         }
     }
 
@@ -141,6 +145,8 @@ impl Bus {
             0xE000..=0xFDFF => self.ram[(addr - 0xE000) as usize],
             0xFE00..=0xFE9F => self.ppu.read_oam((addr as usize) - 0xFE00),
             0xFF00 => self.joypad.read(),
+            0xFF01 => self.serial.read_sb(),
+            0xFF02 => self.serial.read_sc(),
             0xFF04 => self.timer.read_div(),
             0xFF05 => self.timer.read_tima(),
             0xFF06 => self.timer.read_tma(),
@@ -181,7 +187,9 @@ impl Bus {
                     self.request_interrupt(Interrupt::Joypad);
                 }
             }
-            0xFF04 => self.timer.write_div(value),
+            0xFF01 => self.serial.write_sb(value),
+            0xFF02 => self.serial.write_sc(value),
+            0xFF04 => self.with_serial_clock(|timer| timer.write_div(value)),
             0xFF05 => self.timer.write_tima(value),
             0xFF06 => self.timer.write_tma(value),
             0xFF07 => self.timer.write_tac(value),
@@ -244,7 +252,8 @@ impl Bus {
 
     pub(crate) fn advance_mcycle(&mut self) {
         for _ in 0..4 {
-            if let timer::TimerEvent::InterruptRequested = self.timer.tick() {
+            let event = self.with_serial_clock(|timer| timer.tick());
+            if event == timer::TimerEvent::InterruptRequested {
                 self.request_interrupt(Interrupt::Timer);
             }
 
@@ -260,7 +269,7 @@ impl Bus {
     }
 
     pub(crate) fn on_stop_entered(&mut self) {
-        self.timer.on_stop_entered();
+        self.with_serial_clock(|timer| timer.on_stop_entered());
     }
 
     pub(crate) fn set_button(&mut self, button: Button, pressed: bool) {
@@ -294,6 +303,20 @@ impl Bus {
             0xC000..=0xDFFF => self.ram[(addr - 0xC000) as usize],
             _ => 0xFF,
         }
+    }
+
+    fn with_serial_clock<R>(&mut self, change: impl FnOnce(&mut Timer) -> R) -> R {
+        let serial_bit_before = self.timer.serial_clock_bit();
+
+        let r = change(&mut self.timer);
+
+        let serial_bit_after = self.timer.serial_clock_bit();
+
+        if (serial_bit_before && !serial_bit_after) && self.serial.clock_edge() {
+            self.request_interrupt(Interrupt::Serial);
+        }
+
+        r
     }
 
     /// Test-only opaque view of private PPU timing, compared for equality by
