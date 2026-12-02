@@ -221,6 +221,10 @@ These are proposals, open to the user's changes within the agreed behaviour.
    - Without this, the RTC evidence is rtc3test alone, which needs joypad scripting and tilemap decoding. With it, Mealybug is a plain pass/fail fixture.
    - Every existing fixture must keep its M-cycle count. The Mooneye bodies write no SB or SC, and the runner stops at `LD B,B`.
 
+   **Revised 2026-12-01 (G3 contract), on new evidence:**
+   - **Timing:** the user chose to align the serial clock to the timer's internal counter, as on hardware, instead of counting from the SC write. The pinned Mooneye archive has `acceptance/serial/boot_sclk_align-dmgABCmgb`, verified on DMG ABC, which only passes with that alignment. The "not modelled" line above no longer applies.
+   - **Fixture counts:** the last bullet was wrong. The runner stops at the sixth FF01 write, not at `LD B,B`. Mooneye's shared `quit` probes SC (`is_serial_broken`) and, once serial works, sends its six result bytes through `serial_send_byte`, which waits for each transfer with a short timeout. Every Mooneye count therefore grows by the same 1,523 M-cycles, after the test body has decided its result. The criterion becomes: every Mooneye count grows by exactly that amount with an unchanged outcome, and every other fixture output stays identical.
+
 ## Slices (milestone #8, opened 2026-11-29)
 
 Each slice gets its test contract, agreed and checked against a throwaway reference in a scratch worktree with deliberate breaks, before the user implements it. A type is accepted in the same slice that maps it, so the parser never accepts a cartridge the core cannot run.
@@ -448,6 +452,39 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
 - **Regression:** 783 passed with `--include-ignored`, zero failed (706 passed and 77 ignored without fixtures). fmt and strict Clippy pass; run-mbc5-software.ps1 passes. No production code changed after the fixture-count comparison above.
 - **Manual (2026-12-01):** the user played their own copy of Pokémon Yellow (MBC5+RAM+BATTERY) in the window, saved, quit and relaunched; the save loaded. This was a short check, not a play-through. Nothing from the user's copy is in the repository.
 - **G2 is complete.**
+
+## G3 test contract (proposed 2026-12-01, [#97](https://github.com/Lorithan/gameboy-emu/issues/97))
+
+**Sources.** Pan Docs [Serial Data Transfer](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Serial_Data_Transfer_(Link_Cable).md) and the DMG power-up table in [Power Up Sequence](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Power_Up_Sequence.md), pinned at `bff7a25`, and Mooneye `boot_sclk_align-dmgABCmgb` (source blob `96864bcd`), verified on DMG ABC and MGB.
+
+**Names.** G3 adds no public API. The tests reach the port through `Bus::read`/`write` at FF01/FF02, `Bus::advance_mcycle` and `Bus::on_stop_entered`, and read IF at FF0F. The internals are the user's. A proposal, not a requirement (agreed in conversation): a `Serial` type in `src/memory/serial.rs`, owned by the Bus like the timer; the Bus tells it about each serial clock edge and requests `Interrupt::Serial` when it reports a completed transfer. The timer owns the counter, so it needs to expose bit 8, or report its falling edge, including across DIV writes and STOP.
+
+**Behaviour pinned:**
+- **SB (FF01)** reads and writes any byte. After boot it is `00`.
+- **SC (FF02)** keeps bits 7 and 0; bits 1-6 read 1 (bit 1 is CGB-only and reads 1 on DMG). After boot it reads `7E`.
+- **The serial clock** is the falling edge of bit 8 of the timer's 16-bit internal counter (DIV is its upper byte): every 512 T-cycles, 128 M-cycles, 8192 Hz. It is not counted from the SC write, so the first bit can come early (post-boot, 14 M-cycles after the first write).
+- **A counter reset is an edge** when bit 8 was set: a DIV write, and entering STOP. This is the same rule the timer already applies to TIMA's selected bit.
+- **A transfer runs** while SC bits 7 and 0 are both set. At each edge, SB shifts left and a 1 comes in (nothing is connected). After the eighth edge SB is `FF`, SC bit 7 clears (bit 0 stays, so SC reads `7F`), and IF bit 3 is set in that same M-cycle.
+- **External clock** (bit 7 set, bit 0 clear): nothing ever arrives, so it never completes and SB never changes.
+- **Project policy** (Pan Docs is silent; no pinned ROM checks it):
+  - every SC write restarts the bit count, so rewriting `81` mid-transfer needs eight more edges;
+  - clearing bit 7 mid-transfer stops it with no interrupt and keeps the partly shifted SB;
+  - an SB write mid-transfer replaces what is left to shift.
+- **Not modelled:** a link partner, the CGB fast clock, and anything SC bit 1 does on CGB.
+
+**Tests,** written ahead of implementation:
+- `src/memory/tests/serial.rs` (15): post-boot values; every SB and SC byte read back; a full transfer M-cycle by M-cycle (partial SB at every bit, no early completion, the interrupt in the completing cycle, nothing afterwards); literal partial values for `55`; completion 910 M-cycles after a post-boot write and 64 + 7 × 128 after a mid-bit start; a second transfer and IF clearing; external clock; bit 7 clear; the three policies; switching clocks mid-transfer; DIV writes with bit 8 set and clear; STOP entry; and 20 random sequences of 3,000 steps against an independent model.
+- `src/memory/tests.rs`: FF01/FF02 leave the unmapped-address test, and the address map expects `00` and `7E`.
+- `tests/ldh_transfers.rs`: the LDH test now expects FF01 to store its value and FF02 to read `value | 7E`.
+- **Mooneye:** `boot_sclk_align-dmgABCmgb` in `tests/cpu_rom_runner.rs`, pinned in the new [mooneye-serial.json](../../tests/fixtures/mooneye-serial.json) and run by `tests/scripts/run-mooneye-serial.ps1`. It matches its archive entry.
+
+**Validation:**
+- Against a throwaway reference in a scratch worktree, the whole workspace passes: **721 passed, 0 failed, 78 ignored** (706 + 15; 77 + 1 ignored ROM fixture). Strict Clippy is clean. `boot_sclk_align` passes in 185,110 M-cycles.
+- **Fixtures:** all thirteen existing scripts pass against the reference. **Every one of the 65 Mooneye count lines grows by exactly 1,523 M-cycles** with the same outcome (63 passes, and the two PPU probes that already reported failure), for the reason in decision 8's revision. Every other output line (dmg-acid2, the demo ROMs, the MBC1, MBC3 and MBC5 software) is identical. All counts stay under their caps; the closest is `lcdon_write_timing-GS`, 978,763 of 1,200,000.
+- **All 22 deliberate breaks fail at least one test, and none fails only by not compiling.** They covered: the rising edge; counter bit 7 or bit 9; counting from the SC write (the rejected option); SC without its 1 bits, or with bit 1 reading 0; completion clearing bit 0; no interrupt, or one per bit; zeros or right shifts; the external clock running; bit 7 ignored; an SC write keeping the bit count; no edge from a DIV write or from STOP; SB not readable; SB writes ignored mid-transfer; post-boot SC `80` or SB `FF`; and completion after seven or nine bits.
+- **Mooneye `boot_sclk_align` alone caught 8 of them:** the edge, both counter bits, counting from the write, no interrupt, one per bit, and seven or nine bits. The register, policy, shift-direction and reset-edge breaks are caught only by the local tests.
+
+**Also required at review:** the same fixture comparison against the user's implementation, expecting the same +1,523 on every Mooneye line and nothing else.
 
 ## Homebrew candidates
 
