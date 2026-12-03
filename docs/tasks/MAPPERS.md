@@ -179,7 +179,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
    - The core counts M-cycles (2^20 per second). It is deterministic, has no host clock, and can pass both RTC ROMs headless.
    - Emulated time falls behind wall time whenever emulation stops: the pacer drops a stall longer than three frames, `unpause` starts a fresh pacer, and dragging the window on Windows or sleeping the machine stops the loop. A real cartridge's crystal keeps running even with the console off.
    - **Sync rule (frontend):** the session keeps an anchor, a wall-clock time and an M-cycle count. On each update, the drift is wall seconds elapsed minus emulated seconds elapsed (M-cycles ÷ 2^20). When it reaches one second, the session advances the clock by the whole seconds and moves the anchor by the same amount, so the fraction carries over.
-   - **At open,** the anchor is the save's timestamp, so the time since the last save is simply drift. Catch-up between sessions and resync after a pause are one mechanism. A save with no footer, or no save, anchors at the open time.
+   - **At open,** the anchor is the save's timestamp, so the time since the last save is simply drift. Catch-up between sessions and resync after a pause are one mechanism. A save with no footer, or no save, anchors at the open time. *Refined 2026-12-03 (G5 contract): the anchor is the earlier of the save's timestamp and the open time, so a footer from the future cannot block later catch-ups.*
    - Emulated time never runs ahead, since the pacer never runs ahead of wall time, so the clock is never moved back. A host clock that went backwards gives no advance.
    - **Core cost:** one narrow `System` method to advance the clock by whole seconds. The drift arithmetic is a pure frontend type, tested to the nanosecond like `Autosave`.
    - **Visible effect:** after a pause or stall, the game's clock jumps forward by the lost time, as on hardware. Headless tests never use the sync.
@@ -236,7 +236,7 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
 | **G3 serial (minimal)** [#97](https://github.com/Lorithan/gameboy-emu/issues/97) | SB/SC, internal-clock completion and the interrupt (decision 8) | Local tests for every SC bit, completion timing, SB `FF` and IF bit 3, and no completion on an external clock; every fixture's M-cycle count unchanged. |
 | **G4 RTC core** [#98](https://github.com/Lorithan/gameboy-emu/issues/98) (narrowed 2026-12-01) | Header for `0F`/`10`; the clock (rules 6-11); ticking from `Bus::advance_mcycle` | Independent model of rules 6-11: tick tables, invalid values, carry stickiness, halt and sub-second behaviour, latch arming; **Mealybug `mbc3_rtc`**, and **rtc3test**'s three suites run headless with a joypad script and a tilemap check (no red tiles; every expected line passes). |
 | **G4b clock API and footer** [#102](https://github.com/Lorithan/gameboy-emu/issues/102) (split from G4, 2026-12-01) | The public clock API (read and load the clock state, advance by n seconds in bounded time: rule 12), the narrow `System` advance method, the hand-written footer codec (decisions 2, 3, 6). The switch to stop counting emulated cycles was deferred to fast-forward (2026-12-02) | Advancing n seconds equals n ticks, including for `u64::MAX` under a time limit; codec round trips and literal bytes for 44 and 48; no fixture output changes. |
-| **G5 RTC saves and sync (frontend)** [#99](https://github.com/Lorithan/gameboy-emu/issues/99) | `.sav` with the footer: read 0/44/48, write 48, an always-write `flush` for timer cartridges; the wall-clock sync anchored at the save's timestamp (decision 2) | `saves` tests in the C3 style (sizes, wrong sizes never overwritten); a pure sync type tested to the nanosecond (whole-second steps, carried fractions, pauses, a host clock moved backwards); manual: the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat, with the clock moving on across a relaunch. |
+| **G5 RTC saves and sync (frontend)** [#99](https://github.com/Lorithan/gameboy-emu/issues/99) | `.sav` with the footer: read 0/44/48, write 48, an always-write `flush` for timer cartridges; the wall-clock sync anchored at the save's timestamp, or at the opening if that is earlier (decision 2; refined 2026-12-03), running while paused | `saves` tests in the C3 style (sizes, wrong sizes never overwritten); a pure sync type tested to the nanosecond (whole-second steps, carried fractions, pauses, a host clock moved backwards); manual: the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat, with the clock moving on across a relaunch. |
 | **G6 MBC2** [#100](https://github.com/Lorithan/gameboy-emu/issues/100) (decision 1) | Header for `05`/`06`; the mapper; four-bit RAM | Independent model (A8 selection over all of 0000-3FFF, nibble RAM, echoes); the 512-byte save through the unchanged frontend path; **seven Mooneye MBC2 ROMs**. No software exists (limit). |
 | **G7 software and review** [#101](https://github.com/Lorithan/gameboy-emu/issues/101) | Pin the chosen homebrew with licences; headless smoke tests checked against each game's source, as in C4; play-throughs; M6 completion review | Hash-pinned manifests; smoke tests; the user's play-throughs; the review. |
 
@@ -660,6 +660,66 @@ Where these live inside the crate, and how `Rtc` provides them, is the user's ch
   - All fifteen fixture scripts pass with every outcome and M-cycle count identical to G4, including Mealybug `mbc3_rtc` at 20,345,895 M-cycles and rtc3test at 46,207,392.
   - Before G4b, the user's refactor of `Rtc` onto `ClockRegisters` was checked separately: 819 passed and every fixture output was identical to G4.
 - **G4b is complete.** Next: G5 ([#99](https://github.com/Lorithan/gameboy-emu/issues/99)), frontend saves and clock sync.
+
+## G5 test contract (proposed 2026-12-03, [#99](https://github.com/Lorithan/gameboy-emu/issues/99))
+
+**Agreed with the user on 2026-12-03**, before the tests were written:
+- **The sync runs while paused.** `Session::update` syncs every time, paused or not, and `Session::flush` syncs just before saving, so quitting while paused saves the right time.
+- **The anchor at open is the earlier of the footer's time and the opening time.** This refines decision 2: a footer from the future (another machine, a clock moved back, junk such as `u64::MAX`) would otherwise block every catch-up for the rest of the session. A timestamp too large for a `SystemTime` counts as the future, so it cannot panic.
+- **`SaveFile` takes the wall time as an argument**, as `Autosave` already takes an `Instant`, so timestamps are tested exactly.
+
+**Names** (frontend crate, `frontends/sdl`):
+
+```rust
+// clock_sync.rs (new; the module line and its test wiring are in place)
+pub struct ClockSync { /* the user's choice */ }
+ClockSync::new(anchor: SystemTime, ticks: u64) -> ClockSync
+ClockSync::open(footer_timestamp: Option<u64>, now: SystemTime, ticks: u64) -> ClockSync
+ClockSync::catch_up(&mut self, now: SystemTime, ticks: u64) -> u64   // whole seconds to advance
+
+// saves.rs (changed)
+SaveFile::footer_timestamp(&self) -> Option<u64>
+SaveFile::flush(&mut self, cartridge: &Cartridge, wall: SystemTime) -> io::Result<()>
+SaveFile::tick(&mut self, cartridge: &Cartridge, now: Instant, wall: SystemTime) -> io::Result<bool>
+```
+
+`ticks` are `System::elapsed_ticks()`, 2^22 per second. `Session`'s public methods keep their signatures; how it holds the sync is the user's choice.
+
+**Behaviour pinned:**
+- **`catch_up`:** drift is the wall time since the anchor minus the emulated time since it (ticks ÷ 2^22 s). When the drift is one second or more, it returns the whole seconds and moves the anchor's wall time on by them, so the fraction carries; otherwise it returns 0 and changes nothing. Equivalently, the total returned so far is the largest whole number of seconds by which wall time has ever led emulated time.
+  - Exact, not floating point: an anchor in 2025 with 100 ns steps is beyond an `f64` of seconds, and one tick is 238.4185791015625 ns. Wall times in the tests are multiples of 100 ns, the finest step a Windows `SystemTime` holds.
+  - **No overflow** for 2^36 s of wall time (more than a `u64` of nanoseconds), 2^58 ticks, or a tick count near `u64::MAX`.
+  - A host clock before the anchor, or emulation slightly ahead (the pacer runs a whole frame as soon as it is due), gives 0 and keeps the anchor.
+- **`open`** anchors at the earlier of the footer's time and `now`, and at `now` without a footer. The tick count it is given is not emulated time.
+- **Reading a clock cartridge's save** (`0F`, `10`):
+  - **RAM + 48:** the RAM is loaded, and the footer through `load_clock`, so its values are masked. `footer_timestamp` is its time.
+  - **RAM + 44:** the same, with an unsigned 32-bit timestamp.
+  - **RAM alone** (an empty file for `0F`) or no file: the RAM as before, a fresh clock, and no footer time.
+  - **Any other length:** `WrongSize` with `expected` = RAM + 48 and `actual` = the file's length. Neither the RAM nor the clock is loaded, and the file is kept.
+- **Writing:** the RAM, then the footer of the cartridge's clock and `wall`'s whole UNIX seconds, truncated, and 0 before 1970. Always 48 bytes, through the same temporary file and rename.
+  - **`flush` always writes for a clock cartridge**, even with no writes (decision 6).
+  - **An autosave** (`tick`) writes the footer too, but only when RAM or clock registers were written. Advancing or running the clock never triggers one.
+- **Cartridges without a clock** are unchanged: RAM alone, a footer refused as `WrongSize`, no footer time, and `flush` only after a write.
+- **The session** anchors with `ClockSync::open` when it opens a clock cartridge, syncs at every `update` (paused or not) and in `flush` before saving, and passes each catch-up to `System::advance_clock`.
+- **Unchanged:** the core, every fixture, and the autosave timing.
+
+**Precision limit (recorded, not a bug):** a relaunch can gain or lose up to about a second. The footer holds whole seconds, and the clock's sub-second phase is not saved. Other emulators have the same limit.
+
+**Tests** (28 new, one retired; written ahead of implementation, so the frontend's tests won't compile until the names exist):
+- `frontends/sdl/src/clock_sync/tests.rs` (12): keeping pace, the one-second boundary, emulated time to the tick, fractions carried, a year at once, a pause, a stall, emulation slightly ahead, a clock moved backwards, opening (day-old, same-second and future footers, `1 << 40` and `u64::MAX`, the opening tick count), overflow, and 200 random histories against the largest-lead model.
+- `frontends/sdl/src/saves/tests/clock.rs` (11): the layout, always flushing, timestamps (truncation, 2^32, before 1970), autosaves, 48- and 44-byte footers, RAM alone, masking through `load_clock`, 9 to 13 refused lengths per cartridge, a round trip through reopening, and cartridges without a clock.
+- `frontends/sdl/src/session/tests/clock.rs` (5), with the real host clock and ranges rather than exact values: the first update catches up a day-old save, a paused session catches up, `flush` catches up before writing and stamps the current time, future footers give no catch-up and no panic, and no footer (or a refused save) starts from the opening.
+- `saves/tests.rs`: every `flush` and `tick` call gains a wall time, and the G4 test that refused footers until G5 is retired.
+
+**Validation:**
+- A throwaway reference in a scratch worktree passes the whole workspace: **789 passed, 0 failed, 80 ignored** (762 + 28 − 1). Strict Clippy is clean, the frontend's 100 tests take 0.3 s, and three repeated runs gave the same result.
+- **34 of 35 deliberate breaks fail at least one test, and none fails only by not compiling.** They covered:
+  - **`catch_up`:** absolute times as `f64`, rounding, dropping the fraction, ignoring ticks, counting M-cycles, `u64` nanoseconds, `u64` tick products, absolute tick counts, re-anchoring on a clock moved back, "more than" a second;
+  - **`open`:** no minimum with now, the footer ignored, panicking on a huge timestamp, the opening tick count dropped (first missed; the test now opens three seconds in);
+  - **saves:** flushing only after writes, flushing everyone, a rounded timestamp, a panic before 1970, any length, no 44-byte footer, no RAM-only save, `expected` = RAM, RAM loaded before the length check, no footer time, RAM-only autosaves, the clock not loaded, the footer first, a footer for every cartridge, 44-byte writes, a footer accepted without a clock;
+  - **session:** no sync in `update`, none while paused, none in `flush`, the footer ignored, `flush` stamped at 1970.
+- **Missed, and checked at review instead:** a clock cartridge whose save was refused getting no sync at all. Its clock still runs with emulation, and seeing the missing catch-up would need a test that waits in real time.
+- **Manual check (the user):** the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat. The clock should move on across a pause, and across quitting and relaunching after a wait. I'll announce before anything opens the window.
 
 ## Homebrew candidates
 
