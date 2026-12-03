@@ -212,7 +212,7 @@ impl Rtc {
         self.dh & Self::DH_HALT_BIT != 0
     }
 
-    fn latch(&mut self) {
+    fn latch_armed(&mut self) {
         self.latch[0] = self.seconds;
         self.latch[1] = self.minutes;
         self.latch[2] = self.hours;
@@ -279,7 +279,7 @@ impl MapperImpl for Mbc3 {
                 if value == 1 && self.latched {
                     self.latched = false;
                     if let Some(rtc) = &mut self.rtc {
-                        rtc.latch();
+                        rtc.latch_armed();
                     }
                 } else {
                     self.latched = value == 0;
