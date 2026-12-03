@@ -235,7 +235,7 @@ Each slice gets its test contract, agreed and checked against a throwaway refere
 | **G2 MBC5** [#96](https://github.com/Lorithan/gameboy-emu/issues/96) | Header for `19`-`1B`; ROM codes `07`/`08`, RAM codes `04`/`05`; the mapper | Independent model as in G1 (9-bit ROMB on every size up to 8 MiB, bank 0 selectable, RAMB 4 bits, RAMG per decision 4); updated C1 error tests; **eight Mooneye MBC5 ROMs** and **`sources-GS`** through hash-checked scripts. Software: Big2Small or 5 mazes. Manual: the user's own Pokémon Yellow. |
 | **G3 serial (minimal)** [#97](https://github.com/Lorithan/gameboy-emu/issues/97) | SB/SC, internal-clock completion and the interrupt (decision 8) | Local tests for every SC bit, completion timing, SB `FF` and IF bit 3, and no completion on an external clock; every fixture's M-cycle count unchanged. |
 | **G4 RTC core** [#98](https://github.com/Lorithan/gameboy-emu/issues/98) (narrowed 2026-12-01) | Header for `0F`/`10`; the clock (rules 6-11); ticking from `Bus::advance_mcycle` | Independent model of rules 6-11: tick tables, invalid values, carry stickiness, halt and sub-second behaviour, latch arming; **Mealybug `mbc3_rtc`**, and **rtc3test**'s three suites run headless with a joypad script and a tilemap check (no red tiles; every expected line passes). |
-| **G4b clock API and footer** [#102](https://github.com/Lorithan/gameboy-emu/issues/102) (split from G4, 2026-12-01) | The public clock API (read and load the clock state, advance by n seconds: rule 12), the narrow `System` advance method, the hand-written footer codec (decisions 2, 3, 6), and an optional switch to stop counting emulated cycles | Advancing n seconds equals n ticks; codec round trips and literal bytes for 44 and 48; no fixture output changes. |
+| **G4b clock API and footer** [#102](https://github.com/Lorithan/gameboy-emu/issues/102) (split from G4, 2026-12-01) | The public clock API (read and load the clock state, advance by n seconds in bounded time: rule 12), the narrow `System` advance method, the hand-written footer codec (decisions 2, 3, 6). The switch to stop counting emulated cycles was deferred to fast-forward (2026-12-02) | Advancing n seconds equals n ticks, including for `u64::MAX` under a time limit; codec round trips and literal bytes for 44 and 48; no fixture output changes. |
 | **G5 RTC saves and sync (frontend)** [#99](https://github.com/Lorithan/gameboy-emu/issues/99) | `.sav` with the footer: read 0/44/48, write 48, an always-write `flush` for timer cartridges; the wall-clock sync anchored at the save's timestamp (decision 2) | `saves` tests in the C3 style (sizes, wrong sizes never overwritten); a pure sync type tested to the nanosecond (whole-second steps, carried fractions, pauses, a host clock moved backwards); manual: the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat, with the clock moving on across a relaunch. |
 | **G6 MBC2** [#100](https://github.com/Lorithan/gameboy-emu/issues/100) (decision 1) | Header for `05`/`06`; the mapper; four-bit RAM | Independent model (A8 selection over all of 0000-3FFF, nibble RAM, echoes); the 512-byte save through the unchanged frontend path; **seven Mooneye MBC2 ROMs**. No software exists (limit). |
 | **G7 software and review** [#101](https://github.com/Lorithan/gameboy-emu/issues/101) | Pin the chosen homebrew with licences; headless smoke tests checked against each game's source, as in C4; play-throughs; M6 completion review | Hash-pinned manifests; smoke tests; the user's play-throughs; the review. |
@@ -570,6 +570,73 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
   - fmt and workspace-wide strict Clippy pass.
   - All fifteen fixture scripts pass. **Mealybug `mbc3_rtc`** passes in 20,345,895 M-cycles and **rtc3test** shows all 23 results green in 46,207,392 M-cycles, both identical to the reference, including every rtc3test suite's M-cycle count. Every earlier fixture output (Mooneye outcomes and counts, dmg-acid2, demos, MBC1/MBC3/MBC5 software) is identical to G3.
 - **G4 is complete.** Next: G4b ([#102](https://github.com/Lorithan/gameboy-emu/issues/102)).
+
+## G4b test contract (proposed 2026-12-02, [#102](https://github.com/Lorithan/gameboy-emu/issues/102))
+
+**Agreed with the user on 2026-12-02**, before the tests were written:
+- **Advancing takes bounded time for any `u64`**, rather than ticking once per second. G5 passes the wall-clock seconds since the last save, and a host clock set years ahead must not freeze the frontend.
+- **The switch to stop counting emulated M-cycles is deferred** to whenever fast-forward is built, since its policy depends on that design.
+- **The public state uses named-field structs.**
+
+**Names** (exported from `gameboy_emu::memory`):
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockRegisters { pub seconds: u8, pub minutes: u8, pub hours: u8, pub days_low: u8, pub days_high: u8 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockState { pub live: ClockRegisters, pub latched: ClockRegisters }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoClockError;                       // also Display and std::error::Error
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockFooter { pub state: ClockState, pub timestamp: u64 }
+
+Cartridge::clock(&self) -> Option<ClockState>
+Cartridge::load_clock(&mut self, state: ClockState) -> Result<(), NoClockError>
+Cartridge::advance_clock(&mut self, seconds: u64)
+System::advance_clock(&mut self, seconds: u64)
+ClockFooter::LEN == 48, ClockFooter::LEGACY_LEN == 44
+ClockFooter::to_bytes(&self) -> [u8; 48]
+ClockFooter::from_bytes(bytes: &[u8]) -> Option<ClockFooter>
+```
+
+Where these live inside the crate, and how `Rtc` provides them, is the user's choice.
+
+**Behaviour pinned:**
+- **`clock`** is `None` for every cartridge without a timer, and for `0F`/`10` returns the live registers and the latched copy. A fresh clock is all zeros. Calling it has no side effects: no latch, no write count, and A000 reads are unchanged.
+- **`load_clock`** replaces both copies, keeping only the valid bits of each register (S, M `3F`; H `1F`; DL `FF`; DH `C1`), because a footer can hold any value. It leaves the sub-second phase, the latch arming and `ram_writes` alone, and a loaded halt bit halts the clock. Without a clock it returns `Err(NoClockError)` and changes nothing.
+- **`advance_clock(n)`** is rule 12: exactly `n` ticks of rule 10 on the live registers, or nothing while halted. It leaves the latched copy, the phase and `ram_writes` alone, and does nothing without a clock. Splitting `n` into pieces gives the same result as advancing all at once.
+- **Bounded time.** An implementation may tick one second at a time only while S, M or H is out of range; that needs at most 29,044 ticks (from 60:60:24). Out-of-range values count back to 0 without carrying. If `n` runs out first, the registers stay where the ticks left them. Once in range, the result follows from whole-second arithmetic: days carry into the 9-bit counter, and the carry is set once 512 days pass and stays set. **`n` can be `u64::MAX`, so the sum overflows a `u64`.** Use `u128`, or reduce `n` first.
+- **`System::advance_clock`** passes the seconds to the cartridge. It runs no CPU cycles, adds no emulated time and completes no frames. A clock loaded on the cartridge before `System::new` is kept, which is how G5 will restore a save.
+- **The footer** uses the layout BGB and VBA-M write and mGBA reads: five live registers (S, M, H, DL, DH), then five latched ones, each a little-endian `u32`, then the save's UNIX time as a little-endian `u64`. Sources: mGBA `134f589` `struct GBMBCRTCSaveBuffer` (it reads files 4 bytes short); VBA-M `f513a53` `struct mapperMBC3`, saved with a `-4` tolerance.
+  - `to_bytes` writes each register as the low byte of its `u32`, with zero upper bytes.
+  - `from_bytes` accepts exactly 48 bytes, or 44 bytes with an unsigned 32-bit timestamp. Any other length is `None`.
+  - Decoding takes the low byte of each field and does not mask it (`load_clock` masks). VBA-M keeps the full 9-bit day count in its days field, so upper bytes can be set.
+- **Unchanged:** `ram()`, `load_ram`, ticking and every fixture output. The frontend still saves RAM only until G5.
+
+**Tests,** written ahead of implementation:
+- `src/memory/cartridge/tests/clock_api.rs` (13):
+  - which cartridges report a clock;
+  - `clock` without side effects;
+  - `load_clock`: both copies, masking, what it leaves alone, and the refusal without a clock;
+  - `NoClockError` as an error type;
+  - 24 literal advances. These include the 511-to-0 boundary, the sticky carry, out-of-range starts that run out partway, halting, and four advances of 2^63 seconds or more, worked out with Perl's `bigint`.
+  - 400 random states, often out of range, checked against an independent tick-by-tick model;
+  - advancing in pieces against all at once;
+  - what advancing leaves alone, and advancing without a clock;
+  - 40 large advances under a 20-second limit. The literal cases also run under a time limit, so a tick-by-tick implementation fails rather than hanging the test run.
+- `src/memory/cartridge/tests/footer.rs` (7): both lengths; a hand-written 48-byte encoding; decoding 48 and 44 bytes (unsigned); 13 refused lengths; low bytes taken without masking; 500 random round trips, which also check the zero upper bytes.
+- `src/system/tests/clock.rs` (3): a clock loaded before `System::new`; `advance_clock` touching nothing else; and doing nothing without a clock.
+
+**Validation:**
+- A throwaway reference in a scratch worktree passes the whole workspace: **762 passed, 0 failed, 80 ignored** (739 + 23). Strict Clippy is clean. The new tests run in 0.7 s in a debug build.
+- **All 34 deliberate breaks fail at least one test, and none fails only by not compiling.** They covered:
+  - **encoding:** non-zero upper bytes, big-endian fields, a big-endian or 32-bit timestamp;
+  - **decoding:** any length from 44 to 48, no 44-byte support, masking while decoding, reading the high byte, live and latched swapped, a sign-extended 44-byte timestamp;
+  - **`load_clock`:** unmasked, latched copy kept, the live copy loaded as latched, the phase reset, the latch disarmed, a write counted, `Ok` without a clock;
+  - **`clock`:** `Some` without a clock, the copies swapped;
+  - **`advance_clock`:** halting ignored, no counting back into range, arithmetic on out-of-range values once `n` runs out, 24 hours treated as in range, a `u64` sum, the carry cleared, the carry never set, the carry at 256 days, days modulo 256, a tick-by-tick loop (caught by the time limit at 20 s), the latched copy moved, the phase reset, a write counted;
+  - **`System::advance_clock`:** doing nothing, or also running CPU cycles.
+- **Not run against the reference:** the fixture scripts, since the reference doesn't touch ticking or RAM. They are required at review of the user's implementation, with every output identical to G4.
 
 ## Homebrew candidates
 
