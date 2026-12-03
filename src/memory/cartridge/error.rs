@@ -116,3 +116,14 @@ impl std::fmt::Display for RamLengthError {
 }
 
 impl std::error::Error for RamLengthError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoClockError;
+
+impl std::fmt::Display for NoClockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cartridge does not have a clock")
+    }
+}
+
+impl std::error::Error for NoClockError {}

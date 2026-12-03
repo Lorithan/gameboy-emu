@@ -262,4 +262,8 @@ impl System {
     pub fn frames_completed(&self) -> u64 {
         self.memory.frames_completed()
     }
+
+    pub fn advance_clock(&mut self, seconds: u64) {
+        self.memory.advance_clock(seconds);
+    }
 }

@@ -638,6 +638,29 @@ Where these live inside the crate, and how `Rtc` provides them, is the user's ch
   - **`System::advance_clock`:** doing nothing, or also running CPU cycles.
 - **Not run against the reference:** the fixture scripts, since the reference doesn't touch ticking or RAM. They are required at review of the user's implementation, with every output identical to G4.
 
+## G4b result (2026-12-03)
+
+- **Agreed** by the user implementing against the contract as written.
+- **Implemented by the user:**
+  - A new `cartridge/clock.rs` holds the public data types `ClockRegisters`, `ClockState` and `ClockFooter`, with private byte helpers. `NoClockError` sits in `error.rs`. All four are exported from `gameboy_emu::memory`.
+  - `Rtc` now holds `live` and `latched` as `ClockRegisters` alongside the private sub-second count, so the public state can't reach the phase.
+  - The carry chain moved out of `Rtc::tick` into `tick_seconds`. `Rtc::advance_seconds` ticks out-of-range values back into range one second at a time, stops if the seconds run out, and otherwise adds the rest in `u128` and splits it back into days (modulo 512, with a sticky carry), hours, minutes and seconds.
+  - `Cartridge::clock`, `load_clock` and `advance_clock` reach the clock through `Mapper` match arms. `System::advance_clock` passes through `Bus` without running cycles.
+- **Agreed during review:** the user asked for the advancing arithmetic itself (the normalising loop was theirs); the assistant supplied `advance_seconds` as written above.
+- **Review and the tests caught:**
+  - registers packed as consecutive bytes instead of 4-byte fields, both when encoding and when decoding;
+  - a 44-byte footer reading its timestamp out of bounds;
+  - `load_clock` filling the latched copy from the live one, and not masking the day-high register;
+  - a normalising loop that never counted down the remaining seconds;
+  - a one-tick-per-second advance, caught by the time limit;
+  - `clock` and `advance_clock` left `pub(crate)`, so the library build flagged them as dead code under strict Clippy.
+- **Regression:**
+  - `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **842, zero failed, zero ignored**; without fixtures, 762 pass and 80 are ignored, matching the reference.
+  - fmt and workspace-wide strict Clippy pass.
+  - All fifteen fixture scripts pass with every outcome and M-cycle count identical to G4, including Mealybug `mbc3_rtc` at 20,345,895 M-cycles and rtc3test at 46,207,392.
+  - Before G4b, the user's refactor of `Rtc` onto `ClockRegisters` was checked separately: 819 passed and every fixture output was identical to G4.
+- **G4b is complete.** Next: G5 ([#99](https://github.com/Lorithan/gameboy-emu/issues/99)), frontend saves and clock sync.
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.

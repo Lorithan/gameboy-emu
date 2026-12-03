@@ -1,7 +1,9 @@
+mod clock;
 mod error;
 mod header;
 mod mapper;
 
+pub use clock::{ClockFooter, ClockRegisters, ClockState};
 pub use error::*;
 pub use header::*;
 
@@ -135,6 +137,18 @@ impl Cartridge {
 
     pub(crate) fn advance_mcycle(&mut self) {
         self.mapper.tick();
+    }
+
+    pub fn clock(&self) -> Option<ClockState> {
+        self.mapper.clock_state()
+    }
+
+    pub fn load_clock(&mut self, clock: ClockState) -> Result<(), NoClockError> {
+        self.mapper.load_clock(clock)
+    }
+
+    pub fn advance_clock(&mut self, seconds: u64) {
+        self.mapper.advance_clock(seconds);
     }
 }
 

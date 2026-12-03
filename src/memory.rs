@@ -6,7 +6,8 @@ mod serial;
 mod timer;
 
 pub use cartridge::{
-    Cartridge, CartridgeError, CartridgeKind, CgbSupport, Header, RamLengthError, RamSize, RomSize,
+    Cartridge, CartridgeError, CartridgeKind, CgbSupport, ClockFooter, ClockRegisters, ClockState,
+    Header, NoClockError, RamLengthError, RamSize, RomSize,
 };
 pub use interrupts::Interrupt;
 use interrupts::InterruptController;
@@ -282,6 +283,10 @@ impl Bus {
 
     pub(crate) fn stop_wake_active(&self) -> bool {
         self.joypad.stop_wake_active()
+    }
+
+    pub(crate) fn advance_clock(&mut self, seconds: u64) {
+        self.cart.advance_clock(seconds);
     }
 
     fn handle_ppu_effects(&mut self, effects: PpuEffects) {

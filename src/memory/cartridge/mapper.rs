@@ -1,3 +1,8 @@
+use crate::memory::cartridge::{
+    NoClockError,
+    clock::{ClockRegisters, ClockState},
+};
+
 #[derive(Debug)]
 pub(super) enum Mapper {
     RomOnly,
@@ -46,6 +51,33 @@ impl Mapper {
     pub(super) fn tick(&mut self) {
         if let Mapper::Mbc3(m) = self {
             m.tick()
+        }
+    }
+
+    pub(super) fn clock_state(&self) -> Option<ClockState> {
+        match self {
+            Mapper::Mbc3(m) => m.rtc.as_ref().map(|rtc| rtc.state()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn load_clock(&mut self, clock: ClockState) -> Result<(), NoClockError> {
+        match self {
+            Mapper::Mbc3(m) => {
+                if let Some(rtc) = &mut m.rtc {
+                    rtc.load_state(clock);
+                    Ok(())
+                } else {
+                    Err(NoClockError)
+                }
+            }
+            _ => Err(NoClockError),
+        }
+    }
+
+    pub(super) fn advance_clock(&mut self, seconds: u64) {
+        if let Mapper::Mbc3(m) = self {
+            m.advance_clock(seconds);
         }
     }
 }
@@ -154,25 +186,24 @@ enum RtcSelect {
     Seconds,
     Minutes,
     Hours,
-    Dl,
-    Dh,
+    DayLow,
+    DayHigh,
 }
 
 #[derive(Debug, Clone, Default, Copy, PartialEq, Eq)]
 struct Rtc {
     m_cycles: u64,
-    seconds: u8,
-    minutes: u8,
-    hours: u8,
-    dl: u8,
-    dh: u8,
-
-    latch: [u8; 5],
+    live: ClockRegisters,
+    latched: ClockRegisters,
 }
 
 impl Rtc {
     const MCYCLES_PER_SECOND: u64 = 1 << 20;
-    const DH_HALT_BIT: u8 = 1 << 6;
+    const DH_HALT_BIT: u8 = 0x40;
+    const DH_DAY_BIT_8: u8 = 0x01;
+    const DH_CARRY_BIT: u8 = 0x80;
+    const DAYS_WRAP: u128 = 512;
+    const SECONDS_PER_DAY: u128 = 86_400;
 
     fn tick(&mut self) {
         if self.is_halted() {
@@ -183,24 +214,32 @@ impl Rtc {
 
         if self.m_cycles == Self::MCYCLES_PER_SECOND {
             self.m_cycles -= Self::MCYCLES_PER_SECOND;
-            self.seconds = (self.seconds + 1) & 0x3F;
-            if self.seconds == 60 {
-                self.seconds = 0;
-                self.minutes = (self.minutes + 1) & 0x3F;
-                if self.minutes == 60 {
-                    self.minutes = 0;
-                    self.hours = (self.hours + 1) & 0x1F;
-                    if self.hours == 24 {
-                        self.hours = 0;
-                        let (new_dl, overflow) = self.dl.overflowing_add(1);
-                        self.dl = new_dl;
-                        if overflow {
-                            if self.dh & 0x01 == 0 {
-                                self.dh |= 0x01;
-                            } else {
-                                self.dh |= 0x80;
-                                self.dh &= !0x01;
-                            }
+            self.tick_seconds();
+        }
+    }
+
+    fn tick_seconds(&mut self) {
+        if self.is_halted() {
+            return;
+        }
+
+        self.live.seconds = (self.live.seconds + 1) & 0x3F;
+        if self.live.seconds == 60 {
+            self.live.seconds = 0;
+            self.live.minutes = (self.live.minutes + 1) & 0x3F;
+            if self.live.minutes == 60 {
+                self.live.minutes = 0;
+                self.live.hours = (self.live.hours + 1) & 0x1F;
+                if self.live.hours == 24 {
+                    self.live.hours = 0;
+                    let (new_dl, overflow) = self.live.days_low.overflowing_add(1);
+                    self.live.days_low = new_dl;
+                    if overflow {
+                        if self.live.days_high & Self::DH_DAY_BIT_8 == 0 {
+                            self.live.days_high |= Self::DH_DAY_BIT_8;
+                        } else {
+                            self.live.days_high |= Self::DH_CARRY_BIT;
+                            self.live.days_high &= !Self::DH_DAY_BIT_8;
                         }
                     }
                 }
@@ -209,15 +248,79 @@ impl Rtc {
     }
 
     fn is_halted(&self) -> bool {
-        self.dh & Self::DH_HALT_BIT != 0
+        self.live.days_high & Self::DH_HALT_BIT != 0
     }
 
     fn latch_armed(&mut self) {
-        self.latch[0] = self.seconds;
-        self.latch[1] = self.minutes;
-        self.latch[2] = self.hours;
-        self.latch[3] = self.dl;
-        self.latch[4] = self.dh;
+        self.latched = self.live;
+    }
+
+    fn state(&self) -> ClockState {
+        ClockState {
+            live: self.live,
+            latched: self.latched,
+        }
+    }
+
+    fn load_state(&mut self, state: ClockState) {
+        self.live.seconds = state.live.seconds & 0x3F;
+        self.live.minutes = state.live.minutes & 0x3F;
+        self.live.hours = state.live.hours & 0x1F;
+        self.live.days_low = state.live.days_low;
+        self.live.days_high = state.live.days_high & 0xC1;
+
+        self.latched.seconds = state.latched.seconds & 0x3F;
+        self.latched.minutes = state.latched.minutes & 0x3F;
+        self.latched.hours = state.latched.hours & 0x1F;
+        self.latched.days_low = state.latched.days_low;
+        self.latched.days_high = state.latched.days_high & 0xC1;
+    }
+
+    /// Advances the live registers by `seconds` whole seconds, as if the clock
+    /// had ticked that many times. Leaves the phase and the latched copy alone.
+    fn advance_seconds(&mut self, seconds: u64) {
+        if self.is_halted() {
+            return;
+        }
+
+        // Out-of-range values count up to their mask without carrying, so they
+        // can't be computed arithmetically. Tick them back into range first
+        // (at most 29,044 ticks, from 60:60:24).
+        let mut remaining = seconds;
+        while remaining > 0 && !self.live_in_range() {
+            self.tick_seconds();
+            remaining -= 1;
+        }
+        if remaining == 0 {
+            return;
+        }
+
+        let live = &mut self.live;
+        let days =
+            u128::from(live.days_low) | (u128::from(live.days_high & Self::DH_DAY_BIT_8) << 8);
+        let time_of_day = u128::from(live.hours) * 3_600
+            + u128::from(live.minutes) * 60
+            + u128::from(live.seconds);
+
+        // u128: days * 86,400 + u64::MAX does not fit in a u64.
+        let total = days * Self::SECONDS_PER_DAY + time_of_day + u128::from(remaining);
+        let total_days = total / Self::SECONDS_PER_DAY;
+        let time_of_day = total % Self::SECONDS_PER_DAY;
+
+        if total_days >= Self::DAYS_WRAP {
+            live.days_high |= Self::DH_CARRY_BIT;
+        }
+        let days = total_days % Self::DAYS_WRAP;
+        live.days_low = days as u8;
+        live.days_high = (live.days_high & !Self::DH_DAY_BIT_8) | (days >> 8) as u8;
+
+        live.hours = (time_of_day / 3_600) as u8;
+        live.minutes = (time_of_day / 60 % 60) as u8;
+        live.seconds = (time_of_day % 60) as u8;
+    }
+
+    fn live_in_range(&self) -> bool {
+        self.live.seconds < 60 && self.live.minutes < 60 && self.live.hours < 24
     }
 }
 
@@ -256,6 +359,12 @@ impl Mbc3 {
 
         Some(bank * 0x2000 + (addr as usize - 0xA000))
     }
+
+    fn advance_clock(&mut self, seconds: u64) {
+        if let Some(rtc) = &mut self.rtc {
+            rtc.advance_seconds(seconds);
+        }
+    }
 }
 
 impl MapperImpl for Mbc3 {
@@ -269,8 +378,8 @@ impl MapperImpl for Mbc3 {
                     0x8 => BankRtcSelect::Rtc(RtcSelect::Seconds),
                     0x9 => BankRtcSelect::Rtc(RtcSelect::Minutes),
                     0xA => BankRtcSelect::Rtc(RtcSelect::Hours),
-                    0xB => BankRtcSelect::Rtc(RtcSelect::Dl),
-                    0xC => BankRtcSelect::Rtc(RtcSelect::Dh),
+                    0xB => BankRtcSelect::Rtc(RtcSelect::DayLow),
+                    0xC => BankRtcSelect::Rtc(RtcSelect::DayHigh),
                     _ => BankRtcSelect::Unmapped,
                 };
                 self.select = select;
@@ -323,11 +432,11 @@ impl MapperImpl for Mbc3 {
             BankRtcSelect::Rtc(rtc_select) => {
                 if let Some(rtc) = &self.rtc {
                     match rtc_select {
-                        RtcSelect::Seconds => rtc.latch[0],
-                        RtcSelect::Minutes => rtc.latch[1],
-                        RtcSelect::Hours => rtc.latch[2],
-                        RtcSelect::Dl => rtc.latch[3],
-                        RtcSelect::Dh => rtc.latch[4],
+                        RtcSelect::Seconds => rtc.latched.seconds,
+                        RtcSelect::Minutes => rtc.latched.minutes,
+                        RtcSelect::Hours => rtc.latched.hours,
+                        RtcSelect::DayLow => rtc.latched.days_low,
+                        RtcSelect::DayHigh => rtc.latched.days_high,
                     }
                 } else {
                     0xFF
@@ -355,13 +464,13 @@ impl MapperImpl for Mbc3 {
                 if let Some(rtc) = &mut self.rtc {
                     match rtc_select {
                         RtcSelect::Seconds => {
-                            rtc.seconds = value & 0x3F;
+                            rtc.live.seconds = value & 0x3F;
                             rtc.m_cycles = 0; // Reset the m_cycles counter when seconds are written to
                         }
-                        RtcSelect::Minutes => rtc.minutes = value & 0x3F,
-                        RtcSelect::Hours => rtc.hours = value & 0x1F,
-                        RtcSelect::Dl => rtc.dl = value,
-                        RtcSelect::Dh => rtc.dh = value & 0xC1,
+                        RtcSelect::Minutes => rtc.live.minutes = value & 0x3F,
+                        RtcSelect::Hours => rtc.live.hours = value & 0x1F,
+                        RtcSelect::DayLow => rtc.live.days_low = value,
+                        RtcSelect::DayHigh => rtc.live.days_high = value & 0xC1,
                     }
                     true
                 } else {

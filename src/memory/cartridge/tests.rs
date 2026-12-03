@@ -6,6 +6,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod clock_api;
+mod footer;
 mod mbc1;
 mod mbc3;
 mod mbc5;
