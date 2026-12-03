@@ -1,0 +1,37 @@
+{
+    "purpose": "#98 G4 MBC3 real-time clock test ROMs. Not redistributed: the ROMs and licence files stay under target/test-roms.",
+    "roms": [
+        {
+            "id": "mealybug-mbc3-rtc",
+            "role": "G4: nine clock tests timed to 128 M-cycles (seconds, minute writes, rollovers, latching, halting, a seconds write, latched reads, out-of-range increments, register widths); reports through serial (G3) and the Fibonacci registers",
+            "source": "mattcurrie/mealybug-tearoom-tests at 70e88fb90b59d19dfbb9c3ac36c64105202bb1f4, src/mbc/mbc3_rtc.asm (blob 7650508bad2f0a4622c97d889ee86aca5a0f9cb4; mgblib submodule 1d9045a4). Not released upstream. The binary is the build in c-sp/game-boy-test-roms v7.0 (MIT): game-boy-test-roms-v7.0.zip, sha256 B9A9D7A1075AA35A3D07C07C34974048672D8520DCA9E07A50178F5860C3832C, entry mealybug-tearoom-tests/mbc/mbc3_rtc.gb, extracted to the path below.",
+            "file": "mealybug/mbc/mbc3_rtc.gb",
+            "sha256": "6CDE433AD6464A553B7BDBA77F0F101B447D8C5CFA614302692174415CE77915",
+            "header": "type 10 (MBC3+TIMER+RAM+BATTERY), ROM size 00 (32 KiB), RAM size 03 (32 KiB), CGB flag 80",
+            "expected": "CorrectResults in the source, compared by the ROM itself; one second is 1048576 M-cycles (ONE_SECOND). No hardware-verification claim in the source.",
+            "license": "MIT (LICENSE at the pinned commit)",
+            "license_file": "mealybug/LICENSE",
+            "license_url": "https://raw.githubusercontent.com/mattcurrie/mealybug-tearoom-tests/70e88fb90b59d19dfbb9c3ac36c64105202bb1f4/LICENSE",
+            "license_git_blob_sha": "13a7ccafc05c1fe628ca59bc373b0bee22005704",
+            "license_sha256": "8F9EA251EB9EAA3560BE46CE5ADB7E190BBC890CFF6E5EB532DF0CCACEFA0FA4",
+            "limits_review": "Measured against the G4 scratch reference on 2026-12-01: 20,345,895 M-cycles. Cap 40 * 2^20 M-cycles and 60 host seconds (release build: under 2 s)."
+        },
+        {
+            "id": "rtc3test",
+            "role": "G4: three on-screen suites (basic, range, sub-second writes; 8 + 7 + 8 tests) with 1 ms and 1.5 ms timing tolerances; driven headless by joypad presses and a shadow of the 9C00 tile map",
+            "source": "aaaaaa123456789/rtc3test, tag v004 = 80ae792bf1b3c3387929b912e6df001af3511e24; the upstream release asset rtc3test.gb and rtc3test.sym (the release records no digest). Expectations: tests.md at the tag, written from hardware runs on flash cartridges.",
+            "file": "rtc3test/v004/rtc3test.gb",
+            "sha256": "A271013FB37EA1D927B854798401320B220D57ABB3CA77F3D318CEB8A9DEF30D",
+            "symbols_file": "rtc3test/v004/rtc3test.sym",
+            "symbols_sha256": "8E203CC964B458E82863C31AC4ACE6877113033D47FB0B9CBDEC034ED1D31F74",
+            "header": "type 0F (MBC3+TIMER+BATTERY), ROM size 00 (32 KiB), RAM size 00, CGB flag 80",
+            "expected": "Every result green (tile + 0x40), none red (+ 0x80) and no N/A, in all three suites (src/main.asm, src/charmap.asm, src/tests.asm at the tag).",
+            "license": "Unlicense (LICENSE at the tag)",
+            "license_file": "rtc3test/v004/LICENSE",
+            "license_url": "https://raw.githubusercontent.com/aaaaaa123456789/rtc3test/80ae792bf1b3c3387929b912e6df001af3511e24/LICENSE",
+            "license_git_blob_sha": "cf1ab25da0349f84a3fdd40032f0ce99db813b8b",
+            "license_sha256": "88D9B4EB60579C191EC391CA04C16130572D7EEDC4A86DAA58BF28C6E14C9BCD",
+            "limits_review": "Measured against the G4 scratch reference on 2026-12-01: 46,207,392 M-cycles for all three suites; each suite is capped at 120 * 2^20 M-cycles."
+        }
+    ]
+}

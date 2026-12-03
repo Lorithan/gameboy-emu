@@ -9,6 +9,7 @@ use std::{
 mod mbc1;
 mod mbc3;
 mod mbc5;
+mod rtc;
 mod saves;
 
 // Synthetic, non-bootable inputs; no game or boot ROM is required.
@@ -422,6 +423,15 @@ fn expected_kind(cartridge_type: u8, rom_size: u8, ram_size: u8) -> Expected {
             battery: cartridge_type == 0x13,
             timer: false,
         }),
+        // #98 G4: MBC3 with the clock; 0F without RAM, 10 with 8 or 32 KiB, both
+        // with a battery.
+        (0x0F, RamSize::None) | (0x10, RamSize::Kib8 | RamSize::Kib32) => {
+            Expected::Kind(CartridgeKind::Mbc3 {
+                ram,
+                battery: true,
+                timer: true,
+            })
+        }
         // #96 G2: MBC5, any ROM code 00-08; RAM only with 1A/1B, any size.
         (0x19, RamSize::None) => Expected::Kind(CartridgeKind::Mbc5 {
             ram,
@@ -436,9 +446,11 @@ fn expected_kind(cartridge_type: u8, rom_size: u8, ram_size: u8) -> Expected {
     }
 }
 
-/// Types accepted after G2: ROM-only, MBC1, MBC3 without a clock and MBC5
-/// without rumble.
-const ACCEPTED_TYPES: [u8; 10] = [0x00, 0x01, 0x02, 0x03, 0x11, 0x12, 0x13, 0x19, 0x1A, 0x1B];
+/// Types accepted after G4: ROM-only, MBC1, MBC3 with and without a clock, and
+/// MBC5 without rumble.
+const ACCEPTED_TYPES: [u8; 12] = [
+    0x00, 0x01, 0x02, 0x03, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x19, 0x1A, 0x1B,
+];
 
 #[test]
 fn every_rom_size_code_decodes_or_is_rejected_with_its_code() {
@@ -516,7 +528,7 @@ fn every_ram_size_code_decodes_or_is_rejected_with_its_code() {
 
 #[test]
 fn unsupported_cartridge_types_are_rejected_with_their_code() {
-    // Includes the clock types 0F/10 until G4, MBC2 until G6 and rumble MBC5
+    // Includes MBC2 until G6 and rumble MBC5
     // (1C-1E, decision 7).
     for code in (0x00..=u8::MAX).filter(|code| !ACCEPTED_TYPES.contains(code)) {
         let error = Header::parse(&header_image(code, 0x00, 0x00)).expect_err("unsupported type");
@@ -547,7 +559,7 @@ fn unsupported_size_codes_are_rejected_by_the_header() {
 }
 
 #[test]
-fn the_large_sizes_are_mbc5_only_and_the_clock_and_rumble_types_stay_rejected() {
+fn the_large_sizes_are_mbc5_only_and_the_rumble_types_stay_rejected() {
     // #96 G2: ROM 07/08 and RAM 04/05 now decode, so on any other mapper they
     // are a bad combination rather than an unknown code. On MBC3 this is
     // MBC30, which stays out (decision 5).
@@ -569,6 +581,8 @@ fn the_large_sizes_are_mbc5_only_and_the_clock_and_rumble_types_stay_rejected() 
         combination(0x00, rom_size, 0x00);
         combination(0x01, rom_size, 0x00);
         combination(0x03, rom_size, 0x02);
+        combination(0x0F, rom_size, 0x00);
+        combination(0x10, rom_size, 0x02);
         combination(0x11, rom_size, 0x00);
         combination(0x13, rom_size, 0x03);
     }
@@ -576,6 +590,7 @@ fn the_large_sizes_are_mbc5_only_and_the_clock_and_rumble_types_stay_rejected() 
         combination(0x00, 0x00, ram_size);
         combination(0x02, 0x00, ram_size);
         combination(0x03, 0x04, ram_size);
+        combination(0x10, 0x00, ram_size);
         combination(0x12, 0x00, ram_size);
         combination(0x13, 0x06, ram_size);
     }
@@ -589,17 +604,10 @@ fn the_large_sizes_are_mbc5_only_and_the_clock_and_rumble_types_stay_rejected() 
             battery: true
         }
     );
-    // Rumble (decision 7) and the clock (G4) are still unknown types, even
-    // with sizes MBC5 accepts.
+    // Rumble (decision 7) is still an unknown type, even with sizes MBC5
+    // accepts. The clock types 0F and 10 are accepted from #98 G4.
     for code in [0x1C, 0x1D, 0x1E] {
         let error = Header::parse(&header_image(code, 0x08, 0x04)).unwrap_err();
-        assert!(
-            matches!(error, CartridgeError::UnsupportedCartridgeType { code: c } if c == code),
-            "type {code:02X}: {error:?}"
-        );
-    }
-    for code in [0x0F, 0x10] {
-        let error = Header::parse(&header_image(code, 0x00, 0x00)).unwrap_err();
         assert!(
             matches!(error, CartridgeError::UnsupportedCartridgeType { code: c } if c == code),
             "type {code:02X}: {error:?}"
@@ -646,10 +654,11 @@ fn every_type_size_combination_is_accepted_or_rejected_as_a_combination() {
     }
     // ROM-only 1; MBC1 7; MBC1+RAM and +BATTERY 7 (8 KiB) + 5 (32 KiB) each;
     // MBC3 7; MBC3+RAM and +BATTERY 7 + 7 each; MBC5 9; MBC5+RAM and
-    // +BATTERY 9 for each of four RAM sizes.
+    // +BATTERY 9 for each of four RAM sizes; MBC3+TIMER+BATTERY 7 and
+    // MBC3+TIMER+RAM+BATTERY 7 + 7.
     assert_eq!(
         accepted,
-        1 + 7 + 2 * (7 + 5) + 7 + 2 * (7 + 7) + 9 + 2 * (9 * 4)
+        1 + 7 + 2 * (7 + 5) + 7 + 2 * (7 + 7) + 9 + 2 * (9 * 4) + 7 + (7 + 7)
     );
 }
 

@@ -551,6 +551,26 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
 
 **Also required at review:** the same fixture comparison against the user's implementation, with no changes from G3.
 
+## G4 result (2026-12-02)
+
+- **Agreed** by the user implementing against the contract as written.
+- **Implemented by the user:**
+  - Header arms for `0F` (no RAM) and `10` (8 or 32 KiB), both with a battery and a timer; the 2 MiB limit now covers `0F`-`13`.
+  - `Mbc3` gains `rtc: Option<Rtc>`, set once by `Mbc3::new(timer)`. Select bytes `08`-`0C` decode on every MBC3 to a clock register; without a clock they behave as unmapped.
+  - A000-BFFF moved into the mappers: `Mapper::read_ram(addr, &ram)` and `write_ram(addr, value, &mut ram) -> bool`, where the `bool` drives `ram_writes`. Each mapper's private `ram_offset` returns `None` with no RAM, so the clock still answers on `0F`. A private `MapperImpl` trait documents the per-mapper interface.
+  - `Rtc` holds the live registers, the latched copy and the sub-second count. The latch arming flag sits on `Mbc3`, and its next state is `value == 0`. `Cartridge::advance_mcycle` ticks the mapper, and `Bus::advance_mcycle` calls it once per M-cycle.
+- **Review and the tests caught:**
+  - the refactor dropping the no-RAM guard, so MBC1, MBC3 and MBC5 panicked on A000-BFFF access without RAM (11 earlier tests);
+  - clock registers answering without RAMG, unmasked writes, and a seconds write keeping the phase;
+  - a sub-second count that never wrapped, so only one second ever ticked;
+  - out-of-range values rolling over (`>= 60`), and the hours left at 24 after a day;
+  - a reversed latch (`00` snapshotting and `01` restoring the live registers), reads returning live values while disarmed, `02` not disarming, and a second `00` disarming.
+- **Regression:**
+  - `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **819, zero failed, zero ignored**; without fixtures, 739 pass and 80 are ignored, matching the reference.
+  - fmt and workspace-wide strict Clippy pass.
+  - All fifteen fixture scripts pass. **Mealybug `mbc3_rtc`** passes in 20,345,895 M-cycles and **rtc3test** shows all 23 results green in 46,207,392 M-cycles, both identical to the reference, including every rtc3test suite's M-cycle count. Every earlier fixture output (Mooneye outcomes and counts, dmg-acid2, demos, MBC1/MBC3/MBC5 software) is identical to G3.
+- **G4 is complete.** Next: G4b ([#102](https://github.com/Lorithan/gameboy-emu/issues/102)).
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.

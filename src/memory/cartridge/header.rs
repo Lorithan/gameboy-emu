@@ -150,7 +150,7 @@ impl CartridgeKind {
         });
 
         // Roms greater than 2 MiB only valid on MBC5
-        if matches!(type_code, 0x00..=0x03 | 0x11..=0x13) && rom > RomSize::Mib2 {
+        if matches!(type_code, 0x00..=0x03 | 0x0F..=0x13) && rom > RomSize::Mib2 {
             return invalid_header;
         }
 
@@ -173,6 +173,16 @@ impl CartridgeKind {
                 Ok(CartridgeKind::Mbc1 { ram, battery: true })
             }
             (0x00..=0x03, _) => invalid_header,
+            (0x0F, RamSize::None) => Ok(CartridgeKind::Mbc3 {
+                ram,
+                battery: true,
+                timer: true,
+            }),
+            (0x10, RamSize::Kib8 | RamSize::Kib32) => Ok(CartridgeKind::Mbc3 {
+                ram,
+                battery: true,
+                timer: true,
+            }),
             (0x11, RamSize::None) => Ok(CartridgeKind::Mbc3 {
                 ram,
                 battery: false,
@@ -188,7 +198,7 @@ impl CartridgeKind {
                 battery: true,
                 timer: false,
             }),
-            (0x11..=0x13, _) => invalid_header,
+            (0x0F..=0x13, _) => invalid_header,
             (0x19, RamSize::None) => Ok(CartridgeKind::Mbc5 {
                 ram,
                 battery: false,

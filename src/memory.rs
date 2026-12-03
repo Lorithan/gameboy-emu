@@ -266,6 +266,8 @@ impl Bus {
 
             self.ppu.write_oam_dma(index as usize, value);
         }
+
+        self.cart.advance_mcycle();
     }
 
     pub(crate) fn on_stop_entered(&mut self) {

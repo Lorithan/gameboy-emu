@@ -454,6 +454,44 @@ fn mbc5_saves_use_the_same_path_unchanged() {
     assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x1_0000));
 }
 
+/// #98 G4: until #99 (G5) adds the clock footer, a clock cartridge's save is
+/// its RAM alone. A save from another emulator, RAM plus a 48-byte footer, is
+/// refused and kept, never overwritten.
+#[test]
+fn clock_cartridge_saves_are_ram_only_until_g5_and_footers_are_kept() {
+    for (cartridge_type, ram_code, ram_len) in [(0x10, 0x03, 0x8000), (0x0F, 0x00, 0)] {
+        let dir = ScratchDirectory::create();
+        let with_footer = save_bytes(ram_len + 48);
+        fs::write(dir.save(), &with_footer).unwrap();
+        let mut clock = cartridge(cartridge_type, ram_code);
+        assert!(clock.has_battery(), "type {cartridge_type:02X}");
+        match SaveFile::open(&dir.rom(), &mut clock) {
+            Err(OpenError::WrongSize(error)) => assert_eq!(
+                error,
+                RamLengthError {
+                    actual: ram_len + 48,
+                    expected: ram_len
+                }
+            ),
+            other => panic!("type {cartridge_type:02X}: expected WrongSize, got {other:?}"),
+        }
+        assert_eq!(fs::read(dir.save()).unwrap(), with_footer, "kept");
+    }
+
+    // A RAM-only save loads and flushes as before.
+    let dir = ScratchDirectory::create();
+    let data = save_bytes(0x8000);
+    fs::write(dir.save(), &data).unwrap();
+    let mut clock = cartridge(0x10, 0x03);
+    let mut save = open(&dir, &mut clock);
+    assert!(clock.ram() == data.as_slice());
+    clock.write(0x0000, 0x0A);
+    clock.write(0x4000, 0x01);
+    clock.write(0xA000, !data[0x2000]);
+    save.flush(&clock).unwrap();
+    assert_eq!(fs::read(dir.save()).unwrap(), clock.ram());
+}
+
 #[test]
 fn open_errors_describe_the_problem() {
     let wrong = OpenError::WrongSize(RamLengthError {

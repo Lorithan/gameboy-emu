@@ -240,6 +240,52 @@ fn the_bus_and_oam_dma_route_an_mbc5_cartridge() {
     );
 }
 
+/// #98 G4: the Bus advances the cartridge's clock once per M-cycle, and OAM
+/// DMA from A000-BFFF reads a selected clock register's latched value
+/// (docs/tasks/MAPPERS.md, G4 test contract).
+#[test]
+fn the_bus_ticks_the_clock_once_per_m_cycle_and_dma_reads_a_clock_register() {
+    let rom = image(0x10, 0x01, 0x03); // MBC3+TIMER+RAM+BATTERY, 32 KiB RAM.
+    let mut bus = Bus::new(Cartridge::from_bytes(&rom).unwrap());
+    lcd_off(&mut bus);
+    bus.write(0x0000, 0x0A);
+    bus.write(0x4000, 0x08); // seconds
+    bus.write(0xA000, 0x00); // restarts the second
+    let latch = |bus: &mut Bus| {
+        bus.write(0x6000, 0x00);
+        bus.write(0x6000, 0x01);
+    };
+    for _ in 0..(1 << 20) - 1 {
+        bus.advance_mcycle();
+    }
+    latch(&mut bus);
+    assert_eq!(bus.read(0xA000), 0x00, "one M-cycle short of a second");
+    bus.advance_mcycle();
+    latch(&mut bus);
+    assert_eq!(bus.read(0xA000), 0x01, "2^20 Bus M-cycles");
+
+    bus.write(0x4000, 0x09); // minutes
+    bus.write(0xBFFF, 0x2D);
+    latch(&mut bus);
+    assert_eq!(bus.read(0xB000), 0x2D);
+    let writes = bus.cartridge().ram_writes();
+    assert_eq!(
+        dma(&mut bus, 0xA0),
+        vec![0x2D; 160],
+        "DMA from a clock register"
+    );
+    assert_eq!(
+        bus.cartridge().ram_writes(),
+        writes,
+        "DMA reads not counted"
+    );
+
+    // RAM bank 1 is still RAM.
+    bus.write(0x4000, 0x01);
+    bus.write(0xA000, 0x5A);
+    assert_eq!(bus.cartridge().ram()[0x2000], 0x5A);
+}
+
 /// #92 C3: the Bus lends its cartridge out read-only, for the frontend's
 /// saves; CPU reads and OAM DMA reads are not RAM writes.
 #[test]

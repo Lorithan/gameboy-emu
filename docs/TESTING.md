@@ -1,6 +1,6 @@
 # Testing and ROM evidence
 
-Latest fixture-inclusive regression, #97 G3 serial on 2026-12-01: **799 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 721 and ignores 78. Formatting and workspace-wide strict Clippy pass. All fourteen checksum-gated fixture scripts pass, including the new run-mooneye-serial.ps1. Every Mooneye count is 1,523 M-cycles higher than at G2 with the same outcome, because Mooneye's shared quit now reports through a working serial port; every other fixture output is identical ([G3](tasks/MAPPERS.md#g3-result-2026-12-01)). Earlier: [G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01), [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
+Latest fixture-inclusive regression, #98 G4 MBC3 clock on 2026-12-02: **819 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 739 and ignores 80. Formatting and workspace-wide strict Clippy pass. All fifteen checksum-gated fixture scripts pass, including the new run-mbc3-rtc.ps1 (Mealybug mbc3_rtc and rtc3test); every earlier fixture output is identical to G3 ([G4](tasks/MAPPERS.md#g4-result-2026-12-02)). Earlier: [G3](tasks/MAPPERS.md#g3-result-2026-12-01) (every Mooneye count 1,523 M-cycles above G2 from serial reporting), [G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01), [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
 
 ## Frontend F5: opening a ROM from the window (#89)
 
@@ -228,7 +228,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-An ordinary fixture-free checkout explicitly ignores 78 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
+An ordinary fixture-free checkout explicitly ignores 80 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-reg-f.ps1
@@ -243,6 +243,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mb
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc1-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc5-software.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-rtc.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-dmg-acid2.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-demo-roms.ps1
 ```

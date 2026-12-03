@@ -7,7 +7,7 @@ pub use header::*;
 
 use std::{fs::File, io::Read, path::Path};
 
-use crate::memory::cartridge::mapper::Mapper;
+use crate::memory::cartridge::mapper::{Mapper, Mbc3};
 
 const CARTRIDGE_SIZE: usize = 32 * 1024;
 
@@ -37,9 +37,9 @@ impl Cartridge {
                 let ram = vec![0; ram.bytes()];
                 (Mapper::Mbc1(Default::default()), ram.into())
             }
-            CartridgeKind::Mbc3 { ram, .. } => {
+            CartridgeKind::Mbc3 { ram, timer, .. } => {
                 let ram = vec![0; ram.bytes()];
-                (Mapper::Mbc3(Default::default()), ram.into())
+                (Mapper::Mbc3(Mbc3::new(timer)), ram.into())
             }
             CartridgeKind::Mbc5 { ram, .. } => {
                 let ram = vec![0; ram.bytes()];
@@ -75,13 +75,7 @@ impl Cartridge {
     pub fn read(&self, addr: u16) -> u8 {
         match addr {
             0x000..0x8000 => self.bytes[self.mapper.rom_offset(addr, self.header.rom_size.banks())],
-            0xA000..0xC000 => {
-                if let Some(offset) = self.mapper.ram_offset(addr, self.ram.len()) {
-                    self.ram[offset]
-                } else {
-                    0xFF
-                }
-            }
+            0xA000..0xC000 => self.mapper.read_ram(addr, &self.ram),
             _ => 0xFF,
         }
     }
@@ -90,8 +84,8 @@ impl Cartridge {
         match addr {
             0x0000..0x8000 => self.mapper.write(addr, value),
             0xA000..0xC000 => {
-                if let Some(offset) = self.mapper.ram_offset(addr, self.ram.len()) {
-                    self.ram[offset] = value;
+                let written = self.mapper.write_ram(addr, value, &mut self.ram);
+                if written {
                     self.ram_writes += 1;
                 }
             }
@@ -137,6 +131,10 @@ impl Cartridge {
 
     pub fn ram_writes(&self) -> u64 {
         self.ram_writes
+    }
+
+    pub(crate) fn advance_mcycle(&mut self) {
+        self.mapper.tick();
     }
 }
 
