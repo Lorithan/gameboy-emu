@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 
 use super::Stopwatch;
 
+mod clock;
+
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }

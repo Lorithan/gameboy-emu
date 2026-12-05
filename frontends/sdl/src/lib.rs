@@ -24,6 +24,7 @@ use crate::{
     session::Session,
 };
 
+mod clock_sync;
 mod display;
 mod input;
 mod layout;

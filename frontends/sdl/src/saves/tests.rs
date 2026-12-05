@@ -7,10 +7,12 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use gameboy_emu::memory::{Cartridge, RamLengthError};
+
+mod clock;
 
 use super::{
     Autosave, MAX_DELAY, OpenError, QUIET, RETRY, SaveFile, save_path, temp_path, write_save,
@@ -21,6 +23,11 @@ fn ms(n: u64) -> Duration {
 }
 
 const NS: Duration = Duration::from_nanos(1);
+
+/// Any wall time: only clock cartridges put it in the file (#99 G5).
+fn wall() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_735_689_600)
+}
 
 struct ScratchDirectory(PathBuf);
 
@@ -284,11 +291,11 @@ fn a_missing_save_starts_with_fresh_ram_and_creates_nothing_until_written() {
     assert!(cartridge.ram().iter().all(|&b| b == 0));
     assert!(!dir.save().exists(), "opening creates no file");
 
-    save.flush(&cartridge).unwrap();
+    save.flush(&cartridge, wall()).unwrap();
     assert!(!dir.save().exists(), "nothing written, nothing saved");
 
     write_ram(&mut cartridge, 0x5A);
-    save.flush(&cartridge).unwrap();
+    save.flush(&cartridge, wall()).unwrap();
     assert_eq!(fs::read(dir.save()).unwrap(), cartridge.ram());
     assert!(!dir.temp().exists());
 }
@@ -378,7 +385,7 @@ fn mbc3_saves_use_the_same_path_unchanged() {
     assert_eq!(mbc3.read(0xA000), data[0x6000], "bank 3 visible");
     mbc3.write(0x4000, 0x02);
     mbc3.write(0xA000, !data[0x4000]);
-    save.flush(&mbc3).unwrap();
+    save.flush(&mbc3, wall()).unwrap();
     let written = fs::read(dir.save()).unwrap();
     assert_eq!(written, mbc3.ram());
     assert_eq!(written[0x4000], !data[0x4000], "bank 2, A000");
@@ -430,7 +437,7 @@ fn mbc5_saves_use_the_same_path_unchanged() {
     mbc5.write(0x4000, 0x0F);
     assert_eq!(mbc5.read(0xA000), data[0x1_E000], "bank 15 visible");
     mbc5.write(0xBFFF, !data[0x1_FFFF]);
-    save.flush(&mbc5).unwrap();
+    save.flush(&mbc5, wall()).unwrap();
     let written = fs::read(dir.save()).unwrap();
     assert_eq!(written, mbc5.ram());
     assert_eq!(written.len(), 0x2_0000);
@@ -452,44 +459,6 @@ fn mbc5_saves_use_the_same_path_unchanged() {
         other => panic!("expected WrongSize, got {other:?}"),
     }
     assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x1_0000));
-}
-
-/// #98 G4: until #99 (G5) adds the clock footer, a clock cartridge's save is
-/// its RAM alone. A save from another emulator, RAM plus a 48-byte footer, is
-/// refused and kept, never overwritten.
-#[test]
-fn clock_cartridge_saves_are_ram_only_until_g5_and_footers_are_kept() {
-    for (cartridge_type, ram_code, ram_len) in [(0x10, 0x03, 0x8000), (0x0F, 0x00, 0)] {
-        let dir = ScratchDirectory::create();
-        let with_footer = save_bytes(ram_len + 48);
-        fs::write(dir.save(), &with_footer).unwrap();
-        let mut clock = cartridge(cartridge_type, ram_code);
-        assert!(clock.has_battery(), "type {cartridge_type:02X}");
-        match SaveFile::open(&dir.rom(), &mut clock) {
-            Err(OpenError::WrongSize(error)) => assert_eq!(
-                error,
-                RamLengthError {
-                    actual: ram_len + 48,
-                    expected: ram_len
-                }
-            ),
-            other => panic!("type {cartridge_type:02X}: expected WrongSize, got {other:?}"),
-        }
-        assert_eq!(fs::read(dir.save()).unwrap(), with_footer, "kept");
-    }
-
-    // A RAM-only save loads and flushes as before.
-    let dir = ScratchDirectory::create();
-    let data = save_bytes(0x8000);
-    fs::write(dir.save(), &data).unwrap();
-    let mut clock = cartridge(0x10, 0x03);
-    let mut save = open(&dir, &mut clock);
-    assert!(clock.ram() == data.as_slice());
-    clock.write(0x0000, 0x0A);
-    clock.write(0x4000, 0x01);
-    clock.write(0xA000, !data[0x2000]);
-    save.flush(&clock).unwrap();
-    assert_eq!(fs::read(dir.save()).unwrap(), clock.ram());
 }
 
 #[test]
@@ -518,24 +487,40 @@ fn tick_writes_only_when_the_autosave_is_due() {
     let mut save = open(&dir, &mut cartridge);
     let t = Instant::now();
 
-    assert!(!save.tick(&cartridge, t).unwrap(), "nothing written yet");
+    assert!(
+        !save.tick(&cartridge, t, wall()).unwrap(),
+        "nothing written yet"
+    );
     write_ram(&mut cartridge, 0x11);
     assert!(
-        !save.tick(&cartridge, t + ms(100)).unwrap(),
+        !save.tick(&cartridge, t + ms(100), wall()).unwrap(),
         "change noticed"
     );
-    assert!(!save.tick(&cartridge, t + ms(100) + QUIET - NS).unwrap());
+    assert!(
+        !save
+            .tick(&cartridge, t + ms(100) + QUIET - NS, wall())
+            .unwrap()
+    );
     assert!(!dir.save().exists());
 
-    assert!(save.tick(&cartridge, t + ms(100) + QUIET).unwrap(), "due");
+    assert!(
+        save.tick(&cartridge, t + ms(100) + QUIET, wall()).unwrap(),
+        "due"
+    );
     assert_eq!(fs::read(dir.save()).unwrap(), cartridge.ram());
     assert!(!dir.temp().exists());
-    assert!(!save.tick(&cartridge, t + ms(3_600_000)).unwrap(), "saved");
+    assert!(
+        !save.tick(&cartridge, t + ms(3_600_000), wall()).unwrap(),
+        "saved"
+    );
 
     // The next change is saved too, over the first file.
     write_ram(&mut cartridge, 0x22);
-    assert!(!save.tick(&cartridge, t + ms(10_000)).unwrap());
-    assert!(save.tick(&cartridge, t + ms(10_000) + QUIET).unwrap());
+    assert!(!save.tick(&cartridge, t + ms(10_000), wall()).unwrap());
+    assert!(
+        save.tick(&cartridge, t + ms(10_000) + QUIET, wall())
+            .unwrap()
+    );
     assert_eq!(fs::read(dir.save()).unwrap(), cartridge.ram());
 }
 
@@ -549,16 +534,16 @@ fn nothing_is_rewritten_without_new_ram_writes() {
     // Changed on disk behind our back: a write would undo this.
     fs::write(dir.save(), b"marker").unwrap();
     let t = Instant::now();
-    assert!(!save.tick(&cartridge, t).unwrap());
-    assert!(!save.tick(&cartridge, t + ms(3_600_000)).unwrap());
-    save.flush(&cartridge).unwrap();
+    assert!(!save.tick(&cartridge, t, wall()).unwrap());
+    assert!(!save.tick(&cartridge, t + ms(3_600_000), wall()).unwrap());
+    save.flush(&cartridge, wall()).unwrap();
     assert_eq!(fs::read(dir.save()).unwrap(), b"marker");
 
     // RAM reads and register writes are not RAM writes.
     cartridge.write(0x0000, 0x0A);
     cartridge.write(0x4000, 0x01);
     cartridge.read(0xA000);
-    save.flush(&cartridge).unwrap();
+    save.flush(&cartridge, wall()).unwrap();
     assert_eq!(fs::read(dir.save()).unwrap(), b"marker");
 }
 
@@ -570,16 +555,16 @@ fn flush_writes_what_tick_has_not_saved_yet() {
     let t = Instant::now();
 
     write_ram(&mut cartridge, 0x33);
-    save.tick(&cartridge, t).unwrap(); // noticed, not yet due
+    save.tick(&cartridge, t, wall()).unwrap(); // noticed, not yet due
     write_ram(&mut cartridge, 0x44); // not even noticed
-    save.flush(&cartridge).unwrap();
+    save.flush(&cartridge, wall()).unwrap();
     assert_eq!(fs::read(dir.save()).unwrap(), cartridge.ram());
     assert_eq!(fs::read(dir.save()).unwrap()[0], 0x44);
 
     // Once flushed, nothing more is due.
     fs::write(dir.save(), b"marker").unwrap();
-    assert!(!save.tick(&cartridge, t + ms(3_600_000)).unwrap());
-    save.flush(&cartridge).unwrap();
+    assert!(!save.tick(&cartridge, t + ms(3_600_000), wall()).unwrap());
+    save.flush(&cartridge, wall()).unwrap();
     assert_eq!(fs::read(dir.save()).unwrap(), b"marker");
 }
 
@@ -592,17 +577,25 @@ fn a_failed_autosave_is_reported_and_retried_ten_seconds_later() {
 
     fs::create_dir(dir.save()).unwrap(); // The save cannot be written.
     write_ram(&mut cartridge, 0x55);
-    save.tick(&cartridge, t).unwrap();
-    assert!(save.tick(&cartridge, t + QUIET).is_err(), "reported");
+    save.tick(&cartridge, t, wall()).unwrap();
+    assert!(
+        save.tick(&cartridge, t + QUIET, wall()).is_err(),
+        "reported"
+    );
     assert!(!dir.temp().exists());
 
     fs::remove_dir(dir.save()).unwrap(); // The problem goes away.
     assert!(
-        !save.tick(&cartridge, t + QUIET + ms(5_000)).unwrap(),
+        !save
+            .tick(&cartridge, t + QUIET + ms(5_000), wall())
+            .unwrap(),
         "waiting"
     );
     assert!(!dir.save().exists());
-    assert!(save.tick(&cartridge, t + QUIET + RETRY).unwrap(), "retried");
+    assert!(
+        save.tick(&cartridge, t + QUIET + RETRY, wall()).unwrap(),
+        "retried"
+    );
     assert_eq!(fs::read(dir.save()).unwrap(), cartridge.ram());
 }
 
@@ -613,7 +606,7 @@ fn a_failed_flush_is_reported_and_leaves_no_temporary() {
     let mut save = open(&dir, &mut cartridge);
     fs::create_dir(dir.save()).unwrap();
     write_ram(&mut cartridge, 0x66);
-    assert!(save.flush(&cartridge).is_err());
+    assert!(save.flush(&cartridge, wall()).is_err());
     assert!(dir.save().is_dir());
     assert!(!dir.temp().exists());
 }

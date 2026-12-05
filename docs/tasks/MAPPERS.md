@@ -721,6 +721,31 @@ SaveFile::tick(&mut self, cartridge: &Cartridge, now: Instant, wall: SystemTime)
 - **Missed, and checked at review instead:** a clock cartridge whose save was refused getting no sync at all. Its clock still runs with emulation, and seeing the missing catch-up would need a test that waits in real time.
 - **Manual check (the user):** the user's Pokémon Gold or Silver, or totp-gb or Breksta's Cat. The clock should move on across a pause, and across quitting and relaunching after a wait. I'll announce before anything opens the window.
 
+## G5 result (2026-12-05)
+
+- **Agreed** by the user implementing against the contract as written.
+- **Implemented by the user:**
+  - **`clock_sync.rs`:** `ClockSync` holds the anchor's wall time and tick count. `catch_up` compares wall nanoseconds × 2^22 with ticks × 10^9 in `u128`. A host clock before the anchor gives 0. `open` turns the footer time into a `SystemTime` with `checked_add`, so an overflow counts as the future, and keeps it only if it is earlier than `now`.
+  - **`saves.rs`:** `open` matches on whether there is a clock and on the file's length minus the RAM's. RAM alone loads for every cartridge, and RAM + 48 or + 44 loads the RAM and the footer for a clock cartridge. Any other length is `WrongSize`, with RAM + 48 expected for a clock cartridge. One helper writes the RAM and, for a clock cartridge, the footer, for both `flush` and `tick`. `flush` writes whenever the cartridge has a clock.
+  - **`session.rs`:** `Session` holds an `Option<ClockSync>`, present exactly when the cartridge has a clock, whether or not its save opened. `sync_clock` runs at the top of `update`, paused or not, and in `flush` before saving. It passes `SystemTime::now()` and `elapsed_ticks()` to `catch_up`, and the seconds to `System::advance_clock`.
+  - **Core:** a new accessor, `Cartridge::ram_len`. No behaviour changed.
+- **Agreed during review:**
+  - The session reads `SystemTime::now()` at each use rather than storing one wall time at open. A stored time would stamp every footer with the opening time and never let `catch_up` see time pass.
+  - The assistant helped with the `u128` and `Duration` types in `catch_up`.
+- **Review and the tests caught:**
+  - `flush` writing only after RAM writes, so a clock cartridge was never saved on quit;
+  - a RAM-only save of a clock cartridge refused as `WrongSize`;
+  - a wall time stored once at open;
+  - a sync tied to the save file, so a clock cartridge whose save was refused had none (the break the tests missed), and every battery cartridge got one;
+  - `ClockSync::new` removed on the assistant's mistaken advice. It is part of the contract, and the tests use it.
+- **Left as the user wrote them (style, not behaviour):** `load_clock`'s `Result` is discarded with `let _`, though it cannot fail on that branch. The session builds the fallback with `.or(Some(...))` where `open(None, ...)` would do.
+- **Regression:**
+  - `cargo test --workspace -- --include-ignored` passes **869, zero failed, zero ignored**. Without fixtures, 789 pass and 80 are ignored, matching the reference.
+  - fmt and workspace-wide strict Clippy pass.
+  - All fifteen fixture scripts pass. Every outcome and M-cycle count matches G4b; parallel output cut off three lines in one of the two logs.
+- **Manual check (the user, 2026-12-05):** Pokémon Gold's clock kept time across a pause and across quitting and relaunching.
+- **G5 is complete.** Next: G6 MBC2 ([#100](https://github.com/Lorithan/gameboy-emu/issues/100)).
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.

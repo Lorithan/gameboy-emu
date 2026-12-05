@@ -135,6 +135,15 @@ impl Cartridge {
         self.ram_writes
     }
 
+    pub fn ram_len(&self) -> usize {
+        match self.header.kind {
+            CartridgeKind::RomOnly => 0,
+            CartridgeKind::Mbc1 { ram, .. } => ram.bytes(),
+            CartridgeKind::Mbc3 { ram, .. } => ram.bytes(),
+            CartridgeKind::Mbc5 { ram, .. } => ram.bytes(),
+        }
+    }
+
     pub(crate) fn advance_mcycle(&mut self) {
         self.mapper.tick();
     }

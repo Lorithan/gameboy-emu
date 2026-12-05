@@ -2,7 +2,7 @@ use std::{
     error::Error,
     io,
     path::Path,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use gameboy_emu::{
@@ -15,6 +15,7 @@ use sdl3::{
 };
 
 use crate::{
+    clock_sync::ClockSync,
     display::{RGBA_LEN, write_rgba32},
     input::Input,
     pacing::{MCYCLES_PER_FRAME, Pacer},
@@ -65,6 +66,7 @@ pub struct Session {
     frame_count: u64,
     save_file: Option<SaveFile>,
     notice: Option<(String, Instant)>,
+    clock_sync: Option<ClockSync>,
 }
 
 impl Session {
@@ -73,6 +75,15 @@ impl Session {
         let (save_file, notice) = match SaveFile::open(rom_path, &mut cartridge) {
             Ok(save_file) => (save_file, None),
             Err(e) => (None, Some((format!("{e}"), Instant::now()))),
+        };
+
+        let clock_sync = if cartridge.clock().is_some() {
+            save_file
+                .as_ref()
+                .map(|save| ClockSync::open(save.footer_timestamp(), SystemTime::now(), 0))
+                .or(Some(ClockSync::new(SystemTime::now(), 0)))
+        } else {
+            None
         };
 
         let stem = rom_path
@@ -102,6 +113,7 @@ impl Session {
             save_file,
             frame_count: 0,
             notice,
+            clock_sync,
         }
     }
 
@@ -157,6 +169,8 @@ impl Session {
     }
 
     pub fn update(&mut self) -> Result<(), Box<dyn Error>> {
+        self.sync_clock();
+
         if !self.paused {
             let frames = self.pacer.frames_due(Instant::now());
 
@@ -177,7 +191,7 @@ impl Session {
         // After the frames, so this update's writes are seen at once; also
         // while paused, so a pending save still completes.
         if let Some(save) = self.save_file.as_mut()
-            && let Err(e) = save.tick(self.system.cartridge(), Instant::now())
+            && let Err(e) = save.tick(self.system.cartridge(), Instant::now(), SystemTime::now())
         {
             let file = save
                 .path()
@@ -228,9 +242,17 @@ impl Session {
     }
 
     pub fn flush(&mut self) -> io::Result<()> {
+        self.sync_clock();
         match self.save_file.as_mut() {
-            Some(saves) => saves.flush(self.system.cartridge()),
+            Some(saves) => saves.flush(self.system.cartridge(), SystemTime::now()),
             None => Ok(()),
+        }
+    }
+
+    fn sync_clock(&mut self) {
+        if let Some(clock_sync) = self.clock_sync.as_mut() {
+            let secs = clock_sync.catch_up(SystemTime::now(), self.system.elapsed_ticks());
+            self.system.advance_clock(secs);
         }
     }
 }

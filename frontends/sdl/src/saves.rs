@@ -2,10 +2,10 @@ use std::{
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use gameboy_emu::memory::{Cartridge, RamLengthError};
+use gameboy_emu::memory::{Cartridge, ClockFooter, RamLengthError};
 
 const QUIET: Duration = Duration::from_secs(2);
 const MAX_DELAY: Duration = Duration::from_secs(10);
@@ -136,6 +136,8 @@ impl std::error::Error for OpenError {}
 pub struct SaveFile {
     path: PathBuf,
     autosave: Autosave,
+    footer_timestamp: Option<u64>,
+    has_clock: bool,
 }
 
 impl SaveFile {
@@ -144,12 +146,35 @@ impl SaveFile {
             return Ok(None);
         }
 
+        let ram_len = cartridge.ram_len();
+        let has_clock = cartridge.clock().is_some();
+        let mut footer_timestamp = None;
+
         let save_path = save_path(rom_path);
 
         match fs::read(&save_path) {
-            Ok(data) => {
-                cartridge.load_ram(&data)?;
-            }
+            Ok(data) => match (has_clock, data.len().checked_sub(ram_len)) {
+                (_, Some(0)) => cartridge.load_ram(&data)?,
+                (true, Some(ClockFooter::LEN | ClockFooter::LEGACY_LEN)) => {
+                    cartridge.load_ram(&data[..ram_len])?;
+                    let footer = ClockFooter::from_bytes(&data[ram_len..])
+                        .expect("Size was already checked, this should be unfallible");
+                    let _ = cartridge.load_clock(footer.state);
+                    footer_timestamp = Some(footer.timestamp);
+                }
+                (false, _) => {
+                    return Err(OpenError::WrongSize(RamLengthError {
+                        actual: data.len(),
+                        expected: ram_len,
+                    }));
+                }
+                (true, _) => {
+                    return Err(OpenError::WrongSize(RamLengthError {
+                        actual: data.len(),
+                        expected: ram_len + ClockFooter::LEN,
+                    }));
+                }
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => { /* no save yet: Fresh RAM */ }
             Err(e) => {
                 return Err(OpenError::Unreadable(e));
@@ -159,6 +184,8 @@ impl SaveFile {
         Ok(Some(Self {
             path: save_path,
             autosave: Autosave::new(cartridge.ram_writes()),
+            footer_timestamp,
+            has_clock,
         }))
     }
 
@@ -166,23 +193,28 @@ impl SaveFile {
         &self.path
     }
 
-    pub fn flush(&mut self, cartridge: &Cartridge) -> std::io::Result<()> {
+    pub fn flush(&mut self, cartridge: &Cartridge, wall: SystemTime) -> std::io::Result<()> {
         self.autosave
             .observe(cartridge.ram_writes(), Instant::now());
-        if self.autosave.unsaved() {
-            let ram = cartridge.ram();
-            write_save(&self.path, ram)?;
+        if self.autosave.unsaved() || self.has_clock {
+            let save_data = cartridge_to_bytes(cartridge, &wall);
+            write_save(&self.path, &save_data)?;
             self.autosave.saved();
         }
         Ok(())
     }
 
-    pub fn tick(&mut self, cartridge: &Cartridge, now: Instant) -> std::io::Result<bool> {
+    pub fn tick(
+        &mut self,
+        cartridge: &Cartridge,
+        now: Instant,
+        wall: SystemTime,
+    ) -> std::io::Result<bool> {
         self.autosave.observe(cartridge.ram_writes(), now);
 
         if self.autosave.due(now) {
-            let ram = cartridge.ram();
-            match write_save(&self.path, ram) {
+            let save_data = cartridge_to_bytes(cartridge, &wall);
+            match write_save(&self.path, &save_data) {
                 Ok(_) => {
                     self.autosave.saved();
                     Ok(true)
@@ -196,6 +228,24 @@ impl SaveFile {
             Ok(false)
         }
     }
+
+    pub fn footer_timestamp(&self) -> Option<u64> {
+        self.footer_timestamp
+    }
+}
+
+fn cartridge_to_bytes(cartridge: &Cartridge, wall: &SystemTime) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(cartridge.ram_len() + 48);
+    bytes.extend_from_slice(cartridge.ram());
+
+    if let Some(state) = cartridge.clock() {
+        let timestamp = wall
+            .duration_since(UNIX_EPOCH)
+            .map_or(0u64, |time| time.as_secs());
+        bytes.extend_from_slice(&ClockFooter { state, timestamp }.to_bytes());
+    }
+
+    bytes
 }
 
 #[cfg(test)]
