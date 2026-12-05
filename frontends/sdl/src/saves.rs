@@ -158,8 +158,10 @@ impl SaveFile {
                 (true, Some(ClockFooter::LEN | ClockFooter::LEGACY_LEN)) => {
                     cartridge.load_ram(&data[..ram_len])?;
                     let footer = ClockFooter::from_bytes(&data[ram_len..])
-                        .expect("Size was already checked, this should be unfallible");
-                    let _ = cartridge.load_clock(footer.state);
+                        .expect("size was already checked, this should be infallible");
+                    cartridge
+                        .load_clock(footer.state)
+                        .expect("this branch only runs for a cartridge with a clock");
                     footer_timestamp = Some(footer.timestamp);
                 }
                 (false, _) => {

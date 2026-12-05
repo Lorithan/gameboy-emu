@@ -26,7 +26,7 @@ impl ClockSync {
             now
         };
 
-        Self { anchor, ticks }
+        Self::new(anchor, ticks)
     }
 
     pub fn catch_up(&mut self, now: SystemTime, ticks: u64) -> u64 {

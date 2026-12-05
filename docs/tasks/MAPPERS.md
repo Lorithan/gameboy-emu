@@ -738,7 +738,7 @@ SaveFile::tick(&mut self, cartridge: &Cartridge, now: Instant, wall: SystemTime)
   - a wall time stored once at open;
   - a sync tied to the save file, so a clock cartridge whose save was refused had none (the break the tests missed), and every battery cartridge got one;
   - `ClockSync::new` removed on the assistant's mistaken advice. It is part of the contract, and the tests use it.
-- **Left as the user wrote them (style, not behaviour):** `load_clock`'s `Result` is discarded with `let _`, though it cannot fail on that branch. The session builds the fallback with `.or(Some(...))` where `open(None, ...)` would do.
+- **Tidied after the manual check:** `load_clock`'s `Result` is now `expect`ed rather than discarded, since that branch only runs with a clock. The session builds the sync with one `open`, taking the footer time from the save if there is one. `open` ends with `ClockSync::new`. No behaviour changed: 789 passed, 80 ignored, and fmt and strict Clippy are clean.
 - **Regression:**
   - `cargo test --workspace -- --include-ignored` passes **869, zero failed, zero ignored**. Without fixtures, 789 pass and 80 are ignored, matching the reference.
   - fmt and workspace-wide strict Clippy pass.

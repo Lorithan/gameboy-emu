@@ -77,14 +77,10 @@ impl Session {
             Err(e) => (None, Some((format!("{e}"), Instant::now()))),
         };
 
-        let clock_sync = if cartridge.clock().is_some() {
-            save_file
-                .as_ref()
-                .map(|save| ClockSync::open(save.footer_timestamp(), SystemTime::now(), 0))
-                .or(Some(ClockSync::new(SystemTime::now(), 0)))
-        } else {
-            None
-        };
+        let clock_sync = cartridge.clock().map(|_| {
+            let footer = save_file.as_ref().and_then(SaveFile::footer_timestamp);
+            ClockSync::open(footer, SystemTime::now(), 0)
+        });
 
         let stem = rom_path
             .file_stem()
