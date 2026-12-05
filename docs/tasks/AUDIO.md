@@ -1,6 +1,6 @@
 # M7: audio and the first release
 
-**Proposed 2026-12-05. Nothing here is agreed yet.** Ten decisions below need the user's choice. The architecture is a proposal, open to the user's changes within whatever behaviour is agreed. As in M5 and M6, each slice's test contract is proposed, checked against a throwaway reference in a scratch worktree with deliberate breaks, and agreed before the user implements it.
+**Proposed 2026-12-05; partly agreed the same day.** Decision 3 stands as agreed on 2026-11-22 (audio paces the core). Decision 10 has the user's release choices: gamepad support, key remapping, volume, and the MIT licence. Decisions 1, 2 and 4-9 and the rest of 10 still need the user's choice. The architecture is a proposal, open to the user's changes within whatever behaviour is agreed. As in M5 and M6, each slice's test contract is proposed, checked against a throwaway reference in a scratch worktree with deliberate breaks, and agreed before the user implements it.
 
 M7's gate ([plan](../PROJECT_PLAN.md)): "Repeatable audio checks, listening review, regression and honest compatibility report". Its scope: "DMG channels, playback/pacing, usability, first release". Nothing below changes agreed M1-M6 behaviour. Any change to an existing fixture's output must be predicted and explained, as G3's +1,523 M-cycles were.
 
@@ -90,13 +90,14 @@ These are proposals, open to the user's changes within the agreed behaviour.
   - No filtering happens in the core.
 - **Sample output (decision 2).** The core produces one stereo sample per M-cycle (1,048,576 Hz; 17,556 per frame) into a bounded buffer that the frontend drains through a narrow `System` method. Overflow drops samples and counts them, so a headless run that never drains uses bounded memory. The core still has no dependency, does no IO and knows no host sample rate.
 - **The frontend (decisions 3 and 4)** owns everything host-side, in pure types tested like `Pacer` and `ClockSync`:
-  - converting to the device rate, with a ratio it can adjust;
+  - converting to 48 kHz at a fixed ratio;
   - a DC-blocking high-pass filter (the console's own HPF);
-  - the queue-fill rate control;
+  - volume and mute;
+  - the queue pacer, which decides how many frames to run and when to wake (decision 3);
   - a thin SDL3 layer: an `AudioStream` the main loop pushes to, with no callback thread.
 - **Determinism.** The core's samples are integers and depend only on emulated state, so a hash of N seconds of a pinned game's samples is a stable change detector across machines. Frontend floating point is never hashed.
 
-## Decisions (proposed 2026-12-05; nothing agreed)
+## Decisions (proposed 2026-12-05; 3 agreed, 10 partly agreed)
 
 1. **How finely is the APU clocked?** Recommended: **once per M-cycle.** CH3 steps twice per M-cycle (it runs at 2 MHz) and CH4's dividers are whole M-cycles. DIV-APU events come from DIV bit 4's falling edges, never from a separate counter.
    - For: it matches the core's advance-before-access convention, and counts, periods and DIV-APU events are exact at M-cycle resolution.
@@ -109,14 +110,25 @@ These are proposals, open to the user's changes within the agreed behaviour.
      - The core resamples to a host rate (a blip_buf-style synthesiser). Cheaper output, but puts DSP and a host parameter into the core, and tests become approximate.
      - A list of level changes with timestamps. Compact, but every consumer must rebuild the stream.
    - The buffer's API names, capacity and overflow counter are the user's within this contract (proposed in A3).
-3. **How do audio and video stay in step?** Recommended: **the existing timer pacer stays the master clock, and the frontend's resampler absorbs drift with dynamic rate control.**
-   - Each update converts the frame's samples at a ratio nudged by how far the SDL queue is from its target (proposal: target about 60 ms, at most ±0.5% from nominal).
-   - Crystal tolerances are tens to hundreds of parts per million, far less than 0.5%, so the queue settles near its target and the ratio stays close to nominal. At the clamp, 0.5% would be about 9 cents of pitch. The A6 counters record the ratio range that is actually used.
-   - A stall the pacer drops (more than three frames) or a pause clears the queue and starts again from the target, with no burst of stale audio.
-   - For: the pacer, its tests, the M6 clock sync and frame timing stay as agreed, and a missing audio device changes nothing but silence.
-   - Rejected alternative: **audio as master** (run the core whenever the queue is low). Audio is smoother in theory, but frame presentation follows the audio device's buffer size, the pacing tests no longer describe the running program, and a no-device fallback still needs the timer.
-4. **How is the rate converted?** Recommended: **our own pure converter in the frontend:** average the M-cycle samples falling in each output period (with a fractional position, so no sample is lost or counted twice over hours), then the high-pass filter, then scale to `f32`. 48 kHz stereo into an SDL3 `AudioStream`, which converts to the device's own format.
-   - For: no new dependency; testable to the sample; the rate ratio is ours, so rate control is tested headless.
+3. **How do audio and video stay in step?** **Agreed 2026-11-22** ([frontend](FRONTEND.md), Pacing) **and reaffirmed 2026-12-05: the audio queue is the master clock.**
+   - **With an audio device:**
+     - The core runs whole frames (17,556 M-cycles) while the SDL queue holds less than its target of about two to three frames of audio.
+     - Each frame's samples are converted and pushed.
+     - The window presents whenever `frames_completed()` changes.
+     - The loop sleeps until the queue is due to fall below the target, worked out from the queued amount at 48 kHz.
+   - **Without one,** or if the device is lost mid-session, the existing timer `Pacer` paces the core, unchanged.
+   - **Pause** stops pushing and clears the stream. Resuming refills to the target.
+   - **After a stall** (dragging the window, or the machine sleeping), the queue has run dry. The core runs at most the target's worth of frames, so there is no catch-up burst, as with the timer's cap. The M6 clock sync covers the lost wall time, as it does now.
+   - **Recorded limit:** emulated speed follows the audio device's crystal, which can differ from wall time by tens to hundreds of parts per million. The M6 clock sync never moves the clock back, so if the device runs fast a game's real-time clock can gain a few seconds per day of continuous play (about 9 s at 100 ppm). A relaunch doesn't undo the gain.
+   - **History:** the first draft of this proposal recommended keeping the timer as master, with rate control, without saying that this reversed an agreed decision. On review there was no strong reason to change, so the agreed design stands.
+4. **How is the rate converted?** Recommended: **our own pure converter in the frontend, at a fixed ratio:**
+   - average the M-cycle samples falling in each 48 kHz output period, keeping a fractional position so no sample is lost or counted twice over hours;
+   - then apply the high-pass filter;
+   - then apply the volume and mute gain, and convert to `f32`;
+   - push the result to an SDL3 `AudioStream`, which converts it to the device's own format.
+
+   Since audio drives pacing, no rate control is needed.
+   - For: no new dependency, and it is testable to the sample.
    - Against: a box average lets some aliasing through from square waves' upper harmonics. The listening review judges it. A windowed-sinc stage could be added later without changing the boundary.
    - Rejected alternatives:
      - SDL's own resampler with `SDL_SetAudioStreamFrequencyRatio`: `sdl3` 0.22.1 has no safe wrapper (checked), and its filter is not designed for a 21.8:1 decimation.
@@ -154,32 +166,40 @@ These are proposals, open to the user's changes within the agreed behaviour.
    - CH1 is on with its envelope already at volume 0, so the game starts silent. The DIV-APU step starts at 0.
    - Approximation, recorded: the real boot ROM may hand over with the chime still decaying, and its DIV-APU phase is not documented.
    - Wave RAM starts as zeros, like other RAM (M5 decision 3).
-10. **What is the first release?** Recommended:
-    - **Usability (A8), in:**
+10. **What is the first release?**
+    - **Agreed 2026-12-05 (the user):** gamepad support (requested by the user's friends), key remapping, and a volume setting.
+    - **Still recommended, to confirm:**
       - mute (Ctrl+M);
       - audio paused with the game;
       - a notice, and silent play, when no audio device opens;
       - a fullscreen toggle (F11);
       - a README with the keys, save locations and supported cartridges.
-    - **Candidates, your choice:**
-      - fast-forward (would need the M6 clock note on emulated time revisited);
-      - gamepad support (SDL3 has it);
-      - key remapping;
-      - a volume setting.
+    - **Not chosen:** fast-forward. It would need the M6 note on emulated time revisited.
     - **Out:** save states, CGB, link cable.
-    - **Packaging (A10):**
+    - **Settings that persist** (bindings, volume, mute) need a file. Proposed:
+      - a hand-written `key = value` text file in SDL's per-user preferences folder (`%APPDATA%` on Windows), with no serde, as with the save footer;
+      - an unreadable or invalid file gives the defaults and a notice, and is not overwritten until the user changes a setting, as with saves.
+
+      Details go into A8's contract.
+    - **Remapping and gamepads, proposed:**
+      - an in-window screen that asks for each Game Boy button in turn, for the keyboard and for a gamepad, so friends need not edit a file;
+      - gamepads follow SDL3's standard mapping and connect and disconnect while running;
+      - by default the D-pad and left stick drive the D-pad, the east face button is A and the south one B (the Game Boy's positions, not the labels), Start is Start and Back is Select.
+
+      Details go into A10's and A11's contracts.
+    - **Packaging (A14):**
       - a Windows x64 zip of the statically linked release build, with README, LICENSE, third-party notices (SDL3 is zlib; the Rust crates' licences come from `cargo metadata`), the compatibility report and a changelog;
       - tagged `v0.1.0`, published as a GitHub Release with the zip's SHA-256;
       - other platforms build from source, untested and said so.
-    - **The project needs a licence before a binary is published.** The repository is public with none, which means all rights reserved. **This is your call**; I have no recommendation beyond noting that MIT OR Apache-2.0 is the Rust convention.
-    - **Compatibility report (A9):**
+    - **Licence: MIT (the user's choice, 2026-12-05).** It goes into the repository as `LICENSE`, and the release zip carries it. Both crates' `Cargo.toml` should also say `license = "MIT"`; manifests are the user's to edit (working agreement). The copyright line's name and year are confirmed at A14.
+    - **Compatibility report (A13):**
       - `docs/COMPATIBILITY.md`, shipped in the zip;
       - every ROM result we hold, failures included;
       - a one-off survey of suites never run here (Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `mem_timing-2`, `halt_bug`, `oam_bug`, and the DMG-applicable Mooneye acceptance ROMs not yet pinned), run and recorded without fixing anything; failures become issues;
       - the pinned software, and the user's own commercial checks (titles only, nothing from the copies);
       - the known limits carried from every review.
 
-## Slices (proposed; issues opened in milestone #7 once the decisions are agreed)
+## Slices (proposed; issues opened in milestone #7 once the remaining decisions are agreed)
 
 | Slice | Scope | Evidence |
 | --- | --- | --- |
@@ -187,14 +207,18 @@ These are proposals, open to the user's changes within the agreed behaviour.
 | **A2 DIV-APU, length, envelope, sweep** | DIV bit 4 falling edges (counting, DIV write, STOP); the 8-step sequence; length timers with their trigger and extra-clock rules; envelope; CH1 sweep with its negate and overflow rules (decisions 1 and 6) | An independent model of the event schedule and each unit, including DIV writes at every phase. **Blargg 02-08 and both SameSuite ROMs** |
 | **A3 waveforms, mixing and sample output** | Duty generators, CH3 playback from wave RAM, the CH4 LFSR, DACs, NR51/NR50 mixing, the bounded sample buffer and its `System` method (decision 2) | Exact sample-stream tests: periods in M-cycles, duty patterns, nibble order and CH3 shifts, LFSR sequences against an independent model, DAC on/off levels, panning and volume, buffer bound and overflow count. **Gambatte score recorded** (decision 7) with its runner: digit decoding and the identical-samples rule |
 | **A4 DMG wave-RAM access while CH3 plays** (decision 5) | The DMG read, write and retrigger-corruption rules | **Blargg 09, 10, 12**; the Gambatte score does not fall. Droppable |
-| **A5 frontend audio pipeline (pure)** | Rate conversion with an adjustable ratio, the high-pass filter, queue-fill rate control (decisions 3 and 4) | Tests in the `Pacer` style: exactly 48,000 outputs per 1,048,576 inputs at nominal ratio over simulated hours; the ratio is clamped and converges toward the queue target; constant input settles to 0 after the HPF; silence in gives silence out; clearing after a pause or stall |
-| **A6 SDL3 audio output** | Open the default device, push each update's samples, pause and resume with the game, clear after a dropped stall, mute, no device → notice and silent play | Manual: a 10-minute run with underruns, queue range and ratio range printed at session end, like frames per second today. No automated test of SDL itself |
+| **A5 frontend audio pipeline (pure)** | Fixed-ratio conversion, the high-pass filter, the volume and mute gain, and the queue pacer (decisions 3 and 4) | Tests in the `Pacer` style:<br>- exactly 48,000 outputs per 1,048,576 inputs over simulated hours;<br>- the queue pacer runs frames up to the target and never more than the target's worth after a stall, and its wake time is right;<br>- constant input settles to 0 after the HPF;<br>- silence in gives silence out;<br>- volume 0 and mute give exact zeros, and the gain rises with the volume |
+| **A6 SDL3 audio and the pacing switch** | Open the default device; audio-paced loop; timer fallback with no device or a lost device; pause and resume clearing the stream; no device → notice and silent play | Manual: a 10-minute run with underruns, queue range and frames per second printed at session end, like frames per second today; the same with audio disabled, on the timer. No automated test of SDL itself |
 | **A7 repeatable audio checks and listening review** | Headless renders of the pinned games' sample streams (MaxPirate, Tobu Tobu Girl, Renegade Rush) with scripted input; the listening checklist | Each render is non-silent, below clipping and hash-pinned as a change detector (not a correctness claim); optional WAVs under `target/` for listening. **The user's listening review** (below) |
-| **A8 usability** | The items agreed in decision 10 | Tests for any pure logic; a manual checklist for the rest |
-| **A9 compatibility survey and report** | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
-| **A10 packaging, release and the M7 review** | LICENSE (your choice), notices, README, changelog, release zip, tag, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
+| **A8 settings file** | Where settings live, the format, reading and writing (decision 10) | Pure tests: round trips, defaults, unknown keys, invalid files never overwritten until a change, atomic writes as with saves |
+| **A9 volume, mute and fullscreen** | Volume steps and mute with on-screen notices, persisted; F11 | Tests for the pure logic; a manual checklist |
+| **A10 key remapping** | The in-window remap screen; bindings persisted; conflicts handled | Pure tests of the binding table (one key per button, reassigning moves it, defaults restore); manual checklist |
+| **A11 gamepad** | SDL3 gamepads, connecting and disconnecting while running, default layout, remappable in A10's screen | Pure tests of the mapping; manual: the user's (or friends') controllers |
+| **A12 README** | Keys, gamepads, settings, saves, supported cartridges, limits | Review; followed on a clean machine at A14 |
+| **A13 compatibility survey and report** | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
+| **A14 packaging, release and the M7 review** | MIT `LICENSE`, notices, changelog, release zip, tag `v0.1.0`, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
 
-Order: A1 → A2 → A3, then A4 (if kept), A5 → A6 → A7. A8 and A9 can run beside the audio work, and A10 closes M7.
+Order: A1 → A2 → A3, then A4 (if kept), A5 → A6 → A7. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
 
 ## Listening review (draft; agreed with A7)
 
@@ -202,7 +226,7 @@ The user listens; the assistant announces every run that plays sound before it s
 
 1. **Pinned homebrew**, about two minutes each: MaxPirate (hUGEDriver music), Tobu Tobu Girl, Renegade Rush. Music at the right speed and pitch, no crackles, no missing channels, sound effects heard.
 2. **The user's own Pokémon** (Red or Blue, Gold): the intro and title music, a few cries (CH1 sweep and CH4 noise), the wave-channel bass. Optional: the same few seconds in another emulator (SameBoy or BGB) for comparison by ear.
-3. **Ten minutes of continuous play:** no drift between picture and sound (a sound effect still lands on its on-screen event at the end), and no underruns in the session-end counters.
+3. **Ten minutes of continuous play:** a sound effect still lands on its on-screen event at the end (audio paces the core, so drift would point to a bug), and no underruns in the session-end counters.
 4. **Transitions:** pause and resume, mute, opening another ROM, Esc to the picker, dragging the window. None leaves a burst of stale sound, and pops stay as brief as hardware's own.
 5. **Level:** comfortable at the system volume the user normally uses, with no clipping on loud passages.
 
@@ -212,7 +236,7 @@ The user listens; the assistant announces every run that plays sound before it s
 2. The pinned ROMs: Blargg and SameSuite as pass/fail, Gambatte as a score that may not fall (A1-A4).
 3. Frontend pipeline tests: rate exactness, rate control, filter and silence (A5).
 4. Hash-pinned headless renders of the pinned games (A7). These are change detectors.
-5. Session-end counters from the frontend (A6): underruns, queue range, ratio range.
+5. Session-end counters from the frontend (A6): underruns, queue range, frames per second.
 
 ## Existing limits carried in
 
