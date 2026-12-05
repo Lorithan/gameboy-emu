@@ -834,7 +834,7 @@ The issue asks for at least one MBC3 and one MBC5 game with RAM and a battery, a
 - **Timing found on the way:** the game takes about 45 frames to hash a new window's code. The checks allow 120 frames, and the running checks are placed so that a clock at twice or half the speed lands in another window.
 - **Breaks:** in a scratch worktree, **all 8 core clock breaks fail at least one test**: DH bit 0 or DL not read, hours read as minutes, a latch that never copies, a clock that never ticks, one at double speed, halting ignored, and a day counter that wraps at 256. Double speed and the wrap at 256 first survived. The redraw delay hid the first, and no case ticked across day 256 for the second. The running and day-256 checks above were added for them.
 - **Time:** about 10 s in release; 73 s in a debug `--include-ignored` run.
-- **Manual (pending):** the user runs `totp-gb.gb` in the window, sets the time, adds an account that a phone authenticator also has, and compares the codes, then again after quitting, waiting and relaunching. I'll say before anything opens the window.
+- **Manual (passed 2026-12-05):** the user ran the release build in the window, set the time, added an account and compared its codes with a phone authenticator and an RFC 6238 script: they matched, and still matched after quitting, waiting and relaunching. The first attempt matched nothing because the clock was set to local time; totp-gb wants **UTC** (its README says so). A mismatch by a whole time-zone offset points there before the emulator.
 
 **Regression (2026-12-05):**
 - `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **898, zero failed, zero ignored**. Without fixtures, 805 pass and 93 are ignored.
