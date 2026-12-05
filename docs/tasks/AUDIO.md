@@ -1,0 +1,219 @@
+# M7: audio and the first release
+
+**Proposed 2026-12-05. Nothing here is agreed yet.** Ten decisions below need the user's choice. The architecture is a proposal, open to the user's changes within whatever behaviour is agreed. As in M5 and M6, each slice's test contract is proposed, checked against a throwaway reference in a scratch worktree with deliberate breaks, and agreed before the user implements it.
+
+M7's gate ([plan](../PROJECT_PLAN.md)): "Repeatable audio checks, listening review, regression and honest compatibility report". Its scope: "DMG channels, playback/pacing, usability, first release". Nothing below changes agreed M1-M6 behaviour. Any change to an existing fixture's output must be predicted and explained, as G3's +1,523 M-cycles were.
+
+## Sources
+
+- **Behaviour:** Pan Docs at gbdev/pandocs `bff7a25` (the M6 pin): [Audio](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Audio.md), [Audio Registers](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Audio_Registers.md), [Audio Details](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Audio_details.md) (DIV-APU, mixer, DACs, channels and "Obscure Behavior"), and the post-boot register table in [Power Up Sequence](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Power_Up_Sequence.md).
+- **Test sources as documentation:** Blargg's `dmg_sound` sources at retrio/gb-test-roms `c240dd7`. Each test's header comments state the rule it checks (for example `01-registers.s`: "When powered off, registers are cleared, except high bit of NR52"). SameSuite's two DIV tests state theirs in comments too.
+- **Pinned in each slice's contract when it is written:** the gbdev wiki's "Gameboy sound hardware" page (Blargg's write-up of the obscure behaviour), by revision id, for the rules A2 and A4 need.
+
+## Test sources (recorded before any fixture is added)
+
+No ROM binary is committed. Every ROM below is already inside the cached c-sp collection `game-boy-test-roms-v7.0.zip`, sha256 `b9a9d7a1…3832c` (M6 recorded it for Mealybug). Each is cached under the ignored `target/test-roms/` and checked by hash before it runs.
+
+### Blargg `dmg_sound` (twelve single-test ROMs)
+
+- **Source:** [retrio/gb-test-roms](https://github.com/retrio/gb-test-roms) `c240dd7d700e5c0b00a7bbba52b53e4ee67b5f15`, a mirror of Blargg's own page. On 2026-12-05 all twelve c-sp copies were checked against that commit's git blobs and are byte-identical.
+- **Licence: none stated.** The repository has no licence file, GitHub detects none, and neither the readme nor the sources carry licence text. Decision 8.
+- **Header:** `03` MBC1+RAM+BATTERY, 32 KiB ROM, 8 KiB RAM, CGB flag `00`. The core already runs this.
+- **Reports:** through cartridge RAM, per the suite's readme. `A001`-`A003` hold the signature `DE B0 61`, `A000` holds `80` while the test runs and then the result (`00` passes), and `A004` onwards holds the text it printed, zero-terminated.
+  - **Measured trap (2026-12-05, current core):** the signature appears at about 53,500 M-cycles while `A000` still holds `00` from the zeroed RAM. A runner that checks only "signature present and not `80`" reports a pass for every ROM. The runner must see `80` first, then a final value.
+- **Expects:** on DMG every test passes. c-sp's [how-to](https://github.com/c-sp/game-boy-test-roms/blob/v7.0/src/howto/blargg.md) records `dmg_sound` passing on a DMG-CPU-08 (CPU C). The combined `dmg_sound.gb` loops forever, so only the singles are used.
+
+| ROM | sha256 | Before any APU (measured 2026-12-05, 60 s cap) |
+| --- | --- | --- |
+| 01-registers | `c6b9fa4b9d9d26919b33ebe78a6ef19ad2df854186cf741ca2746179cc9fc3f1` | Fails #2 at 500,602 M-cycles |
+| 02-len ctr | `745544125a5065729cab22494a79f65c3836e4426f89e4cc43d330afe711b413` | Never finishes |
+| 03-trigger | `bb11e7266a7143bafb8aa2a73ca70957c6011f36cd4e0b6aaf0678378294e75c` | Never finishes |
+| 04-sweep | `58bc14541d91bb020c7761b423825b3432cfde7ee2fa4d1116126e4cb9573c7e` | Never finishes |
+| 05-sweep details | `f582ca3a0b2544b9510797d7d4dd56a17f53e000511b0ae88a6353200dcd9167` | Never finishes |
+| 06-overflow on trigger | `1a511e95e84ed6fe6077cabf451a98b4e01fdef59cadae3efbc178113eb064b1` | Fails at 518,160 |
+| 07-len sweep period sync | `56bf5b0c18b996929c9b052ba5a02b450cb619bb6c24cc1d34ea20951c977bf7` | Never finishes |
+| 08-len ctr during power | `31cb41f7be106a708ec0bc94f2a9d0b506d247cd591e9d0a2a6a960dc3bf6595` | Never finishes |
+| 09-wave read while on | `378b86f6a25daa16855260d7ef0c24e48146ba05df434a0b5413983a1447e875` | Fails at 658,607 |
+| 10-wave trigger while on | `fa63c8ed7473411e54285d318e33bf23ff6d637ed2caa7555ddeaf80578e3279` | Fails at 4,117,142 |
+| 11-regs after power | `d27dab46e8b881028723f1975328572d38e25d295289b974cd698916a0be5dab` | Never finishes |
+| 12-wave write while on | `2efbecd2c6d40928d44f45da4f634626bcd2790165b3949aedfe377c73913774` | Fails at 4,117,134 |
+
+"Never finishes" means the ROM is still at `80` after 60 emulated seconds, polling a channel that never switches off. A cap is a failure, never a pass.
+
+### SameSuite: the two APU tests that run on a DMG
+
+- **Source:** [LIJI32/SameSuite](https://github.com/LIJI32/SameSuite) `f71b4b3c3773b771f94955f5081dd2b36aabe54d`, the commit c-sp v7.0 builds from (its `src/assemble.sh`). Sources `apu/div_write_trigger.asm` blob `21f54007…` and `apu/div_write_trigger_10.asm` blob `7d86abe4…`.
+- **Licence:** MIT at that commit (LICENSE blob `8229791d`, "Copyright (c) 2018 Lior Halphon"). Later upstream commits relicensed it as X11, which is equally permissive.
+- **Header:** `00` ROM only, 32 KiB, CGB flag `80` (accepted and run as DMG).
+- **Reports:** the Mooneye convention without serial. It executes `LD B,B` with B/C/D/E/H/L = 3/5/8/13/21/34 on a pass, `42` each on a fail. The existing runner stops on Mooneye's serial packet, so these need an `LD B,B` stop.
+- **Expects:** the suite's README: "Pre-CGB devices – pass `div_write_trigger` and `div_write_trigger_10` (Tested: DMG-B, blob). Other tests fail because they rely on the CGB-only PCM registers."
+- **Checks:** writing DIV while bit 4 is set clocks the DIV-APU counter (`div_write_trigger`), and powering the APU on while DIV bit 4 is set skips the first DIV-APU event (`_10`). Each reads channel 1's NR52 bit after 0-15 events, for 8 lengths.
+
+| ROM | sha256 | Before any APU (measured 2026-12-05) |
+| --- | --- | --- |
+| div_write_trigger | `437ed80ab7fdbcd6713b3b0633096ac4ba0181b2e1c099944cbfbb5f7dab8e84` | Fails (`42`) at 1,072,659 M-cycles |
+| div_write_trigger_10 | `4294c71882a375d8395c9aa7c1c20127bd285ffa3961521703a1ac69a80a373c` | Fails (`42`) at 1,091,227 |
+
+### Gambatte sound tests (DMG subset)
+
+- **Source:** [pokemon-speedrunning/gambatte-core](https://github.com/pokemon-speedrunning/gambatte-core) `d819bad196942db6bc31fd4196b911584c415594`, assembled by c-sp v7.0 (`gambatte/sound/`). Gambatte's original repository is no longer public.
+- **Licence:** GPL-2.0 (COPYING blob `d511905c`). Used only as unmodified local fixtures, like every other ROM here.
+- **Expected results are in the file names.** `dmg08` is the DMG expectation, `cgb04c` the CGB one. Of 164 sound ROMs, 142 name `dmg08`, and 139 of those give a DMG result:
+  - **89 audio tests** (`outaudio0` or `outaudio1`). Gambatte's runner (`test/testrunner.cpp`) runs 15 frames from the post-boot state. `audio0` passes when every sample of the last frame is identical (silence, whatever its DC level), and `audio1` when they are not.
+  - **50 screen tests** (`out` plus hex digits). The runner compares the top-left of the frame with fixed 8×8 digit patterns from the same file.
+  - The other three are marked `x` (no DMG result) and are excluded, as are the 22 CGB-only (`C0`) ROMs.
+- **Per-file hashes** go into the manifest when the slice that runs them is written (A3).
+- These tests time events to the cycle from the post-boot state. Our start state skips the boot ROM, so their score is partly a start-state measurement (decision 7).
+
+### Considered and excluded
+
+- **Blargg `cgb_sound`**: CGB-only behaviour.
+- **SameSuite's other APU tests**: on a DMG they fail by design, because they read the CGB-only PCM12/PCM34 registers.
+- **Mooneye**: no APU tests.
+- **Blargg's combined `dmg_sound.gb`**: loops forever. The singles report the same tests.
+
+## Proposed architecture
+
+These are proposals, open to the user's changes within the agreed behaviour.
+
+- **Ownership.** `Bus` owns an `Apu`, as it owns `Ppu`, `Timer` and `Serial`: a `memory/apu.rs` module with private channel submodules. It owns FF10-FF26 and wave RAM FF30-FF3F. FF15, FF1F and FF27-FF2F stay unmapped (read `FF`, writes ignored). The APU never borrows the Bus.
+- **Clocking (decision 1).** The APU advances once per M-cycle from `Bus::advance_mcycle`, after the timer's four ticks, like the cartridge clock. The DIV-APU counter does not keep its own count. It steps on each falling edge of DIV bit 4 (bit 12 of the timer's 16-bit counter), from counting, a DIV write or STOP's reset. That is the mechanism that already clocks serial from bit 8 (`with_serial_clock`), widened to report a second bit. So a DIV write produces the extra event SameSuite and Gambatte's `late_div_write` tests measure, with no special case.
+- **Registers.**
+  - Reads return the stored bits OR a fixed mask (unused and write-only bits read 1). Blargg's `01-registers` checks every one.
+  - **Power** (NR52 bit 7): off clears every register except NR52's bit 7 and ignores writes to them, except (on DMG) the length bits of NR11/NR21/NR31/NR41 (`08-len ctr during power`). Wave RAM is never cleared.
+  - The low four bits of NR52 report whether each channel is on, not its DAC.
+- **Channels** follow Pan Docs: two pulse channels (CH1 with sweep), the wave channel with 32 four-bit samples, and the noise channel with a 15- or 7-bit LFSR. Each has a length timer; CH1, CH2 and CH4 have an envelope. Trigger, DAC-off and length expiry follow the rules Blargg 02-08 check.
+- **DACs and mixing (decision 2).**
+  - An enabled DAC turns digital `d` (0-15) into `15 − 2d`: Pan Docs' analog −1 to +1 times 15, with its negative slope kept. A disabled DAC gives 0. A channel that is off but has its DAC on outputs digital 0, so +15.
+  - Each side sums the channels NR51 sends to it and multiplies by NR50's volume plus 1 (1-8). Each sample is therefore an exact integer in −480..=480 per side.
+  - VIN (NR50 bits 7 and 3) is ignored; no supported cartridge drives it.
+  - No filtering happens in the core.
+- **Sample output (decision 2).** The core produces one stereo sample per M-cycle (1,048,576 Hz; 17,556 per frame) into a bounded buffer that the frontend drains through a narrow `System` method. Overflow drops samples and counts them, so a headless run that never drains uses bounded memory. The core still has no dependency, does no IO and knows no host sample rate.
+- **The frontend (decisions 3 and 4)** owns everything host-side, in pure types tested like `Pacer` and `ClockSync`:
+  - converting to the device rate, with a ratio it can adjust;
+  - a DC-blocking high-pass filter (the console's own HPF);
+  - the queue-fill rate control;
+  - a thin SDL3 layer: an `AudioStream` the main loop pushes to, with no callback thread.
+- **Determinism.** The core's samples are integers and depend only on emulated state, so a hash of N seconds of a pinned game's samples is a stable change detector across machines. Frontend floating point is never hashed.
+
+## Decisions (proposed 2026-12-05; nothing agreed)
+
+1. **How finely is the APU clocked?** Recommended: **once per M-cycle.** CH3 steps twice per M-cycle (it runs at 2 MHz) and CH4's dividers are whole M-cycles. DIV-APU events come from DIV bit 4's falling edges, never from a separate counter.
+   - For: it matches the core's advance-before-access convention, and counts, periods and DIV-APU events are exact at M-cycle resolution.
+   - Against: position within an M-cycle is lost. Only DMG wave-RAM access while CH3 plays (Blargg 09, 10 and 12) depends on it (decision 5).
+   - Rejected alternatives: an APU-owned 512 Hz counter cannot see DIV writes, which both SameSuite ROMs check and Gambatte's `late_div_write` tests appear (from their names) to measure. Ticking per T-cycle costs four calls per M-cycle and only helps decision 5.
+2. **What crosses the core/frontend boundary?** Recommended: **raw stereo integers, one per M-cycle, in a bounded buffer the frontend drains.**
+   - For: exact assertions in core tests, no floating point and no host rate in the core. Gambatte's "identical samples" test for silence works directly; it would not after a high-pass filter.
+   - Cost: about 4 MB/s of samples, trivial beside rendering.
+   - Alternatives:
+     - The core resamples to a host rate (a blip_buf-style synthesiser). Cheaper output, but puts DSP and a host parameter into the core, and tests become approximate.
+     - A list of level changes with timestamps. Compact, but every consumer must rebuild the stream.
+   - The buffer's API names, capacity and overflow counter are the user's within this contract (proposed in A3).
+3. **How do audio and video stay in step?** Recommended: **the existing timer pacer stays the master clock, and the frontend's resampler absorbs drift with dynamic rate control.**
+   - Each update converts the frame's samples at a ratio nudged by how far the SDL queue is from its target (proposal: target about 60 ms, at most ±0.5% from nominal).
+   - Crystal tolerances are tens to hundreds of parts per million, far less than 0.5%, so the queue settles near its target and the ratio stays close to nominal. At the clamp, 0.5% would be about 9 cents of pitch. The A6 counters record the ratio range that is actually used.
+   - A stall the pacer drops (more than three frames) or a pause clears the queue and starts again from the target, with no burst of stale audio.
+   - For: the pacer, its tests, the M6 clock sync and frame timing stay as agreed, and a missing audio device changes nothing but silence.
+   - Rejected alternative: **audio as master** (run the core whenever the queue is low). Audio is smoother in theory, but frame presentation follows the audio device's buffer size, the pacing tests no longer describe the running program, and a no-device fallback still needs the timer.
+4. **How is the rate converted?** Recommended: **our own pure converter in the frontend:** average the M-cycle samples falling in each output period (with a fractional position, so no sample is lost or counted twice over hours), then the high-pass filter, then scale to `f32`. 48 kHz stereo into an SDL3 `AudioStream`, which converts to the device's own format.
+   - For: no new dependency; testable to the sample; the rate ratio is ours, so rate control is tested headless.
+   - Against: a box average lets some aliasing through from square waves' upper harmonics. The listening review judges it. A windowed-sinc stage could be added later without changing the boundary.
+   - Rejected alternatives:
+     - SDL's own resampler with `SDL_SetAudioStreamFrequencyRatio`: `sdl3` 0.22.1 has no safe wrapper (checked), and its filter is not designed for a 21.8:1 decimation.
+     - A resampling crate: a dependency for what a box average and a ratio do.
+5. **DMG wave-RAM access while CH3 plays** (Blargg 09, 10, 12): reads return `FF` unless they land on the cycle CH3 reads, retriggering corrupts the first bytes, and writes are similarly restricted. Recommended: **a separate, late, droppable slice (A4)**, like MBC2 in M6.
+   - For: it needs CH3's phase within the M-cycle against the CPU's access, which decision 1 does not model. It can be judged after everything else passes.
+   - Against: how much software depends on it hasn't been checked here. Sound drivers are generally advised to turn CH3 off before writing wave RAM, but nothing here confirms that for the user's games. The listening review would show audible cases.
+   - If dropped, the three ROMs' failures go into the compatibility report.
+6. **Other obscure behaviour.**
+   - Recommended **in**: everything Blargg 01-08 and 11 and the two SameSuite ROMs check. That covers length counters clocked on an NRx4 write in the first half of a length period, length and DAC-off rules at trigger, the sweep's negate-then-positive disable, overflow on trigger, DMG length writes while powered off, and DIV-APU skipping when powered on with bit 4 set.
+   - Recommended **out**, recorded as limits:
+     - "zombie mode" (NRx2 writes while a channel plays; it differs by revision and is documented only for CGB-E);
+     - the PCM12/PCM34 registers (CGB);
+     - VIN;
+     - the analog fade when a DAC turns off;
+     - the boot chime's tail.
+7. **Which ROMs gate M7?** Recommended:
+   - **Blargg 01-08 and 11, and both SameSuite ROMs, must pass.** Blargg 09, 10 and 12 must pass only if A4 is kept.
+   - **The 139 Gambatte DMG sound tests are a measured score, not a gate.** The score is recorded when CH1-CH4 exist (A3), no later slice may lower it, and the final number with every failure goes into the compatibility report.
+   - Reason: the Gambatte tests time events to the cycle from Gambatte's post-boot state, which ours does not reproduce (we skip the boot ROM). Chasing all of them would make M7 about start-state calibration rather than audio.
+8. **Blargg has no licence.** Recommended: **use the ROMs as local, hash-pinned, never-redistributed fixtures**, as for every ROM here, with "no licence stated" recorded in the manifest.
+   - For: they are the de facto standard, verified on DMG hardware, and nothing is distributed.
+   - Precedent: M6 excluded the MBC3 Tester partly for a missing licence, but mainly because its reference came from emulators and needed MBC30.
+   - Alternative: exclude them. The register, length, trigger and sweep evidence would then rest on local models and Gambatte's score alone.
+9. **The post-boot APU state.** Recommended: **the Pan Docs DMG values**:
+
+   | NR10 | NR11 | NR12 | NR13 | NR14 | NR21 | NR22 | NR23 | NR24 | NR30 | NR31 |
+   | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+   | `80` | `BF` | `F3` | `FF` | `BF` | `3F` | `00` | `FF` | `BF` | `7F` | `FF` |
+
+   | NR32 | NR33 | NR34 | NR41 | NR42 | NR43 | NR44 | NR50 | NR51 | NR52 |
+   | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+   | `9F` | `FF` | `BF` | `FF` | `00` | `00` | `BF` | `77` | `F3` | `F1` |
+
+   - CH1 is on with its envelope already at volume 0, so the game starts silent. The DIV-APU step starts at 0.
+   - Approximation, recorded: the real boot ROM may hand over with the chime still decaying, and its DIV-APU phase is not documented.
+   - Wave RAM starts as zeros, like other RAM (M5 decision 3).
+10. **What is the first release?** Recommended:
+    - **Usability (A8), in:**
+      - mute (Ctrl+M);
+      - audio paused with the game;
+      - a notice, and silent play, when no audio device opens;
+      - a fullscreen toggle (F11);
+      - a README with the keys, save locations and supported cartridges.
+    - **Candidates, your choice:**
+      - fast-forward (would need the M6 clock note on emulated time revisited);
+      - gamepad support (SDL3 has it);
+      - key remapping;
+      - a volume setting.
+    - **Out:** save states, CGB, link cable.
+    - **Packaging (A10):**
+      - a Windows x64 zip of the statically linked release build, with README, LICENSE, third-party notices (SDL3 is zlib; the Rust crates' licences come from `cargo metadata`), the compatibility report and a changelog;
+      - tagged `v0.1.0`, published as a GitHub Release with the zip's SHA-256;
+      - other platforms build from source, untested and said so.
+    - **The project needs a licence before a binary is published.** The repository is public with none, which means all rights reserved. **This is your call**; I have no recommendation beyond noting that MIT OR Apache-2.0 is the Rust convention.
+    - **Compatibility report (A9):**
+      - `docs/COMPATIBILITY.md`, shipped in the zip;
+      - every ROM result we hold, failures included;
+      - a one-off survey of suites never run here (Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `mem_timing-2`, `halt_bug`, `oam_bug`, and the DMG-applicable Mooneye acceptance ROMs not yet pinned), run and recorded without fixing anything; failures become issues;
+      - the pinned software, and the user's own commercial checks (titles only, nothing from the copies);
+      - the known limits carried from every review.
+
+## Slices (proposed; issues opened in milestone #7 once the decisions are agreed)
+
+| Slice | Scope | Evidence |
+| --- | --- | --- |
+| **A1 registers and power** | `Apu` owned by Bus; FF10-FF26 and FF30-FF3F mapped with read masks; power off/on; DMG length writes while off; post-boot values (decision 9). Triggering only sets the NR52 status bit when the DAC is on | Local tests: every register's mask, power clearing, writes ignored while off, wave RAM untouched by power. Three existing tests that treat FF10/FF3F as unmapped are migrated. **Blargg 01 and 11**. Every existing fixture's M-cycle count and output identical, or each change explained |
+| **A2 DIV-APU, length, envelope, sweep** | DIV bit 4 falling edges (counting, DIV write, STOP); the 8-step sequence; length timers with their trigger and extra-clock rules; envelope; CH1 sweep with its negate and overflow rules (decisions 1 and 6) | An independent model of the event schedule and each unit, including DIV writes at every phase. **Blargg 02-08 and both SameSuite ROMs** |
+| **A3 waveforms, mixing and sample output** | Duty generators, CH3 playback from wave RAM, the CH4 LFSR, DACs, NR51/NR50 mixing, the bounded sample buffer and its `System` method (decision 2) | Exact sample-stream tests: periods in M-cycles, duty patterns, nibble order and CH3 shifts, LFSR sequences against an independent model, DAC on/off levels, panning and volume, buffer bound and overflow count. **Gambatte score recorded** (decision 7) with its runner: digit decoding and the identical-samples rule |
+| **A4 DMG wave-RAM access while CH3 plays** (decision 5) | The DMG read, write and retrigger-corruption rules | **Blargg 09, 10, 12**; the Gambatte score does not fall. Droppable |
+| **A5 frontend audio pipeline (pure)** | Rate conversion with an adjustable ratio, the high-pass filter, queue-fill rate control (decisions 3 and 4) | Tests in the `Pacer` style: exactly 48,000 outputs per 1,048,576 inputs at nominal ratio over simulated hours; the ratio is clamped and converges toward the queue target; constant input settles to 0 after the HPF; silence in gives silence out; clearing after a pause or stall |
+| **A6 SDL3 audio output** | Open the default device, push each update's samples, pause and resume with the game, clear after a dropped stall, mute, no device → notice and silent play | Manual: a 10-minute run with underruns, queue range and ratio range printed at session end, like frames per second today. No automated test of SDL itself |
+| **A7 repeatable audio checks and listening review** | Headless renders of the pinned games' sample streams (MaxPirate, Tobu Tobu Girl, Renegade Rush) with scripted input; the listening checklist | Each render is non-silent, below clipping and hash-pinned as a change detector (not a correctness claim); optional WAVs under `target/` for listening. **The user's listening review** (below) |
+| **A8 usability** | The items agreed in decision 10 | Tests for any pure logic; a manual checklist for the rest |
+| **A9 compatibility survey and report** | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
+| **A10 packaging, release and the M7 review** | LICENSE (your choice), notices, README, changelog, release zip, tag, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
+
+Order: A1 → A2 → A3, then A4 (if kept), A5 → A6 → A7. A8 and A9 can run beside the audio work, and A10 closes M7.
+
+## Listening review (draft; agreed with A7)
+
+The user listens; the assistant announces every run that plays sound before it starts. Each item records pass, fail or a note.
+
+1. **Pinned homebrew**, about two minutes each: MaxPirate (hUGEDriver music), Tobu Tobu Girl, Renegade Rush. Music at the right speed and pitch, no crackles, no missing channels, sound effects heard.
+2. **The user's own Pokémon** (Red or Blue, Gold): the intro and title music, a few cries (CH1 sweep and CH4 noise), the wave-channel bass. Optional: the same few seconds in another emulator (SameBoy or BGB) for comparison by ear.
+3. **Ten minutes of continuous play:** no drift between picture and sound (a sound effect still lands on its on-screen event at the end), and no underruns in the session-end counters.
+4. **Transitions:** pause and resume, mute, opening another ROM, Esc to the picker, dragging the window. None leaves a burst of stale sound, and pops stay as brief as hardware's own.
+5. **Level:** comfortable at the system volume the user normally uses, with no clipping on loud passages.
+
+## Repeatable audio checks (the gate's first item)
+
+1. Local unit tests against independent models, with exact integer samples (A1-A4).
+2. The pinned ROMs: Blargg and SameSuite as pass/fail, Gambatte as a score that may not fall (A1-A4).
+3. Frontend pipeline tests: rate exactness, rate control, filter and silence (A5).
+4. Hash-pinned headless renders of the pinned games (A7). These are change detectors.
+5. Session-end counters from the frontend (A6): underruns, queue range, ratio range.
+
+## Existing limits carried in
+
+From the M6 review: no APU (this milestone); skipping the boot ROM; the scanline renderer and unmodelled DMG quirks; [#78](https://github.com/Lorithan/gameboy-emu/issues/78); the M3 limits; the clock limits; the mapper exclusions; and RAM starting as zeros.
