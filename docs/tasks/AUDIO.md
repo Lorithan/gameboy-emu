@@ -1,20 +1,23 @@
 # M7: audio and the first release
 
-**Proposed 2026-12-05; partly agreed the same day.** Decision 3 stands as agreed on 2026-11-22 (audio paces the core). Decision 10 has the user's release choices: gamepad support, key remapping, volume, and the MIT licence. Decisions 1, 2 and 4-9 and the rest of 10 still need the user's choice. The architecture is a proposal, open to the user's changes within whatever behaviour is agreed. As in M5 and M6, each slice's test contract is proposed, checked against a throwaway reference in a scratch worktree with deliberate breaks, and agreed before the user implements it.
+**Agreed 2026-12-05.** The user accepted every recommendation, with three changes. Decision 3 keeps audio pacing as agreed on 2026-11-22. Decision 10 adds gamepad support, key remapping, volume and the MIT licence. Decision 8 excludes Blargg's unlicensed ROMs, so decision 7 now gates on the licensed Gambatte tests. The architecture is a proposal, open to the user's changes within whatever behaviour is agreed. As in M5 and M6, each slice's test contract is proposed, checked against a throwaway reference in a scratch worktree with deliberate breaks, and agreed before the user implements it.
 
 M7's gate ([plan](../PROJECT_PLAN.md)): "Repeatable audio checks, listening review, regression and honest compatibility report". Its scope: "DMG channels, playback/pacing, usability, first release". Nothing below changes agreed M1-M6 behaviour. Any change to an existing fixture's output must be predicted and explained, as G3's +1,523 M-cycles were.
 
 ## Sources
 
 - **Behaviour:** Pan Docs at gbdev/pandocs `bff7a25` (the M6 pin): [Audio](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Audio.md), [Audio Registers](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Audio_Registers.md), [Audio Details](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Audio_details.md) (DIV-APU, mixer, DACs, channels and "Obscure Behavior"), and the post-boot register table in [Power Up Sequence](https://github.com/gbdev/pandocs/blob/bff7a2514dea5aecedf15dffea280d4f0d162a3d/src/Power_Up_Sequence.md).
-- **Test sources as documentation:** Blargg's `dmg_sound` sources at retrio/gb-test-roms `c240dd7`. Each test's header comments state the rule it checks (for example `01-registers.s`: "When powered off, registers are cleared, except high bit of NR52"). SameSuite's two DIV tests state theirs in comments too.
+- **Test sources as documentation:** the comments in SameSuite's two DIV tests and in the Gambatte test sources (`test/hwtests/sound/*.asm` at `d819bad`).
 - **Pinned in each slice's contract when it is written:** the gbdev wiki's "Gameboy sound hardware" page (Blargg's write-up of the obscure behaviour), by revision id, for the rules A2 and A4 need.
 
 ## Test sources (recorded before any fixture is added)
 
 No ROM binary is committed. Every ROM below is already inside the cached c-sp collection `game-boy-test-roms-v7.0.zip`, sha256 `b9a9d7a1…3832c` (M6 recorded it for Mealybug). Each is cached under the ignored `target/test-roms/` and checked by hash before it runs.
 
-### Blargg `dmg_sound` (twelve single-test ROMs)
+### Blargg `dmg_sound`: excluded (decision 8), kept as a record
+
+These ROMs are not run and not pinned. The record below stays because it was measured, and because it documents a trap any future runner of these ROMs must avoid. The assistant's scratch copies were deleted on 2026-12-05. The c-sp archive that M6 caches still contains them, unextracted.
+
 
 - **Source:** [retrio/gb-test-roms](https://github.com/retrio/gb-test-roms) `c240dd7d700e5c0b00a7bbba52b53e4ee67b5f15`, a mirror of Blargg's own page. On 2026-12-05 all twelve c-sp copies were checked against that commit's git blobs and are byte-identical.
 - **Licence: none stated.** The repository has no licence file, GitHub detects none, and neither the readme nor the sources carry licence text. Decision 8.
@@ -63,14 +66,17 @@ No ROM binary is committed. Every ROM below is already inside the cached c-sp co
   - **50 screen tests** (`out` plus hex digits). The runner compares the top-left of the frame with fixed 8×8 digit patterns from the same file.
   - The other three are marked `x` (no DMG result) and are excluded, as are the 22 CGB-only (`C0`) ROMs.
 - **Per-file hashes** go into the manifest when the slice that runs them is written (A3).
-- These tests time events to the cycle from the post-boot state. Our start state skips the boot ROM, so their score is partly a start-state measurement (decision 7).
+- **Start state.** The sources checked (for example `ch2_init_reset_length_counter_timing_4` and `ch1_late_div_write_nr52_1a`) first switch the APU off and on through NR52, and many also write DIV. Their dependence on our skipped boot is therefore mostly the post-boot DIV phase, which the Mooneye timer ROMs already calibrate.
+- **By slice** (from the file names, 2026-12-05):
+  - **A2's behaviour, 74 ROMs:** 24 on DIV writes and NR52, and 50 on the timing of the length, envelope and sweep counters. 36 of them report on screen and gate A2. The other 38 judge the sample stream, which exists only from A3, so they gate A3.
+  - **A3, 51 ROMs:** duty and waveform position, all judged on the sample stream.
+  - **A4, 14 ROMs:** CH3 wave RAM reads and writes at FF30 while it plays, all on screen.
 
 ### Considered and excluded
 
-- **Blargg `cgb_sound`**: CGB-only behaviour.
+- **Blargg `dmg_sound` and `cgb_sound`, and every other Blargg suite**: no licence (decision 8). `cgb_sound` is CGB-only besides.
 - **SameSuite's other APU tests**: on a DMG they fail by design, because they read the CGB-only PCM12/PCM34 registers.
 - **Mooneye**: no APU tests.
-- **Blargg's combined `dmg_sound.gb`**: loops forever. The singles report the same tests.
 
 ## Proposed architecture
 
@@ -79,7 +85,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
 - **Ownership.** `Bus` owns an `Apu`, as it owns `Ppu`, `Timer` and `Serial`: a `memory/apu.rs` module with private channel submodules. It owns FF10-FF26 and wave RAM FF30-FF3F. FF15, FF1F and FF27-FF2F stay unmapped (read `FF`, writes ignored). The APU never borrows the Bus.
 - **Clocking (decision 1).** The APU advances once per M-cycle from `Bus::advance_mcycle`, after the timer's four ticks, like the cartridge clock. The DIV-APU counter does not keep its own count. It steps on each falling edge of DIV bit 4 (bit 12 of the timer's 16-bit counter), from counting, a DIV write or STOP's reset. That is the mechanism that already clocks serial from bit 8 (`with_serial_clock`), widened to report a second bit. So a DIV write produces the extra event SameSuite and Gambatte's `late_div_write` tests measure, with no special case.
 - **Registers.**
-  - Reads return the stored bits OR a fixed mask (unused and write-only bits read 1). Blargg's `01-registers` checks every one.
+  - Reads return the stored bits OR a fixed mask (unused and write-only bits read 1). A1's local tests check every one against Pan Docs' register tables.
   - **Power** (NR52 bit 7): off clears every register except NR52's bit 7 and ignores writes to them, except (on DMG) the length bits of NR11/NR21/NR31/NR41 (`08-len ctr during power`). Wave RAM is never cleared.
   - The low four bits of NR52 report whether each channel is on, not its DAC.
 - **Channels** follow Pan Docs: two pulse channels (CH1 with sweep), the wave channel with 32 four-bit samples, and the noise channel with a 15- or 7-bit LFSR. Each has a length timer; CH1, CH2 and CH4 have an envelope. Trigger, DAC-off and length expiry follow the rules Blargg 02-08 check.
@@ -97,11 +103,11 @@ These are proposals, open to the user's changes within the agreed behaviour.
   - a thin SDL3 layer: an `AudioStream` the main loop pushes to, with no callback thread.
 - **Determinism.** The core's samples are integers and depend only on emulated state, so a hash of N seconds of a pinned game's samples is a stable change detector across machines. Frontend floating point is never hashed.
 
-## Decisions (proposed 2026-12-05; 3 agreed, 10 partly agreed)
+## Decisions (agreed 2026-12-05)
 
 1. **How finely is the APU clocked?** Recommended: **once per M-cycle.** CH3 steps twice per M-cycle (it runs at 2 MHz) and CH4's dividers are whole M-cycles. DIV-APU events come from DIV bit 4's falling edges, never from a separate counter.
    - For: it matches the core's advance-before-access convention, and counts, periods and DIV-APU events are exact at M-cycle resolution.
-   - Against: position within an M-cycle is lost. Only DMG wave-RAM access while CH3 plays (Blargg 09, 10 and 12) depends on it (decision 5).
+   - Against: position within an M-cycle is lost. Only DMG wave-RAM access while CH3 plays (Gambatte's 14 FF30 tests) depends on it (decision 5).
    - Rejected alternatives: an APU-owned 512 Hz counter cannot see DIV writes, which both SameSuite ROMs check and Gambatte's `late_div_write` tests appear (from their names) to measure. Ticking per T-cycle costs four calls per M-cycle and only helps decision 5.
 2. **What crosses the core/frontend boundary?** Recommended: **raw stereo integers, one per M-cycle, in a bounded buffer the frontend drains.**
    - For: exact assertions in core tests, no floating point and no host rate in the core. Gambatte's "identical samples" test for silence works directly; it would not after a high-pass filter.
@@ -133,26 +139,28 @@ These are proposals, open to the user's changes within the agreed behaviour.
    - Rejected alternatives:
      - SDL's own resampler with `SDL_SetAudioStreamFrequencyRatio`: `sdl3` 0.22.1 has no safe wrapper (checked), and its filter is not designed for a 21.8:1 decimation.
      - A resampling crate: a dependency for what a box average and a ratio do.
-5. **DMG wave-RAM access while CH3 plays** (Blargg 09, 10, 12): reads return `FF` unless they land on the cycle CH3 reads, retriggering corrupts the first bytes, and writes are similarly restricted. Recommended: **a separate, late, droppable slice (A4)**, like MBC2 in M6.
+5. **DMG wave-RAM access while CH3 plays** (Gambatte's 14 FF30 tests): reads return `FF` unless they land on the cycle CH3 reads, retriggering corrupts the first bytes, and writes are similarly restricted. Recommended: **a separate, late, droppable slice (A4)**, like MBC2 in M6.
    - For: it needs CH3's phase within the M-cycle against the CPU's access, which decision 1 does not model. It can be judged after everything else passes.
    - Against: how much software depends on it hasn't been checked here. Sound drivers are generally advised to turn CH3 off before writing wave RAM, but nothing here confirms that for the user's games. The listening review would show audible cases.
-   - If dropped, the three ROMs' failures go into the compatibility report.
+   - If dropped, those 14 failures go into the compatibility report.
 6. **Other obscure behaviour.**
-   - Recommended **in**: everything Blargg 01-08 and 11 and the two SameSuite ROMs check. That covers length counters clocked on an NRx4 write in the first half of a length period, length and DAC-off rules at trigger, the sweep's negate-then-positive disable, overflow on trigger, DMG length writes while powered off, and DIV-APU skipping when powered on with bit 4 set.
+   - Recommended **in**: everything the two SameSuite ROMs and the A2 and A3 Gambatte ROMs check, and Pan Docs' "Obscure Behavior". That covers length counters clocked on an NRx4 write in the first half of a length period, length and DAC-off rules at trigger, the sweep's negate-then-positive disable, overflow on trigger, DMG length writes while powered off, and DIV-APU skipping when powered on with bit 4 set.
    - Recommended **out**, recorded as limits:
      - "zombie mode" (NRx2 writes while a channel plays; it differs by revision and is documented only for CGB-E);
      - the PCM12/PCM34 registers (CGB);
      - VIN;
      - the analog fade when a DAC turns off;
      - the boot chime's tail.
-7. **Which ROMs gate M7?** Recommended:
-   - **Blargg 01-08 and 11, and both SameSuite ROMs, must pass.** Blargg 09, 10 and 12 must pass only if A4 is kept.
-   - **The 139 Gambatte DMG sound tests are a measured score, not a gate.** The score is recorded when CH1-CH4 exist (A3), no later slice may lower it, and the final number with every failure goes into the compatibility report.
-   - Reason: the Gambatte tests time events to the cycle from Gambatte's post-boot state, which ours does not reproduce (we skip the boot ROM). Chasing all of them would make M7 about start-state calibration rather than audio.
-8. **Blargg has no licence.** Recommended: **use the ROMs as local, hash-pinned, never-redistributed fixtures**, as for every ROM here, with "no licence stated" recorded in the manifest.
-   - For: they are the de facto standard, verified on DMG hardware, and nothing is distributed.
-   - Precedent: M6 excluded the MBC3 Tester partly for a missing licence, but mainly because its reference came from emulators and needed MBC30.
-   - Alternative: exclude them. The register, length, trigger and sweep evidence would then rest on local models and Gambatte's score alone.
+7. **Which ROMs gate M7?** **Agreed 2026-12-05 (revised after decision 8):**
+   - **Both SameSuite ROMs must pass** (A2).
+   - **The Gambatte DMG sound tests gate the first slice that can run them:** A2 gets the 36 screen tests on its behaviour; A3 gets its own 51 plus A2's 38 audio tests, 89 in all; A4 gets 14 if A4 is kept.
+   - A slice is complete when its ROMs pass, or when each failure has a diagnosed cause that the user accepts as a recorded limit. That is how M4's PPU calibration handled ROMs it could not pass.
+   - No later slice may lower the count, and the final results, every failure included, go into the compatibility report.
+   - The first draft made Gambatte only a score, on the grounds that it measured our start state more than audio. Reading the sources showed that they reset the APU and mostly DIV themselves, so that reason was overstated.
+8. **Blargg has no licence.** **Agreed 2026-12-05 (the user's choice): exclude every Blargg ROM.** None is run, pinned or extracted.
+   - Their rules are still covered: registers, read masks and power by A1's local tests against Pan Docs, and length, trigger and sweep by A2's model and its Gambatte ROMs.
+   - The DMG-only power-off length writes and the sweep's negate quirk may have no external check. Some Gambatte `_nr52` length tests may touch the first. A2's contract will say which ROM, if any, covers each, and anything uncovered is recorded as resting on Pan Docs and local models.
+   - The first draft recommended using them locally, since nothing would be redistributed.
 9. **The post-boot APU state.** Recommended: **the Pan Docs DMG values**:
 
    | NR10 | NR11 | NR12 | NR13 | NR14 | NR21 | NR22 | NR23 | NR24 | NR30 | NR31 |
@@ -195,28 +203,28 @@ These are proposals, open to the user's changes within the agreed behaviour.
     - **Compatibility report (A13):**
       - `docs/COMPATIBILITY.md`, shipped in the zip;
       - every ROM result we hold, failures included;
-      - a one-off survey of suites never run here (Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `mem_timing-2`, `halt_bug`, `oam_bug`, and the DMG-applicable Mooneye acceptance ROMs not yet pinned), run and recorded without fixing anything; failures become issues;
+      - a one-off survey of suites never run here (the DMG-applicable Mooneye acceptance ROMs not yet pinned, and other licensed suites chosen in A13's contract; Blargg's CPU suites are excluded by decision 8), run and recorded without fixing anything; failures become issues;
       - the pinned software, and the user's own commercial checks (titles only, nothing from the copies);
       - the known limits carried from every review.
 
-## Slices (proposed; issues opened in milestone #7 once the remaining decisions are agreed)
+## Slices (milestone #7, opened 2026-12-05)
 
 | Slice | Scope | Evidence |
 | --- | --- | --- |
-| **A1 registers and power** | `Apu` owned by Bus; FF10-FF26 and FF30-FF3F mapped with read masks; power off/on; DMG length writes while off; post-boot values (decision 9). Triggering only sets the NR52 status bit when the DAC is on | Local tests: every register's mask, power clearing, writes ignored while off, wave RAM untouched by power. Three existing tests that treat FF10/FF3F as unmapped are migrated. **Blargg 01 and 11**. Every existing fixture's M-cycle count and output identical, or each change explained |
-| **A2 DIV-APU, length, envelope, sweep** | DIV bit 4 falling edges (counting, DIV write, STOP); the 8-step sequence; length timers with their trigger and extra-clock rules; envelope; CH1 sweep with its negate and overflow rules (decisions 1 and 6) | An independent model of the event schedule and each unit, including DIV writes at every phase. **Blargg 02-08 and both SameSuite ROMs** |
-| **A3 waveforms, mixing and sample output** | Duty generators, CH3 playback from wave RAM, the CH4 LFSR, DACs, NR51/NR50 mixing, the bounded sample buffer and its `System` method (decision 2) | Exact sample-stream tests: periods in M-cycles, duty patterns, nibble order and CH3 shifts, LFSR sequences against an independent model, DAC on/off levels, panning and volume, buffer bound and overflow count. **Gambatte score recorded** (decision 7) with its runner: digit decoding and the identical-samples rule |
-| **A4 DMG wave-RAM access while CH3 plays** (decision 5) | The DMG read, write and retrigger-corruption rules | **Blargg 09, 10, 12**; the Gambatte score does not fall. Droppable |
-| **A5 frontend audio pipeline (pure)** | Fixed-ratio conversion, the high-pass filter, the volume and mute gain, and the queue pacer (decisions 3 and 4) | Tests in the `Pacer` style:<br>- exactly 48,000 outputs per 1,048,576 inputs over simulated hours;<br>- the queue pacer runs frames up to the target and never more than the target's worth after a stall, and its wake time is right;<br>- constant input settles to 0 after the HPF;<br>- silence in gives silence out;<br>- volume 0 and mute give exact zeros, and the gain rises with the volume |
-| **A6 SDL3 audio and the pacing switch** | Open the default device; audio-paced loop; timer fallback with no device or a lost device; pause and resume clearing the stream; no device → notice and silent play | Manual: a 10-minute run with underruns, queue range and frames per second printed at session end, like frames per second today; the same with audio disabled, on the timer. No automated test of SDL itself |
-| **A7 repeatable audio checks and listening review** | Headless renders of the pinned games' sample streams (MaxPirate, Tobu Tobu Girl, Renegade Rush) with scripted input; the listening checklist | Each render is non-silent, below clipping and hash-pinned as a change detector (not a correctness claim); optional WAVs under `target/` for listening. **The user's listening review** (below) |
-| **A8 settings file** | Where settings live, the format, reading and writing (decision 10) | Pure tests: round trips, defaults, unknown keys, invalid files never overwritten until a change, atomic writes as with saves |
-| **A9 volume, mute and fullscreen** | Volume steps and mute with on-screen notices, persisted; F11 | Tests for the pure logic; a manual checklist |
-| **A10 key remapping** | The in-window remap screen; bindings persisted; conflicts handled | Pure tests of the binding table (one key per button, reassigning moves it, defaults restore); manual checklist |
-| **A11 gamepad** | SDL3 gamepads, connecting and disconnecting while running, default layout, remappable in A10's screen | Pure tests of the mapping; manual: the user's (or friends') controllers |
-| **A12 README** | Keys, gamepads, settings, saves, supported cartridges, limits | Review; followed on a clean machine at A14 |
-| **A13 compatibility survey and report** | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
-| **A14 packaging, release and the M7 review** | MIT `LICENSE`, notices, changelog, release zip, tag `v0.1.0`, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
+| **A1 registers and power** [#103](https://github.com/Lorithan/gameboy-emu/issues/103) | `Apu` owned by Bus; FF10-FF26 and FF30-FF3F mapped with read masks; power off/on; DMG length writes while off; post-boot values (decision 9). Triggering only sets the NR52 status bit when the DAC is on | Local tests: every register's mask, power clearing, writes ignored while off, wave RAM untouched by power. Three existing tests that treat FF10/FF3F as unmapped are migrated. Every existing fixture's M-cycle count and output identical, or each change explained |
+| **A2 DIV-APU, length, envelope, sweep** [#104](https://github.com/Lorithan/gameboy-emu/issues/104) | DIV bit 4 falling edges (counting, DIV write, STOP); the 8-step sequence; length timers with their trigger and extra-clock rules; envelope; CH1 sweep with its negate and overflow rules (decisions 1 and 6) | An independent model of the event schedule and each unit, including DIV writes at every phase. **both SameSuite ROMs and Gambatte's 36 screen ROMs on DIV, NR52 and counter timing** (runner with digit decoding built here) |
+| **A3 waveforms, mixing and sample output** [#105](https://github.com/Lorithan/gameboy-emu/issues/105) | Duty generators, CH3 playback from wave RAM, the CH4 LFSR, DACs, NR51/NR50 mixing, the bounded sample buffer and its `System` method (decision 2) | Exact sample-stream tests: periods in M-cycles, duty patterns, nibble order and CH3 shifts, LFSR sequences against an independent model, DAC on/off levels, panning and volume, buffer bound and overflow count. **Gambatte's 89 audio ROMs** (decision 7): A2's 38 counter-timing ones and A3's 51 duty and position ones, judged by the identical-samples rule |
+| **A4 DMG wave-RAM access while CH3 plays** [#106](https://github.com/Lorithan/gameboy-emu/issues/106) (decision 5) | The DMG read, write and retrigger-corruption rules | **Gambatte's 14 FF30 ROMs**; the earlier Gambatte passes stay passing. Droppable |
+| **A5 frontend audio pipeline (pure)** [#107](https://github.com/Lorithan/gameboy-emu/issues/107) | Fixed-ratio conversion, the high-pass filter, the volume and mute gain, and the queue pacer (decisions 3 and 4) | Tests in the `Pacer` style:<br>- exactly 48,000 outputs per 1,048,576 inputs over simulated hours;<br>- the queue pacer runs frames up to the target and never more than the target's worth after a stall, and its wake time is right;<br>- constant input settles to 0 after the HPF;<br>- silence in gives silence out;<br>- volume 0 and mute give exact zeros, and the gain rises with the volume |
+| **A6 SDL3 audio and the pacing switch** [#108](https://github.com/Lorithan/gameboy-emu/issues/108) | Open the default device; audio-paced loop; timer fallback with no device or a lost device; pause and resume clearing the stream; no device → notice and silent play | Manual: a 10-minute run with underruns, queue range and frames per second printed at session end, like frames per second today; the same with audio disabled, on the timer. No automated test of SDL itself |
+| **A7 repeatable audio checks and listening review** [#109](https://github.com/Lorithan/gameboy-emu/issues/109) | Headless renders of the pinned games' sample streams (MaxPirate, Tobu Tobu Girl, Renegade Rush) with scripted input; the listening checklist | Each render is non-silent, below clipping and hash-pinned as a change detector (not a correctness claim); optional WAVs under `target/` for listening. **The user's listening review** (below) |
+| **A8 settings file** [#110](https://github.com/Lorithan/gameboy-emu/issues/110) | Where settings live, the format, reading and writing (decision 10) | Pure tests: round trips, defaults, unknown keys, invalid files never overwritten until a change, atomic writes as with saves |
+| **A9 volume, mute and fullscreen** [#111](https://github.com/Lorithan/gameboy-emu/issues/111) | Volume steps and mute with on-screen notices, persisted; F11 | Tests for the pure logic; a manual checklist |
+| **A10 key remapping** [#112](https://github.com/Lorithan/gameboy-emu/issues/112) | The in-window remap screen; bindings persisted; conflicts handled | Pure tests of the binding table (one key per button, reassigning moves it, defaults restore); manual checklist |
+| **A11 gamepad** [#113](https://github.com/Lorithan/gameboy-emu/issues/113) | SDL3 gamepads, connecting and disconnecting while running, default layout, remappable in A10's screen | Pure tests of the mapping; manual: the user's (or friends') controllers |
+| **A12 README** [#114](https://github.com/Lorithan/gameboy-emu/issues/114) | Keys, gamepads, settings, saves, supported cartridges, limits | Review; followed on a clean machine at A14 |
+| **A13 compatibility survey and report** [#115](https://github.com/Lorithan/gameboy-emu/issues/115) | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
+| **A14 packaging, release and the M7 review** [#116](https://github.com/Lorithan/gameboy-emu/issues/116) | MIT `LICENSE`, notices, changelog, release zip, tag `v0.1.0`, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
 
 Order: A1 → A2 → A3, then A4 (if kept), A5 → A6 → A7. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
 
@@ -233,7 +241,7 @@ The user listens; the assistant announces every run that plays sound before it s
 ## Repeatable audio checks (the gate's first item)
 
 1. Local unit tests against independent models, with exact integer samples (A1-A4).
-2. The pinned ROMs: Blargg and SameSuite as pass/fail, Gambatte as a score that may not fall (A1-A4).
+2. The pinned ROMs, all licensed: SameSuite, and the 139 Gambatte DMG sound tests gating the slice that owns each (A2-A4).
 3. Frontend pipeline tests: rate exactness, rate control, filter and silence (A5).
 4. Hash-pinned headless renders of the pinned games (A7). These are change detectors.
 5. Session-end counters from the frontend (A6): underruns, queue range, frames per second.
