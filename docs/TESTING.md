@@ -1,6 +1,6 @@
 # Testing and ROM evidence
 
-Latest fixture-inclusive regression, #100 G6 MBC2 on 2026-12-05: **891 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 804 and ignores 87. Formatting and workspace-wide strict Clippy pass. All sixteen checksum-gated fixture scripts pass: the new run-mooneye-mbc2.ps1 passes all seven Mooneye MBC2 ROMs, and every other outcome and M-cycle count is identical to G5 ([G6](tasks/MAPPERS.md#g6-result-2026-12-05)). Earlier: [G5](tasks/MAPPERS.md#g5-result-2026-12-05) (frontend only, identical to G4b), [G4b](tasks/MAPPERS.md#g4b-result-2026-12-03) (identical to G4), [G4](tasks/MAPPERS.md#g4-result-2026-12-02) (the new run-mbc3-rtc.ps1: Mealybug mbc3_rtc and rtc3test), [G3](tasks/MAPPERS.md#g3-result-2026-12-01) (every Mooneye count 1,523 M-cycles above G2 from serial reporting), [G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01), [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
+Latest fixture-inclusive regression, #101 G7 and the M6 review on 2026-12-05: **898 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 805 and ignores 93. Formatting and workspace-wide strict Clippy pass. All seventeen checksum-gated fixture scripts pass, including the new run-mbc3-clock-software.ps1 (totp-gb). Against `52e6299`, before M6, every Mooneye ROM that existed then still passes exactly 1,523 M-cycles later (G3's serial reporting), and dmg-acid2, the demo ROMs and Tobu Tobu Girl are identical ([G7](tasks/MAPPERS.md#g7-software-2026-12-05-101), [M6 review](M6_COMPLETION_REVIEW.md)). Earlier: [G6](tasks/MAPPERS.md#g6-result-2026-12-05) (the new run-mooneye-mbc2.ps1), [G5](tasks/MAPPERS.md#g5-result-2026-12-05) (frontend only, identical to G4b), [G4b](tasks/MAPPERS.md#g4b-result-2026-12-03) (identical to G4), [G4](tasks/MAPPERS.md#g4-result-2026-12-02) (the new run-mbc3-rtc.ps1: Mealybug mbc3_rtc and rtc3test), [G3](tasks/MAPPERS.md#g3-result-2026-12-01) (every Mooneye count 1,523 M-cycles above G2 from serial reporting), [G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01), [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
 
 ## Frontend F5: opening a ROM from the window (#89)
 
@@ -228,7 +228,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-An ordinary fixture-free checkout explicitly ignores 87 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
+An ordinary fixture-free checkout explicitly ignores 93 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-reg-f.ps1
@@ -243,6 +243,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mb
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mbc5.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc1-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-software.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-clock-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc5-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-rtc.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-dmg-acid2.ps1

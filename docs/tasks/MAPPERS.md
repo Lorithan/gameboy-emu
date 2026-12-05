@@ -814,6 +814,33 @@ SaveFile::tick(&mut self, cartridge: &Cartridge, now: Instant, wall: SystemTime)
 - **No software check:** no MBC2 homebrew exists (decision 1).
 - **G6 is complete, and with it every M6 implementation slice.** Next: G7 ([#101](https://github.com/Lorithan/gameboy-emu/issues/101)), software and the M6 review.
 
+## G7 software (2026-12-05, [#101](https://github.com/Lorithan/gameboy-emu/issues/101))
+
+The issue asks for at least one MBC3 and one MBC5 game with RAM and a battery, and one MBC3 game with the clock:
+- **MBC3+RAM+BATTERY:** Adjustris v1.1, pinned in G1, three smoke tests.
+- **MBC5+RAM+BATTERY:** Renegade Rush v1.0, pinned in G2, four smoke tests.
+- **MBC3+TIMER+RAM+BATTERY:** **totp-gb**, pinned here.
+
+**totp-gb** (MIT), pinned in [mbc3-clock-software.json](../../tests/fixtures/mbc3-clock-software.json) at repository commit `d088fc1`:
+- **What it is:** a TOTP authenticator. Its time is a base UNIX time in SRAM plus the MBC3 clock's elapsed seconds, latched and read from S, M, H, DL and DH bit 0. So the code it shows depends on nothing but what it reads from our clock, and any authenticator can confirm it.
+- **The ROMs** are the author's committed builds, and the Homebrew Hub's copy is the same blob. **totp-gb-test.gb** re-seeds SRAM at every boot with a known account and base time; it was committed with the last source change, which only adds that seed. **totp-gb.gb** is the release build. LICENSE, README and the author's table of 720 expected codes (`tests/expected_codes.lua`) match their blobs at the pinned commit. The Hub entry predates this: when the candidates were listed, the repository had no release, so the Hub copy would have been pinned.
+- **Seven tests** in `tests/mbc3_clock_software.rs`, run by `tests/scripts/run-mbc3-clock-software.ps1` after it checks all five hashes:
+  - **The reference:** an in-test RFC 6238 TOTP (SHA-1, HMAC, base32), checked against the RFC's vectors, FIPS 180's "abc", the source's comment (283711 at the base time) and all 720 codes in the author's table. It is the only test here that runs without fixtures.
+  - **The seed:** after a fresh boot, SRAM holds exactly storage.c's layout (magic, count, the base time big-endian, "Test", the secret), after exactly 62 writes, and the clock was only read.
+  - **The clock through every register:** 12 clocks loaded before boot (fresh; seconds; minutes; 5:59; one day; day 200; the last window of day 255; day 256, DH bit 0; days 300 and 511; two odd times), then a fresh clock running on to 20 s and 45 s, and a clock ticking from day 255 into day 256. The code is read from the frame (tile row 4, columns 2-8) and must equal the table's code, or the TOTP's past six hours. Every observation must agree on one glyph per character, every digit must appear at least twice, and there must be exactly eleven glyphs, so a wrong code anywhere is a conflict.
+  - **Halting:** with DH bit 6 set, the code and the registers stay put for 15 seconds.
+  - **`System::advance_clock`** while the game runs: an hour, to the table's last window, just past it, a year, and past day 511, where the counter wraps and sets the carry. The game ignores DH bit 7, so its time goes back 512 days, and the code follows.
+  - **The release build:** a blank save gets exactly `AA 55` and a zero count and time (7 writes), then the welcome screen waits for a button with nothing more written.
+- **Timing found on the way:** the game takes about 45 frames to hash a new window's code. The checks allow 120 frames, and the running checks are placed so that a clock at twice or half the speed lands in another window.
+- **Breaks:** in a scratch worktree, **all 8 core clock breaks fail at least one test**: DH bit 0 or DL not read, hours read as minutes, a latch that never copies, a clock that never ticks, one at double speed, halting ignored, and a day counter that wraps at 256. Double speed and the wrap at 256 first survived. The redraw delay hid the first, and no case ticked across day 256 for the second. The running and day-256 checks above were added for them.
+- **Time:** about 10 s in release; 73 s in a debug `--include-ignored` run.
+- **Manual (pending):** the user runs `totp-gb.gb` in the window, sets the time, adds an account that a phone authenticator also has, and compares the codes, then again after quitting, waiting and relaunching. I'll say before anything opens the window.
+
+**Regression (2026-12-05):**
+- `cargo test --workspace --all-features --no-fail-fast -- --include-ignored` passes **898, zero failed, zero ignored**. Without fixtures, 805 pass and 93 are ignored.
+- fmt and workspace-wide strict Clippy pass.
+- All seventeen fixture scripts pass. The 54 Mooneye ROMs that existed at `52e6299` all still pass, each exactly 1,523 M-cycles above its count there; that is G3's serial reporting, and nothing else moved them. dmg-acid2, the demo ROMs and Tobu Tobu Girl give output identical to `52e6299`. A single-threaded run of the Mooneye runner was used for the comparison, because the scripts' parallel output can cut lines.
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.
