@@ -249,3 +249,69 @@ The user listens; the assistant announces every run that plays sound before it s
 ## Existing limits carried in
 
 From the M6 review: no APU (this milestone); skipping the boot ROM; the scanline renderer and unmodelled DMG quirks; [#78](https://github.com/Lorithan/gameboy-emu/issues/78); the M3 limits; the clock limits; the mapper exclusions; and RAM starting as zeros.
+
+## A1 test contract (proposed 2026-12-05, [#103](https://github.com/Lorithan/gameboy-emu/issues/103))
+
+**Names:** none beyond what exists. The tests use only `Bus::read`, `Bus::write` and `Bus::advance_mcycle`. How the `Apu` holds its registers, and the module layout under `memory/apu.rs`, are the user's choice within the proposed architecture.
+
+**Behaviour pinned** (Pan Docs `bff7a25`: Audio Registers for each field's access type; Power Up Sequence for the post-boot reads; decisions 6 and 9):
+- **Mapping:** FF10-FF14, FF16-FF1E, FF20-FF26 and wave RAM FF30-FF3F belong to the APU. FF15, FF1F and FF27-FF2F read `FF` and ignore writes, whether the APU is on or off. No APU write changes any address outside FF10-FF3F, or the timer.
+- **Reads:** stored bits OR the bits that always read 1 (unused and write-only bits). The post-boot table's own values confirm the rule: NR13 reads `FF`, NR30 `7F`, NR32 `9F`.
+
+  | | FF10 | FF11 | FF12 | FF13 | FF14 | FF16 | FF17 | FF18 | FF19 | FF1A | FF1B | FF1C | FF1D | FF1E | FF20 | FF21 | FF22 | FF23 | FF24 | FF25 | FF26 |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Always 1 | `80` | `3F` | `00` | `FF` | `BF` | `3F` | `00` | `FF` | `BF` | `7F` | `FF` | `9F` | `FF` | `BF` | `FF` | `00` | `00` | `BF` | `00` | `00` | `70` |
+  | Post-boot | `80` | `BF` | `F3` | `FF` | `BF` | `3F` | `00` | `FF` | `BF` | `7F` | `FF` | `9F` | `FF` | `BF` | `FF` | `00` | `00` | `BF` | `77` | `F3` | `F1` |
+
+- **NR52:** bit 7 is power. Bits 0-3 report CH1-CH4 and ignore writes.
+- **Wave RAM:** starts as zeros (decision 9). It is readable and writable whether the APU is on or off, and power never changes it. A1 tests touch it only while CH3 is off; A4 owns access while CH3 plays.
+- **Power off** (an NR52 write with bit 7 clear, while on): every register FF10-FF25 is cleared, so each reads its always-1 bits, and every channel turns off (NR52 reads `70`).
+- **While off:** every write to FF10-FF25 is ignored as far as reads show: NR11's and NR21's duty bits are not written. On DMG the length bits of NR11/NR21/NR31/NR41 *are* written while off, but A1 cannot observe them; A2's tests pin that half.
+- **Power on** (bit 7 set, while off): registers stay cleared and every channel stays off (NR52 `F0`). An NR52 write with bit 7 set while already on changes nothing.
+- **Channels:**
+  - A DAC is on when NRx2 & `F8` ≠ 0 (CH1, CH2, CH4), or NR30 bit 7 is set (CH3).
+  - Writing NRx4 with bit 7 set turns the channel on if its DAC is on. Otherwise it does nothing. Other bits never trigger.
+  - Turning a DAC off turns its channel off at once. Turning it back on does not; only a trigger does.
+  - Post-boot, CH1 is on.
+- **Time:** with length disabled and NR10 = 0, advancing the Bus changes no register and no channel bit. This stays true through A2 and A3.
+
+**Tests** (15 new, `src/memory/tests/apu_registers.rs`; expected values literal, never from production code):
+- post-boot reads, twice, with wave RAM zeros and the unmapped addresses;
+- every register × every value reads back with its always-1 bits, and changes no other register;
+- NR52's always-1 bits and read-only channel bits, on and off;
+- power off by `00`, `0F` and `7F` from all registers written and all four channels on, then power on;
+- every register × every value ignored while off, then power on with nothing landed;
+- NR52 bit 7 set while on changes nothing;
+- wave RAM: every value at every address; a pattern survives power off, is rewritten while off and survives power on;
+- register writes (with CH3's DAC kept off) never change wave RAM;
+- triggers against every DAC value for each channel (all 256 NRx2 or NR30 values);
+- NRx4 without bit 7 never triggers;
+- turning each DAC off turns only its channel off; DAC on again is not a trigger; another DAC-on value keeps the channel on;
+- post-boot CH1 follows its DAC;
+- 40,000 M-cycles with all four channels on change nothing;
+- unmapped addresses and APU writes, each against a full 64 KiB snapshot and the timer.
+
+Every test that triggers keeps length disabled and NR10 at 0, so A2's length, sweep and envelope rules cannot change what they observe.
+
+**Migrated** (they assumed FF10-FF3F was unmapped):
+- `memory::tests`: the interrupt-register alias test now uses FF27 instead of FF10. The unimplemented-address test skips the 37 APU addresses but still checks FF15, FF1F and FF27-FF2F. The full-address routing test expects the post-boot APU reads.
+- `memory::tests::lcd_registers`: the gap test uses FF2F instead of FF3F.
+- `system::tests::interrupt_entry`: the expected-memory model learns NR10 (a push into FF10 stores the byte and reads bit 7 as 1).
+- `system::tests::reti`: SP = FF0F now pops its high byte from NR10 (`12` reads `92`), so the target is `92F4`.
+- `tests/ldh_transfers.rs`: LDH to FF10-FF3F expects the APU's read rules, including NR52 powering off and on.
+
+Against the current core, 12 of the 15 new tests fail. The time, unmapped and isolation tests pass vacuously, because every address reads `FF`.
+
+**Validation:**
+- A throwaway reference in a scratch worktree passes the whole workspace: **913 passed, 0 failed** with `--include-ignored` (898 + 15). Without fixtures it passes 820 and ignores 93. fmt and strict Clippy are clean.
+- **Every fixture output is identical to `main`:** all seventeen scripts pass, and every M-cycle count, frame result and smoke-test line matches a single-threaded run of `aab8127` once paths and timings are removed. That includes the games that write sound registers (MaxPirate, GB Snake, Tobu Tobu Girl, Adjustris, Renegade Rush, totp-gb). The user's implementation should reproduce this; any difference must be explained.
+- **33 of 34 deliberate breaks fail at least one test, and none fails only by not compiling.** They covered:
+  - **read masks:** NR10, NR11 length bits, NR14 length enable, NR30, NR32, NR41, NR52 bits 4-6;
+  - **NR52:** writable channel bits, no power off, a write with bit 7 clear powering on while off, NR52 writes not routed;
+  - **power:** registers or channels kept at power off, writes accepted while off, NR11 and NR21 written whole while off, triggers accepted while off, power on while on clearing registers, wave RAM cleared by power or unwritable while off;
+  - **channels:** a trigger ignoring the DAC, the CH1 DAC from bits 4-7 only, NRx2 or NR30 DAC off keeping the channel on, CH3 triggering whatever NR30 holds, DAC on re-enabling CH1, CH3 and CH4 bits swapped, time clearing the channel bits;
+  - **post-boot:** CH1 off, NR50 `00`, wave RAM `FF`;
+  - **mapping:** FF27-FF2F aliasing wave RAM, NR21 writes landing in NR11, APU writes leaking into HRAM.
+- **The survivor is equivalent:** mapping FF15 as a register whose bits all read 1 and affect nothing cannot be told apart from leaving it unmapped.
+
+**What A1 proves:** the CPU-visible register file, power and DAC/trigger rules, as Pan Docs states them. It is not hardware evidence: no external ROM gates A1 (decision 8). Gambatte's NR52 tests in A2 are the first external check of these rules.
