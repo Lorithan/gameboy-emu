@@ -746,6 +746,53 @@ SaveFile::tick(&mut self, cartridge: &Cartridge, now: Instant, wall: SystemTime)
 - **Manual check (the user, 2026-12-05):** Pokémon Gold's clock kept time across a pause and across quitting and relaunching.
 - **G5 is complete.** Next: G6 MBC2 ([#100](https://github.com/Lorithan/gameboy-emu/issues/100)).
 
+## G6 test contract (proposed 2026-12-05, [#100](https://github.com/Lorithan/gameboy-emu/issues/100))
+
+**Agreed with the user on 2026-12-05**, before the tests were written:
+- **`load_ram` keeps only the low nibbles on an MBC2 cartridge.** A save from another emulator may set the upper four bits of each byte, and `ram()` must always hold `00`-`0F`, as rule 3 says. The bytes are masked as they are loaded; a save of our own loads unchanged.
+
+**Names:** `CartridgeKind::Mbc2 { battery: bool }`, as proposed in the architecture. How the mapper holds its registers is the user's choice.
+
+**Behaviour pinned** (rules 1-3, checked against the Mooneye sources at the pinned revision):
+- **Header:** types `05` and `06` with ROM codes `00`-`03` and RAM code `00`. Any other ROM or RAM code is `InvalidHeaderCombination`. Only `06` has a battery.
+- **Registers,** anywhere in 0000-3FFF, chosen by address bit 8:
+  - **A8 = 0, RAMG:** any value whose low nibble is `A` enables RAM, and anything else disables it. Unlike MBC5 (decision 4), the upper nibble is ignored: Mooneye `bits_ramg` tries every value.
+  - **A8 = 1, ROMB:** four bits; the upper bits are ignored. 0 becomes 1 *before* the bank is masked to the ROM size, so on a 128 KiB ROM, 8 selects bank 0 (Mooneye `rom_1Mb` expects `1 1 2 3 4 5 6 7 0 1 2 3 4 5 6 7`).
+  - **4000-7FFF:** writes change nothing (Mooneye `bits_unused`).
+  - Both start disabled and at bank 1.
+- **ROM:** 0000-3FFF is always bank 0.
+- **RAM:** 512 cells, addressed by A0-A8, so A000-BFFF repeats every 0x200 bytes. A write stores the low nibble; an enabled read returns `0xF0 | cell`; a disabled read returns `0xFF` and a disabled write is lost.
+- **Save API:** `has_battery` for `06` only; `ram()` and `ram_len()` are 512 for both types, zeroed at start; `load_ram` takes exactly 512 bytes and masks them (agreed above), is not a write, and leaves the registers alone; `ram_writes` counts every write that reaches a cell, through an echo too. `clock()` is `None`.
+- **Frontend:** unchanged. A `06` save is 512 bytes, with no footer, through the C3 path; a `05` has no save file.
+- **Unchanged:** every other mapper and every fixture output.
+
+**Tests** (22 new; the header table tests change):
+- `src/memory/cartridge/tests/mbc2.rs` (14), against an independent model and literal bank numbers: the header's literal cases; the start state; every address in 0000-3FFF choosing RAMG or ROMB by A8; RAMG for every value at four addresses; 22 literal bank numbers including the masked-to-0 cases; every ROMB value against the model; 4000-7FFF writes; four-bit cells; the 0x200 echo; disabled RAM; 4,000 random steps on each of the eight combinations; battery, sizes and no clock; `load_ram` masking and nine refused lengths; `ram_writes`.
+- `src/memory/cartridge/tests.rs`: `05` and `06` join the accepted types, the independent table gains the MBC2 rows, and the accepted count grows by 8.
+- `frontends/sdl/src/saves/tests.rs` (1): a foreign 512-byte save loads as nibbles, is played and flushed as 512 bytes; `05` has no save file; an 8 KiB save is refused and kept.
+- **Seven pinned Mooneye MBC2 ROMs** in `tests/cpu_rom_runner.rs`, with [mooneye-mbc2.json](../../tests/fixtures/mooneye-mbc2.json) and [run-mooneye-mbc2.ps1](../../tests/scripts/run-mooneye-mbc2.ps1). They come from the already-pinned archive, and all fourteen `.gb`/`.sym` hashes were re-checked on 2026-12-05. The three `bits_*` ROMs try every register address, so they get their own M-cycle caps about 20% above their measured passes:
+
+  | ROM | Measured pass (M-cycles) | Cap |
+  | --- | --- | --- |
+  | `bits_ramg` | 6,238,024 | 7,500,000 |
+  | `bits_romb` | 3,271,055 | 4,000,000 |
+  | `bits_unused` | 3,060,389 | 3,700,000 |
+  | `ram` | 497,218 | 1,000,000 (default) |
+  | `rom_512kb`, `rom_1Mb`, `rom_2Mb` | 181,201 each | 1,000,000 (default) |
+
+  In a debug build, the slowest (`bits_ramg`) takes 2.9 s of the 10 s host limit.
+
+**Validation:**
+- A throwaway reference in a scratch worktree passes the whole workspace: **891 passed, 0 failed** with `--include-ignored` (869 + 15 local + 7 Mooneye); without fixtures, **804 passed and 87 ignored**. fmt and strict Clippy are clean. All seven Mooneye ROMs pass through the new script.
+- **30 of 30 deliberate breaks fail at least one local test, and none fails only by not compiling.** The Mooneye ROMs alone catch 19. They covered:
+  - **header:** ROM code 04 accepted, the RAM code ignored, the battery on the wrong type, type 06 left unsupported;
+  - **registers:** A8 inverted, A13 choosing as on MBC1, RAMG exactly `0A` (the MBC5 rule), RAMG never disabling, ROMB with eight or five bits, no 0-to-1 rule, the 0-to-1 rule after the ROM mask, ROMB written from 4000-7FFF, ROMB starting at 0, RAM starting enabled, bank 0 switched by ROMB;
+  - **RAM:** reads without the `F0`, the nibble in the wrong half, writes keeping eight bits, 256 cells, no echo (8 KiB), disabled writes counted, disabled writes stored, disabled reads returning the cell;
+  - **save API:** a load keeping the upper nibbles, a load masking every mapper's RAM, a load expecting 8 KiB, `ram_len` 0, no battery, 8 KiB of RAM at start.
+  - Eleven of them only the local tests catch, among them the header and battery cases, writes keeping eight bits, disabled writes counted, and every save-API break.
+
+**Limit (recorded in decision 1):** no MBC2 homebrew exists, so G6 has no software check.
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.
