@@ -1,6 +1,6 @@
 # Testing and ROM evidence
 
-Latest fixture-inclusive regression, #99 G5 clock saves and wall-clock sync on 2026-12-05: **869 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 789 and ignores 80. Formatting and workspace-wide strict Clippy pass. All fifteen checksum-gated fixture scripts pass with every outcome and M-cycle count identical to G4b; the change is in the frontend apart from a new `Cartridge::ram_len` accessor ([G5](tasks/MAPPERS.md#g5-result-2026-12-05)). Earlier: [G4b](tasks/MAPPERS.md#g4b-result-2026-12-03) (identical to G4), [G4](tasks/MAPPERS.md#g4-result-2026-12-02) (the new run-mbc3-rtc.ps1: Mealybug mbc3_rtc and rtc3test), [G3](tasks/MAPPERS.md#g3-result-2026-12-01) (every Mooneye count 1,523 M-cycles above G2 from serial reporting), [G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01), [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
+Latest fixture-inclusive regression, #100 G6 MBC2 on 2026-12-05: **891 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 804 and ignores 87. Formatting and workspace-wide strict Clippy pass. All sixteen checksum-gated fixture scripts pass: the new run-mooneye-mbc2.ps1 passes all seven Mooneye MBC2 ROMs, and every other outcome and M-cycle count is identical to G5 ([G6](tasks/MAPPERS.md#g6-result-2026-12-05)). Earlier: [G5](tasks/MAPPERS.md#g5-result-2026-12-05) (frontend only, identical to G4b), [G4b](tasks/MAPPERS.md#g4b-result-2026-12-03) (identical to G4), [G4](tasks/MAPPERS.md#g4-result-2026-12-02) (the new run-mbc3-rtc.ps1: Mealybug mbc3_rtc and rtc3test), [G3](tasks/MAPPERS.md#g3-result-2026-12-01) (every Mooneye count 1,523 M-cycles above G2 from serial reporting), [G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01), [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
 
 ## Frontend F5: opening a ROM from the window (#89)
 
@@ -228,7 +228,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-An ordinary fixture-free checkout explicitly ignores 80 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
+An ordinary fixture-free checkout explicitly ignores 87 external tests; ignored is not passed. With locally supplied pinned fixtures, run checksum-gated scripts:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-reg-f.ps1
@@ -239,6 +239,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-cp
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-oam-dma.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-serial.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mbc1.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mbc2.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mooneye-mbc5.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc1-software.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scripts/run-mbc3-software.ps1

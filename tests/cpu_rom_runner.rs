@@ -416,6 +416,73 @@ fn mooneye_mbc5_rom_64mb() {
     run_cpu_fixture("emulator-only/mbc5/rom_64Mb.gb");
 }
 
+// #100 G6: pinned Mooneye MBC2 ROMs (tests/fixtures/mooneye-mbc2.json). The
+// three bits_* ROMs try every register address, so they run past the shared
+// 1,000,000 M-cycle cap; each gets its own, about 20% above its measured
+// pass (2026-12-05, scratch reference).
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc2.ps1"]
+fn mooneye_mbc2_bits_ramg() {
+    // Passes at 6,238,024 M-cycles.
+    run_cpu_fixture_within(
+        "emulator-only/mbc2/bits_ramg.gb",
+        Limits {
+            mcycles: 7_500_000,
+            ..runner::MOONEYE_LIMITS
+        },
+    );
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc2.ps1"]
+fn mooneye_mbc2_bits_romb() {
+    // Passes at 3,271,055 M-cycles.
+    run_cpu_fixture_within(
+        "emulator-only/mbc2/bits_romb.gb",
+        Limits {
+            mcycles: 4_000_000,
+            ..runner::MOONEYE_LIMITS
+        },
+    );
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc2.ps1"]
+fn mooneye_mbc2_bits_unused() {
+    // Passes at 3,060,389 M-cycles.
+    run_cpu_fixture_within(
+        "emulator-only/mbc2/bits_unused.gb",
+        Limits {
+            mcycles: 3_700_000,
+            ..runner::MOONEYE_LIMITS
+        },
+    );
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc2.ps1"]
+fn mooneye_mbc2_ram() {
+    run_cpu_fixture("emulator-only/mbc2/ram.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc2.ps1"]
+fn mooneye_mbc2_rom_512kb() {
+    run_cpu_fixture("emulator-only/mbc2/rom_512kb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc2.ps1"]
+fn mooneye_mbc2_rom_1mb() {
+    run_cpu_fixture("emulator-only/mbc2/rom_1Mb.gb");
+}
+
+#[test]
+#[ignore = "Requires pinned ROMs; verify hashes with tests/scripts/run-mooneye-mbc2.ps1"]
+fn mooneye_mbc2_rom_2mb() {
+    run_cpu_fixture("emulator-only/mbc2/rom_2Mb.gb");
+}
+
 // #79: pinned Mooneye HALT/EI/DI/interrupt-entry ROMs
 // (tests/fixtures/mooneye-cpu-interrupts.json).
 

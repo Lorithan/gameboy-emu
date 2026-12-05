@@ -7,6 +7,7 @@ use crate::memory::cartridge::{
 pub(super) enum Mapper {
     RomOnly,
     Mbc1(Mbc1),
+    Mbc2(Mbc2),
     Mbc3(Mbc3),
     Mbc5(Mbc5),
 }
@@ -16,6 +17,7 @@ impl Mapper {
         match self {
             Mapper::RomOnly => {}
             Mapper::Mbc1(m) => m.write(addr, value),
+            Mapper::Mbc2(m) => m.write(addr, value),
             Mapper::Mbc3(m) => m.write(addr, value),
             Mapper::Mbc5(m) => m.write(addr, value),
         }
@@ -25,6 +27,7 @@ impl Mapper {
         match self {
             Mapper::RomOnly => addr as usize,
             Mapper::Mbc1(m) => m.rom_offset(addr, banks),
+            Mapper::Mbc2(m) => m.rom_offset(addr, banks),
             Mapper::Mbc3(m) => m.rom_offset(addr, banks),
             Mapper::Mbc5(m) => m.rom_offset(addr, banks),
         }
@@ -34,6 +37,7 @@ impl Mapper {
         match self {
             Mapper::RomOnly => 0xFF,
             Mapper::Mbc1(m) => m.read_ram(addr, ram),
+            Mapper::Mbc2(m) => m.read_ram(addr, ram),
             Mapper::Mbc3(m) => m.read_ram(addr, ram),
             Mapper::Mbc5(m) => m.read_ram(addr, ram),
         }
@@ -43,6 +47,7 @@ impl Mapper {
         match self {
             Mapper::RomOnly => false,
             Mapper::Mbc1(m) => m.write_ram(addr, value, ram),
+            Mapper::Mbc2(m) => m.write_ram(addr, value, ram),
             Mapper::Mbc3(m) => m.write_ram(addr, value, ram),
             Mapper::Mbc5(m) => m.write_ram(addr, value, ram),
         }
@@ -165,6 +170,65 @@ impl MapperImpl for Mbc1 {
         } else {
             false
         }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Mbc2 {
+    ram_enabled: bool,
+    rom_bank: u8,
+}
+
+impl MapperImpl for Mbc2 {
+    fn write(&mut self, addr: u16, value: u8) {
+        if !matches!(addr, 0x0000..0x4000) {
+            return;
+        }
+
+        if (addr & 0x100) == 0 {
+            self.ram_enabled = (value & 0x0F) == 0x0A
+        } else {
+            self.rom_bank = value & 0x0F;
+        }
+    }
+
+    fn rom_offset(&self, addr: u16, banks: usize) -> usize {
+        let bank = match addr {
+            0x0000..0x4000 => 0,
+            0x4000..0x8000 => {
+                if self.rom_bank == 0 {
+                    1
+                } else {
+                    self.rom_bank as usize
+                }
+            }
+            _ => 0,
+        };
+
+        let bank = bank & (banks - 1);
+
+        offset_from_bank(bank, addr)
+    }
+
+    fn read_ram(&self, addr: u16, ram: &[u8]) -> u8 {
+        if !self.ram_enabled {
+            return 0xFF;
+        }
+
+        let addr = (addr & 0x1FF) as usize;
+
+        ram[addr] | 0xF0
+    }
+
+    fn write_ram(&mut self, addr: u16, value: u8, ram: &mut [u8]) -> bool {
+        if !self.ram_enabled {
+            return false;
+        }
+
+        let addr = (addr & 0x1FF) as usize;
+
+        ram[addr] = value & 0x0F;
+        true
     }
 }
 

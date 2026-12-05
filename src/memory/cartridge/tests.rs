@@ -9,6 +9,7 @@ use std::{
 mod clock_api;
 mod footer;
 mod mbc1;
+mod mbc2;
 mod mbc3;
 mod mbc5;
 mod rtc;
@@ -400,6 +401,12 @@ fn expected_kind(cartridge_type: u8, rom_size: u8, ram_size: u8) -> Expected {
     }
     match (cartridge_type, ram) {
         (0x00, RamSize::None) if rom_size == 0x00 => Expected::Kind(CartridgeKind::RomOnly),
+        // #100 G6: MBC2, ROM codes 00-03 and RAM code 00 only (its 512 cells are
+        // built in).
+        (0x05 | 0x06, RamSize::None) if rom_size <= 0x03 => Expected::Kind(CartridgeKind::Mbc2 {
+            battery: cartridge_type == 0x06,
+        }),
+        (0x05 | 0x06, _) => Expected::Combination,
         (0x01, RamSize::None) => Expected::Kind(CartridgeKind::Mbc1 {
             ram: RamSize::None,
             battery: false,
@@ -448,10 +455,10 @@ fn expected_kind(cartridge_type: u8, rom_size: u8, ram_size: u8) -> Expected {
     }
 }
 
-/// Types accepted after G4: ROM-only, MBC1, MBC3 with and without a clock, and
-/// MBC5 without rumble.
-const ACCEPTED_TYPES: [u8; 12] = [
-    0x00, 0x01, 0x02, 0x03, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x19, 0x1A, 0x1B,
+/// Types accepted after G6: ROM-only, MBC1, MBC2, MBC3 with and without a clock,
+/// and MBC5 without rumble.
+const ACCEPTED_TYPES: [u8; 14] = [
+    0x00, 0x01, 0x02, 0x03, 0x05, 0x06, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x19, 0x1A, 0x1B,
 ];
 
 #[test]
@@ -530,8 +537,8 @@ fn every_ram_size_code_decodes_or_is_rejected_with_its_code() {
 
 #[test]
 fn unsupported_cartridge_types_are_rejected_with_their_code() {
-    // Includes MBC2 until G6 and rumble MBC5
-    // (1C-1E, decision 7).
+    // Includes rumble MBC5 (1C-1E, decision 7) and MBC2 with RAM (#100 G6:
+    // MBC2 is accepted, but only as 05 and 06).
     for code in (0x00..=u8::MAX).filter(|code| !ACCEPTED_TYPES.contains(code)) {
         let error = Header::parse(&header_image(code, 0x00, 0x00)).expect_err("unsupported type");
         assert!(
@@ -657,10 +664,10 @@ fn every_type_size_combination_is_accepted_or_rejected_as_a_combination() {
     // ROM-only 1; MBC1 7; MBC1+RAM and +BATTERY 7 (8 KiB) + 5 (32 KiB) each;
     // MBC3 7; MBC3+RAM and +BATTERY 7 + 7 each; MBC5 9; MBC5+RAM and
     // +BATTERY 9 for each of four RAM sizes; MBC3+TIMER+BATTERY 7 and
-    // MBC3+TIMER+RAM+BATTERY 7 + 7.
+    // MBC3+TIMER+RAM+BATTERY 7 + 7; MBC2 and MBC2+BATTERY 4 each.
     assert_eq!(
         accepted,
-        1 + 7 + 2 * (7 + 5) + 7 + 2 * (7 + 7) + 9 + 2 * (9 * 4) + 7 + (7 + 7)
+        1 + 7 + 2 * (7 + 5) + 7 + 2 * (7 + 7) + 9 + 2 * (9 * 4) + 7 + (7 + 7) + 2 * 4
     );
 }
 

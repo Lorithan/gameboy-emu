@@ -793,6 +793,27 @@ SaveFile::tick(&mut self, cartridge: &Cartridge, now: Instant, wall: SystemTime)
 
 **Limit (recorded in decision 1):** no MBC2 homebrew exists, so G6 has no software check.
 
+## G6 result (2026-12-05)
+
+- **Agreed** by the user implementing against the contract as written.
+- **Implemented by the user:**
+  - **Header:** `CartridgeKind::Mbc2 { battery }`, with one arm each for `05` and `06` (RAM code `00`, ROM below 512 KiB) and a fallback that makes any other combination `InvalidHeaderCombination`.
+  - **Mapper:** `Mbc2` holds `ram_enabled` and a four-bit `rom_bank`. Writes to 0000-3FFF go to RAMG when address bit 8 is clear and to ROMB when it is set. The 0-to-1 rule comes before the mask to the ROM's bank count. RAM uses the low nine address bits, stores the low nibble and reads `0xF0 | cell`; disabled RAM reads `FF`, and a disabled write is lost and not counted.
+  - **Cartridge:** 512 bytes of RAM at start, in `load_ram`'s expected size and in `ram_len`; `load_ram` masks loaded bytes to their low nibbles on MBC2 only, after the length check.
+- **Review and the tests caught:**
+  - the register chosen by bit 7 of the *value*, then by bit 7 of the address with RAMG and ROMB swapped, before address bit 8;
+  - RAM reads and writes ignoring `ram_enabled`, and every write counted;
+  - ROMB keeping all eight bits;
+  - ROM code `04` accepted, and a bad RAM code reported as an unsupported type instead of a bad combination;
+  - `load_ram` storing the upper nibbles.
+- **Left as the user wrote it (style, not behaviour):** the 512-byte size is written out three times in `cartridge.rs` rather than named once.
+- **Regression:**
+  - `cargo test --workspace -- --include-ignored` passes **891, zero failed, zero ignored**. Without fixtures, 804 pass and 87 are ignored. Both match the reference.
+  - fmt and workspace-wide strict Clippy pass.
+  - All sixteen fixture scripts pass. The new run-mooneye-mbc2.ps1 passes all seven ROMs with the reference's counts, from 181,201 (`rom_*`) to 6,238,024 M-cycles (`bits_ramg`). Every other outcome and M-cycle count is identical to G5. Parallel output cut two counts off in one run; re-running those two scripts gave the G5 values.
+- **No software check:** no MBC2 homebrew exists (decision 1).
+- **G6 is complete, and with it every M6 implementation slice.** Next: G7 ([#101](https://github.com/Lorithan/gameboy-emu/issues/101)), software and the M6 review.
+
 ## Homebrew candidates
 
 Headers were read from gbdev/database (Homebrew Hub) at `da546b35b9f732177a417701d527d3d9ce1df39d`. Licences come from each game's repository, unless noted. Each is re-verified at pin time against the repository's LICENSE blob, as in C4.

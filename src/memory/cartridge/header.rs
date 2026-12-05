@@ -130,6 +130,9 @@ pub enum CartridgeKind {
         ram: RamSize,
         battery: bool,
     },
+    Mbc2 {
+        battery: bool,
+    },
     Mbc3 {
         ram: RamSize,
         battery: bool,
@@ -173,6 +176,13 @@ impl CartridgeKind {
                 Ok(CartridgeKind::Mbc1 { ram, battery: true })
             }
             (0x00..=0x03, _) => invalid_header,
+            (0x05, RamSize::None) if rom < RomSize::Kib512 => {
+                Ok(CartridgeKind::Mbc2 { battery: false })
+            }
+            (0x06, RamSize::None) if rom < RomSize::Kib512 => {
+                Ok(CartridgeKind::Mbc2 { battery: true })
+            }
+            (0x05 | 0x06, _) => invalid_header,
             (0x0F, RamSize::None) => Ok(CartridgeKind::Mbc3 {
                 ram,
                 battery: true,

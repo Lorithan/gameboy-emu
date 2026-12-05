@@ -68,7 +68,7 @@ impl Drop for ScratchDirectory {
     }
 }
 
-/// A 32 KiB cartridge (MBC1 or MBC3) of the given type and RAM code.
+/// A 32 KiB cartridge (MBC1, MBC2, MBC3 or MBC5) of the given type and RAM code.
 fn cartridge(cartridge_type: u8, ram_code: u8) -> Cartridge {
     let mut rom = vec![0; 0x8000];
     rom[0x0147] = cartridge_type;
@@ -459,6 +459,55 @@ fn mbc5_saves_use_the_same_path_unchanged() {
         other => panic!("expected WrongSize, got {other:?}"),
     }
     assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x1_0000));
+}
+
+/// #100 G6: MBC2+BATTERY saves its 512 four-bit cells through the C3 path
+/// unchanged (docs/tasks/MAPPERS.md, "G6 test contract"); MBC2 without a
+/// battery has no save file.
+#[test]
+fn mbc2_saves_use_the_same_path_unchanged() {
+    let dir = ScratchDirectory::create();
+    fs::write(dir.save(), save_bytes(0x200)).unwrap();
+    let mut no_battery = cartridge(0x05, 0x00);
+    let opened = SaveFile::open(&dir.rom(), &mut no_battery);
+    assert!(matches!(opened, Ok(None)), "type 05: {opened:?}");
+    assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x200));
+
+    // A save from another emulator, upper nibbles set: load, play, flush.
+    let dir = ScratchDirectory::create();
+    let data = save_bytes(0x200);
+    assert!(data.iter().any(|&byte| byte & 0xF0 != 0));
+    fs::write(dir.save(), &data).unwrap();
+    let mut mbc2 = cartridge(0x06, 0x00);
+    let mut save = open(&dir, &mut mbc2);
+    let cells: Vec<u8> = data.iter().map(|&byte| byte & 0x0F).collect();
+    assert!(mbc2.ram() == cells.as_slice(), "loaded as nibbles");
+    mbc2.write(0x0000, 0x0A);
+    assert_eq!(mbc2.read(0xA1FF), 0xF0 | cells[0x1FF]);
+    mbc2.write(0xBFFF, !cells[0x1FF]); // the last cell, through its last echo
+    save.flush(&mbc2, wall()).unwrap();
+    let written = fs::read(dir.save()).unwrap();
+    assert_eq!(written, mbc2.ram());
+    assert_eq!(written.len(), 0x200, "no footer");
+    assert_eq!(written[0x1FF], !cells[0x1FF] & 0x0F);
+    assert!(written[..0x1FF] == cells[..0x1FF]);
+    assert!(!dir.temp().exists());
+
+    // An 8 KiB save is the wrong size: refused and kept.
+    let dir = ScratchDirectory::create();
+    fs::write(dir.save(), save_bytes(0x2000)).unwrap();
+    let mut mbc2 = cartridge(0x06, 0x00);
+    match SaveFile::open(&dir.rom(), &mut mbc2) {
+        Err(OpenError::WrongSize(error)) => assert_eq!(
+            error,
+            RamLengthError {
+                actual: 0x2000,
+                expected: 0x200
+            }
+        ),
+        other => panic!("expected WrongSize, got {other:?}"),
+    }
+    assert_eq!(fs::read(dir.save()).unwrap(), save_bytes(0x2000));
 }
 
 #[test]
