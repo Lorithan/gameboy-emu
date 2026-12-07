@@ -497,3 +497,77 @@ The user's implementation is in `src/memory/apu.rs`, with the DIV-APU edge detec
   - NRx4 writes ignored a pending skip.
 - **Test added during implementation:** `apu_writes_in_the_last_m_cycle_before_the_div_counter_wraps_are_accepted`. A review found that the look-ahead could overflow `u16` at counter 0xFFFC, which panics in debug builds. The test writes APU registers at that phase. It fails with "attempt to add with overflow" against an unwrapped add in a scratch copy, and passes on the user's code. The power-on result at that phase (2,047 mod 2,048) stays unpinned.
 - **Not yet modelled, owned by later slices:** the sweep (A2b, [#117](https://github.com/Lorithan/gameboy-emu/issues/117), which must also tell a skip from starting one step in) and the envelope (A3).
+
+## A2b test contract (proposed 2026-12-07, [#117](https://github.com/Lorithan/gameboy-emu/issues/117))
+
+**Names:** none beyond what exists.
+- The tests use `Bus::read`, `Bus::write` and `Bus::advance_mcycle`, and observe only NR52 bit 0.
+- How the sweep keeps its timer, shadow period and negate flag is the user's choice.
+- **Proposed, not agreed: a per-M-cycle APU hook.** The one-M-cycle overflow delay below needs the APU to act on an M-cycle with no DIV-APU event. The reference calls `Apu::advance_mcycle()` at the start of `Bus::advance_mcycle`, before the timer ticks, and it applies an overflow left pending by the previous M-cycle's event. A3 needs the same hook to run the channels, so A2b adds it early. Where it goes and what it is called are the user's choice.
+
+**Behaviour pinned.** Sources: Pan Docs (Audio Details: Pulse channel with sweep; Obscure Behavior) and Gambatte's four `ch1_init_reset_sweep_counter_timing_nr52` ROMs. SameBoy `Core/apu.c` (MIT) was read for the timing.
+- **When the sweep is clocked:** on DIV-APU steps 2 and 6. After an aligned power-on these are events 3, 7, 11, ...; after a skipped power-on they are one event later. A DIV write that makes an event on step 2 or 6 clocks the sweep too.
+- **Trigger:**
+  - The period is copied into the shadow period, and the sweep timer is loaded with the pace, or with 8 if the pace is 0.
+  - The sweep is enabled if the pace or the shift is non-zero.
+  - The negate flag (below) is cleared.
+  - If the shift is non-zero, the calculation and overflow check run at once. An overflow turns CH1 off.
+- **The calculation:** the shadow period, plus or minus (negate, NR10 bit 3) the shadow shifted right by the shift. A result above 0x7FF is an overflow; exactly 0x7FF is not. Negate can never overflow.
+- **A sweep clock:**
+  - The timer counts down. At zero it reloads from NR10's pace, or with 8 if the pace is 0, so a pace written meanwhile waits for that reload.
+  - At the reload, if the sweep is enabled and the pace is non-zero, the calculation runs. An overflow turns CH1 off.
+  - Without an overflow and with a non-zero shift, the result is written to the shadow and to the period, and the calculation runs again on it, again only to check for overflow. With shift 0, nothing is written back.
+- **The overflow delay:**
+  - With shift 0, an overflow at a sweep clock turns CH1 off one M-cycle after the event: NR52 still shows it on after the event's M-cycle and off after the next (Gambatte `_nr52_1` and `_2`).
+  - With a non-zero shift, hardware calculates for longer. SameBoy models it as the shift plus one or two M-cycles, and no pinned DMG test measures it. The tests only require CH1 on just before the event and off within 8 M-cycles. That slack also covers the trigger's overflow check.
+- **Negate, then add:** after at least one calculation in negate mode since the trigger (the trigger's own check counts), an NR10 write that clears negate turns CH1 off at once. Clearing it before any such calculation does not.
+- **Open point, not tested:** whether a sweep disabled at the trigger (pace and shift both 0) starts sweeping when NR10 is written later. Pan Docs' enabled flag says no. SameBoy has no such flag and would sweep. No pinned ROM tells them apart.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/memory/tests/apu_sweep.rs`, 17 Bus tests:**
+  - **Timing:**
+    - `an_overflow_at_a_sweep_clock_turns_ch1_off_one_m_cycle_after_the_event`
+    - `sweep_clocks_fall_on_events_3_and_7_of_every_8`
+    - `the_pace_counts_sweep_clocks` (paces 1-7)
+    - `a_pace_written_mid_count_waits_for_the_reload`
+    - `a_trigger_with_pace_zero_waits_eight_sweep_clocks`
+    - `a_reload_with_pace_zero_calculates_nothing_and_waits_eight_sweep_clocks`
+    - `power_on_with_a_skip_moves_the_sweep_clocks_one_event_later` (power-on at 1,022, 1,023 and 1,500, as in A2)
+    - `a_div_write_on_a_sweep_step_clocks_the_sweep`
+  - **The calculation:**
+    - `pace_zero_never_sweeps`
+    - `each_calculation_writes_the_new_period_back_and_checks_the_next_one`
+    - `shift_zero_checks_overflow_but_never_writes_back`
+    - `the_sweep_works_from_the_period_at_the_trigger`
+    - `a_trigger_with_a_nonzero_shift_checks_overflow_at_once` (including exactly 0x7FF)
+    - `negate_never_overflows`
+  - **Negate, then add:**
+    - `clearing_negate_after_a_negate_calculation_turns_ch1_off_at_once`
+    - `clearing_negate_before_any_negate_calculation_keeps_ch1_on`
+    - `a_trigger_forgets_earlier_negate_calculations`
+- **`tests/apu_roms.rs`:** `gambatte_sound_a2b` runs the four ROMs with A2's runner (16 × 17,556 M-cycles, digits read from the screen). The A2 list and the new one share `run_gambatte_list`. The runner self-tests now cover both lists, and so does the manifest check.
+- **`tests/fixtures/gambatte-sound.json`:** the four ROMs are added with their SHA-256 (36 entries). Same source, licence and runner limits as A2; the latest LCD-on of all 36, M-cycle 19,290, already included them. `run-gambatte-sound.ps1` runs both lists.
+
+**What the ROMs check:** each one sets pace 2, add, shift 0 and period 0x700 (which overflows at the first calculation), triggers CH1 and reads NR52 after a timed wait. `_1` and `_2` differ by one `nop`, and on DMG they fall either side of the overflow: on, then off. `_3` and `_4` read 844 M-cycles later and expect off on DMG.
+
+**Against the current core (A2):**
+- 13 of the 17 local tests fail (855 passed, 13 failed, 97 ignored in the workspace). The 4 that pass only require CH1 to stay on.
+- Gambatte A2b passes 1 of 4: `_1`, which expects CH1 on.
+
+**Validation** (a throwaway reference in a scratch worktree on `5f3cd16`, 2026-12-07):
+- **The reference passes everything:**
+  - all 4 A2b Gambatte ROMs, and still all 32 of A2's and both SameSuite ROMs;
+  - the workspace: 868 passed with 97 ignored without fixtures, and 965 with `--include-ignored`;
+  - fmt and strict Clippy.
+- **Fixture outputs:** all nineteen fixture scripts pass. Against A2's output, the only change is the four new ROMs; every Mooneye count and smoke-test line is identical.
+- **The ROMs settled the delay:** with the overflow applied at the event, `_1` fails (off one M-cycle early). With the one-M-cycle delay, all four pass.
+- **26 of 28 deliberate breaks fail at least one test.** Every break applied and compiled. They covered:
+  - **timing:** no sweep clocks, clocks on steps 0 and 4 or on every length step, the overflow applied at the event or two M-cycles after it, or never applied, power-on starting one step in instead of skipping;
+  - **the timer:** 1 instead of 8 for pace 0 at the trigger or at a reload, an NR10 write reloading it, a reload one too long, a trigger loading one short, pace 0 still calculating at a reload;
+  - **the calculation:** no write-back, no second check, the live period instead of the shadow, a trigger keeping the old shadow, shift 0 writing back, a shift one too far, negate adding, 0x7FF counted as an overflow;
+  - **the trigger check:** missing, or run with shift 0;
+  - **negate, then add:** missing, firing without a negate calculation, or surviving a retrigger.
+- **The two survivors:**
+  - **The sweep always enabled at the trigger:** the open point above, deliberately untested.
+  - **A trigger keeping an overflow left pending by the same M-cycle's event:** a retrigger in the one M-cycle between an event and its overflow. Nothing pins what hardware does, so it is untested.
+- **The first run found one gap,** which now has a test: pace 0 at a reload after the trigger (loading 1 instead of 8, or still calculating). Both are caught by `a_reload_with_pace_zero_calculates_nothing_and_waits_eight_sweep_clocks`.
