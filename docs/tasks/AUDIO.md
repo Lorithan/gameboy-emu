@@ -833,3 +833,74 @@ The user's implementation is in `src/memory/apu/channels/pulse.rs`, with CH2's t
   - the counter running while the APU was off.
 - **Left for A3c:** the volume is still read live from NRx2's initial volume, not loaded at the trigger. A3b does not depend on it, and A3c's envelope needs a current volume anyway.
 - **Still open:** silence until the first step after a trigger from off is not implemented, and nothing pins it.
+
+## A3c test contract (proposed 2026-12-07, [#119](https://github.com/Lorithan/gameboy-emu/issues/119))
+
+**Names:** none beyond what exists.
+- The new tests are Bus tests in `src/memory/tests/apu_envelope.rs`. As in `apu_length` and `apu_sweep`, they write DIV and power-cycle the APU to fix the DIV-APU phase, and they read frames through the Bus's audio drain.
+- How the envelope keeps its volume and timer is the user's choice. **Proposed:** one envelope type shared by CH1, CH2 and CH4. CH4's envelope cannot be heard until A3e gives it a waveform, so A3e tests it.
+
+**What the ROMs measure:**
+- All 20 play CH2 at volume 0 with the envelope rising, pace 1 (NR22 = 0x09), and later write NR22 = 0x08.
+- Sound means the first envelope step (0 → 1) came before that write, and silence means it did not. So they pin when the first step comes after a trigger, and that the pace-0 write stops the envelope.
+- Each ROM pair moves the trigger or the write by one M-cycle across a DIV-APU event. The four `ch2_init_env_counter_timing` ROMs do not power-cycle the APU, so they also pin the post-boot DIV-APU phase.
+
+**Behaviour pinned.** Sources: Gambatte's 20 A3c ROMs, Pan Docs (Audio Details: the envelope; Obscure Behavior), and SameBoy `Core/apu.c` (MIT) for what no ROM measures. **ROM** marks a rule that one or more of the ROMs fail without.
+- **When the envelope is clocked (ROM):** on DIV-APU step 7, for a channel that is on.
+- **A trigger:**
+  - The volume is loaded from NRx2's initial volume.
+  - The timer is loaded with the pace.
+  - **(ROM, Pan Docs)** If the next event is step 7, the timer is loaded with the pace plus 1.
+- **At a step-7 event:**
+  - With NRx2's pace (as it is now) non-zero, the timer counts down.
+  - At 0 it reloads from the pace, and the volume moves one step in NRx2's direction. It stops at 15 going up and at 0 going down (Pan Docs).
+  - The new volume shows from the next M-cycle's frame. Stepping on step 6, or one M-cycle late, fails the tests.
+- **A pace-0 write stops the envelope (ROM):** writing NRx2 with pace 0 while a channel plays stops any further steps. A write in the M-cycle before a step-7 event stops that event's step. A write after it is too late for that one.
+- **A trigger in the M-cycle just before a DIV-APU event acts as if written just after that event,** for the envelope (and A3b's sweep):
+  - **(ROM, `reset_11` and `_12`)** the "next event is step 7" check looks at the event after it. Three ROMs fail without this rule.
+  - That event does not count against the new envelope timer. This is the same as A3b's sweep gate, and it is what SameBoy does. No ROM triggers there.
+  - **It does not apply to A2's length extra clock.** Applying it there fails `ch2_init_reset_length_counter_timing_2`.
+- **The post-boot DIV-APU step is 1, not 0 (ROM).** A2 assumed Pan Docs' "starts at the beginning", which no ROM checked, because every A2 ROM power-cycles the APU. The four ROMs that do not power-cycle fail with step 0 or 2. The first event after boot still falls 1,294 M-cycles in.
+  - A2's `post_boot_events_start_at_step_zero_on_the_post_boot_div_phase` becomes `..._step_one_...`. It now enables length just before event 1, so the extra-clock rule tells the step's parity.
+- **NRx2 writes while a channel plays ("zombie mode"):**
+  - **Pinned (Pan Docs: the one behaviour consistent on all units):** if NRx2 holds increase with pace 0 (low nibble 8) and the new value does too, the volume goes up by 1, wrapping 15 to 0.
+  - **Pinned:** a write of a new initial volume with the same direction and non-zero pace changes nothing until the next trigger (the ROMs' 0x09 → 0x08 write also leaves the volume alone).
+  - **Left open:** every other case (changing direction, or pace from 0 to non-zero). Pan Docs calls them inconsistent across DMG units.
+
+**Left open (not pinned):**
+- **CH1's post-boot volume and envelope phase.** The reference uses volume 0. A wrong value would only add a short tail of the boot sound at start-up. No ROM measures it.
+- **A pace changed between two non-zero values mid-count.** The reference applies it at the next reload.
+- **CH4's envelope** is tested in A3e.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/memory/tests/apu_envelope.rs`, 13 tests.** Each frame is checked exactly against the A3b waveform at period 0x7FF and duty 3, whose steps are known every M-cycle:
+  - `the_envelope_steps_on_step_7_events` (CH1 and CH2)
+  - `the_pace_counts_step_7_events` (paces 1-7)
+  - `decreasing_steps_down_and_stops_at_zero`
+  - `increasing_stops_at_fifteen`
+  - `pace_zero_never_steps`
+  - `a_trigger_before_a_step_7_event_waits_one_more`
+  - `a_trigger_in_the_m_cycle_before_an_event_looks_past_it`
+  - `an_event_in_the_m_cycle_after_a_trigger_does_not_count`
+  - `writing_pace_zero_stops_the_envelope`
+  - `writing_08_after_pace_zero_increase_adds_one`
+  - `other_nrx2_writes_while_playing_keep_the_volume`
+  - `a_retrigger_reloads_the_volume_and_the_timer`
+  - `after_boot_the_first_event_is_step_1`
+- **`src/memory/tests/apu_length.rs`:** the post-boot test is rewritten as above.
+- **`tests/scripts/run-gambatte-sound.ps1`** now also runs `gambatte_audio_a3c`.
+
+**Against the current core (A3b):** 12 of the 13 envelope tests fail (`pace_zero_never_steps` passes, since nothing steps yet), and so does the rewritten post-boot length test. The ROM baseline is 9 of 20.
+
+**Validation** (a throwaway reference in a scratch worktree on `0548119`, 2026-12-07):
+- **The reference passes all 20 A3c ROMs,** with all 69 A3b, 32 A2 and 4 A2b ROMs still passing.
+- **It passes the 13 new tests and every earlier one:** 910 passed with 99 ignored without fixtures, and 1,009, 0 failed, with `--include-ignored` (nothing skipped now).
+- **How the rules were found:**
+  - Logging each ROM's trigger, write and DIV-APU events showed that the step-7 event decides 16 of the 20 ROMs.
+  - The remaining four were the post-boot ROMs, one event earlier in our numbering, and `reset_11` and `_12`, whose trigger falls in the M-cycle before a step-6 event.
+  - A delay after the step-7 event made no difference to the count, and the exact-frame tests pin it at none.
+- **18 of 18 deliberate breaks fail at least one test.** They covered:
+  - **when:** stepping on step 6, one M-cycle late, a post-boot step of 0, 2 or 7;
+  - **the trigger:** no +1 before a step-7 event, +2, no look-past, no gate for the next M-cycle's event, a retrigger keeping the volume;
+  - **the step:** wrapping instead of clamping, the direction ignored, a reload one too long, the pace read only at the trigger, CH1 never stepping;
+  - **NRx2 writes:** the volume read live from NRx2, a write setting the volume, no zombie +1.
