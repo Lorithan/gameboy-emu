@@ -116,6 +116,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
      - The core resamples to a host rate (a blip_buf-style synthesiser). Cheaper output, but puts DSP and a host parameter into the core, and tests become approximate.
      - A list of level changes with timestamps. Compact, but every consumer must rebuild the stream.
    - The buffer's API names, capacity and overflow counter are the user's within this contract (proposed in A3).
+   - **Amended 2026-12-07:** the user's interface replaces the raw integers with `StereoFrame` (`f32`, the same integers divided by 480), drops the oldest frames on overflow, and names the methods. See "A3 split and the audio interface".
 3. **How do audio and video stay in step?** **Agreed 2026-11-22** ([frontend](FRONTEND.md), Pacing) **and reaffirmed 2026-12-05: the audio queue is the master clock.**
    - **With an audio device:**
      - The core runs whole frames (17,556 M-cycles) while the SDL queue holds less than its target of about two to three frames of audio.
@@ -134,6 +135,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
    - push the result to an SDL3 `AudioStream`, which converts it to the device's own format.
 
    Since audio drives pacing, no rate control is needed.
+   - **Amended 2026-12-07 (the user's choice):** the converter and the high-pass filter become public pure types in the core crate (`Resampler`, `HighPass`), constructed with the output rate, outside `Apu` and `System`, so other frontends share them. The order is unchanged: resample, then filter, then gain. See "A3 split and the audio interface".
    - For: no new dependency, and it is testable to the sample.
    - Against: a box average lets some aliasing through from square waves' upper harmonics. The listening review judges it. A windowed-sinc stage could be added later without changing the boundary.
    - Rejected alternatives:
@@ -207,6 +209,37 @@ These are proposals, open to the user's changes within the agreed behaviour.
       - the pinned software, and the user's own commercial checks (titles only, nothing from the copies);
       - the known limits carried from every review.
 
+## A3 split and the audio interface (agreed 2026-12-07)
+
+**The split (the user agreed):** A3 becomes five slices, each with its own test contract.
+- **A3a ([#105](https://github.com/Lorithan/gameboy-emu/issues/105)):** sample output, mixing and the frame buffer.
+- **A3b ([#118](https://github.com/Lorithan/gameboy-emu/issues/118)):** the pulse waveform.
+- **A3c ([#119](https://github.com/Lorithan/gameboy-emu/issues/119)):** the envelope.
+- **A3d ([#120](https://github.com/Lorithan/gameboy-emu/issues/120)):** CH3.
+- **A3e ([#121](https://github.com/Lorithan/gameboy-emu/issues/121)):** CH4.
+
+All 89 of Gambatte's DMG audio ROMs test CH1 and CH2. A3b gets 69: the 51 duty and `init_pos` ROMs, and the 18 sweep and length audio ROMs, whose timing A2 and A2b already pass but which need the channel audible. A3c gets the 20 envelope-timing ROMs. CH3 and CH4 have no DMG ROM outside A4.
+
+**Gambatte's audio rule** (`testrunner.cpp`): after the ROM has run 15 frames from the post-boot state, the samples of the last video frame are compared. `audio0` passes if they are all identical, and `audio1` passes if they are not. The runner applies it to native-rate frames, where a constant level is exactly constant.
+
+**The interface (the user's design, agreed; it amends decisions 2 and 4):**
+- **`StereoFrame { left: f32, right: f32 }`,** public and `Copy`.
+  - It holds the mixer's integer sum (−480..=480 per side, as decision 2) divided by 480, so it stays within ±1.0.
+  - Each value is an integer divided by 480, computed the same way every time, so tests compare for equality.
+- **Native rate:** the `Apu` produces one `StereoFrame` per M-cycle (1,048,576 Hz) into a capped buffer. Its mixer is internal.
+- **Overflow (the user's choice): drop the oldest frames.** The buffer always holds the most recent audio, so a headless runner that never drains still finds the last video frame's samples. A counter records every dropped frame. The proposed cap is 4 video frames (70,224 frames); its size is part of A3a's contract.
+- **`System` methods:**
+  - `drain_audio_frames(&mut self, out: &mut Vec<StereoFrame>)`
+  - `audio_frames_available(&self) -> usize`
+  - `audio_frames_dropped(&self) -> u64`
+- **`Resampler` and `HighPass`** (the user's choice of the two homes offered): public pure types in the core crate, outside `Apu` and `System`.
+  - Each is constructed with the output rate, and neither depends on the APU. Frontends share them instead of each reimplementing them.
+  - `Resampler` uses an integer accumulator, so the output count never drifts, and averages the native frames falling in each output period (a box filter). A band-limited synthesiser could replace it later without changing the mixer.
+  - `HighPass` has one capacitor per side and runs after the resampler, at the device rate. Its charge factor is Pan Docs' DMG value, 0.999958 per 4,194,304 Hz tick, raised to the power 4,194,304 ÷ rate: about 0.99634 at 48 kHz. Source: Pan Docs Audio_details.md at `cd38703`.
+  - **Recorded simplification:** Pan Docs disconnects the filter, outputting 0 and holding the capacitor, while all four DACs are off. `HighPass` sees only frames, not DAC state. With all DACs off the mixer outputs 0 anyway, so the filtered output decays from the capacitor's charge to 0 instead of jumping there.
+  - Both are built and tested in A5, which keeps the frontend's gain and queue pacer.
+- **Frontend, once per video frame:** drain the native frames, run them through the resampler and then the filter, apply gain, and push to SDL. Headless tests and ROM runners skip both stages and see the exact native stream.
+
 ## Slices (milestone #7, opened 2026-12-05)
 
 | Slice | Scope | Evidence |
@@ -214,9 +247,13 @@ These are proposals, open to the user's changes within the agreed behaviour.
 | **A1 registers and power** [#103](https://github.com/Lorithan/gameboy-emu/issues/103) | `Apu` owned by Bus; FF10-FF26 and FF30-FF3F mapped with read masks; power off/on; DMG length writes while off; post-boot values (decision 9). Triggering only sets the NR52 status bit when the DAC is on | Local tests: every register's mask, power clearing, writes ignored while off, wave RAM untouched by power. Three existing tests that treat FF10/FF3F as unmapped are migrated. Every existing fixture's M-cycle count and output identical, or each change explained |
 | **A2 DIV-APU and length timers** [#104](https://github.com/Lorithan/gameboy-emu/issues/104) | DIV bit 4 falling edges (counting, DIV write, STOP); the 8-step sequence and the power-on skip; length timers with their trigger and extra-clock rules (decisions 1 and 6). Scope narrowed on 2026-12-06: the sweep went to A2b, the envelope to A3 | Local tests through NR52, including DIV writes and power-on at the phases the ROMs probe. **Both SameSuite ROMs and 32 of Gambatte's screen ROMs on DIV writes, NR52 and length timing** (runner with digit decoding built here) |
 | **A2b CH1 sweep** [#117](https://github.com/Lorithan/gameboy-emu/issues/117) | Added 2026-12-06. The sweep timer, shadow period, overflow on trigger and on each step with its measured delay, write-back, and the negate-then-clear disable (decision 6) | Local tests through NR52, including the sweep steps after a skipped power-on. **Gambatte's 4 `ch1_init_reset_sweep_counter_timing` screen ROMs** |
-| **A3 waveforms, envelope, mixing and sample output** [#105](https://github.com/Lorithan/gameboy-emu/issues/105) | The volume envelope (moved from A2 on 2026-12-06), duty generators, CH3 playback from wave RAM, the CH4 LFSR, DACs, NR51/NR50 mixing, the bounded sample buffer and its `System` method (decision 2) | Exact sample-stream tests: periods in M-cycles, duty patterns, nibble order and CH3 shifts, LFSR sequences against an independent model, DAC on/off levels, panning and volume, buffer bound and overflow count. **Gambatte's 89 audio ROMs** (decision 7): A2's 38 counter-timing ones and A3's 51 duty and position ones, judged by the identical-samples rule |
+| **A3a sample output, mixing and the frame buffer** [#105](https://github.com/Lorithan/gameboy-emu/issues/105) | Split from A3 on 2026-12-07. DACs, NR51 panning, NR50 volume, one `StereoFrame` per M-cycle into a capped drop-oldest buffer, and the three `System` methods. Channels output digital 0 until their slices | Exact native-rate frame tests: DAC levels, every panning combination, each volume, the cap, dropping and the counter. The runner learns Gambatte's audio rule |
+| **A3b pulse waveform** [#118](https://github.com/Lorithan/gameboy-emu/issues/118) | The period timer, duty patterns, duty changes mid-play, and the duty position and phase at trigger, for CH1 and CH2 | Exact native-rate frame tests. **Gambatte's 51 duty and `init_pos` audio ROMs and the 18 sweep and length audio ROMs** |
+| **A3c envelope** [#119](https://github.com/Lorithan/gameboy-emu/issues/119) | The volume envelope on step 7 (moved from A2 on 2026-12-06), for CH1, CH2 and CH4 | Exact native-rate frame tests. **Gambatte's 20 envelope-timing audio ROMs** |
+| **A3d wave channel** [#120](https://github.com/Lorithan/gameboy-emu/issues/120) | CH3 playback from wave RAM at two steps per M-cycle, nibble order, the volume shift, the DAC and trigger | Exact native-rate frame tests against an independent model; no DMG ROM |
+| **A3e noise channel** [#121](https://github.com/Lorithan/gameboy-emu/issues/121) | The LFSR in 15- and 7-bit modes, the NR43 divider and shift, trigger | Exact native-rate frame tests against an independent LFSR model; no DMG ROM |
 | **A4 DMG wave-RAM access while CH3 plays** [#106](https://github.com/Lorithan/gameboy-emu/issues/106) (decision 5) | The DMG read, write and retrigger-corruption rules | **Gambatte's 14 FF30 ROMs**; the earlier Gambatte passes stay passing. Droppable |
-| **A5 frontend audio pipeline (pure)** [#107](https://github.com/Lorithan/gameboy-emu/issues/107) | Fixed-ratio conversion, the high-pass filter, the volume and mute gain, and the queue pacer (decisions 3 and 4) | Tests in the `Pacer` style:<br>- exactly 48,000 outputs per 1,048,576 inputs over simulated hours;<br>- the queue pacer runs frames up to the target and never more than the target's worth after a stall, and its wake time is right;<br>- constant input settles to 0 after the HPF;<br>- silence in gives silence out;<br>- volume 0 and mute give exact zeros, and the gain rises with the volume |
+| **A5 resampler, filter and frontend pipeline (pure)** [#107](https://github.com/Lorithan/gameboy-emu/issues/107) | `Resampler` and `HighPass` as public pure types in the core crate (decision 4 as amended 2026-12-07); the volume and mute gain and the queue pacer in the frontend (decisions 3 and 4) | Tests in the `Pacer` style:<br>- exactly 48,000 outputs per 1,048,576 inputs over simulated hours;<br>- the queue pacer runs frames up to the target and never more than the target's worth after a stall, and its wake time is right;<br>- constant input settles to 0 after the HPF;<br>- silence in gives silence out;<br>- volume 0 and mute give exact zeros, and the gain rises with the volume |
 | **A6 SDL3 audio and the pacing switch** [#108](https://github.com/Lorithan/gameboy-emu/issues/108) | Open the default device; audio-paced loop; timer fallback with no device or a lost device; pause and resume clearing the stream; no device → notice and silent play | Manual: a 10-minute run with underruns, queue range and frames per second printed at session end, like frames per second today; the same with audio disabled, on the timer. No automated test of SDL itself |
 | **A7 repeatable audio checks and listening review** [#109](https://github.com/Lorithan/gameboy-emu/issues/109) | Headless renders of the pinned games' sample streams (MaxPirate, Tobu Tobu Girl, Renegade Rush) with scripted input; the listening checklist | Each render is non-silent, below clipping and hash-pinned as a change detector (not a correctness claim); optional WAVs under `target/` for listening. **The user's listening review** (below) |
 | **A8 settings file** [#110](https://github.com/Lorithan/gameboy-emu/issues/110) | Where settings live, the format, reading and writing (decision 10) | Pure tests: round trips, defaults, unknown keys, invalid files never overwritten until a change, atomic writes as with saves |
@@ -227,7 +264,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
 | **A13 compatibility survey and report** [#115](https://github.com/Lorithan/gameboy-emu/issues/115) | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
 | **A14 packaging, release and the M7 review** [#116](https://github.com/Lorithan/gameboy-emu/issues/116) | MIT `LICENSE`, notices, changelog, release zip, tag `v0.1.0`, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
 
-Order: A1 → A2 → A2b → A3, then A4 (if kept), A5 → A6 → A7. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
+Order: A1 → A2 → A2b → A3a → A3b → A3c → A3d → A3e, then A4 (if kept), A5 → A6 → A7. A5 and A6 need only A3a's interface, so they may move ahead of A3d (the user's choice, open). A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
 
 ## Listening review (draft; agreed with A7)
 
