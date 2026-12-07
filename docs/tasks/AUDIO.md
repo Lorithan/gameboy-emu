@@ -732,3 +732,80 @@ This came after a separate refactor, `9dfc177`, which split the APU into `regist
 - The frame is mixed after the pending overflow is applied, so sound and NR52 agree.
 - It is mixed before the M-cycle's timer ticks, so a DIV-APU event shows in the next M-cycle's frame.
 - A3b's contract measures whether the ROMs need anything else.
+
+## A3b test contract (proposed 2026-12-07, [#118](https://github.com/Lorithan/gameboy-emu/issues/118))
+
+**Names:** none beyond what exists.
+- The tests write registers through `System`'s `Bus` and read frames through the three agreed `System` methods, as A3a's do. The sweep test uses the A2b `Bus` helpers.
+- How the channels keep their step timer, duty step and latched bit is the user's choice.
+
+**What the ROMs measure:**
+- All 69 drive CH1 or CH2 and judge only whether the samples of the last video frame are all identical (`audio0`) or not (`audio1`).
+- The duty and `init_pos` ROMs set a period, wait, then retrigger every 144 M-cycles at period 0x0C0 or 0x0C1, too slow ever to step again. Between retriggers they toggle NRx2 between 0x80 and 0xC0. So each ROM reads the one bit latched at the channel's last duty step before that: silence if it was low, a square wave from the toggling volume if it was high.
+- The sweep and length audio ROMs time a channel's end against a register write, as the A2 and A2b screen ROMs do.
+
+**Behaviour pinned.** Sources: Gambatte's 69 A3b audio ROMs, Pan Docs (Audio Details: pulse channels and Obscure Behavior; FF13), and SameBoy `Core/apu.c` (MIT) for what no ROM measures. **ROM** marks a rule that one or more of the ROMs fail without.
+- **The step timer (ROM):** a duty step every 2048 − period M-cycles. At each step the duty step advances by one (mod 8), and the output bit is latched from the current NRx1 duty and the new step.
+- **The duty patterns (ROM),** for steps 0-7:
+  - duty 0: `0000 0001`
+  - duty 1: `1000 0001`
+  - duty 2: `1000 0111`
+  - duty 3: `0111 1110`
+- **A trigger of a channel that is off (ROM):** the first step comes (2048 − period) + 2 M-cycles after the write, so it shows in frame (2048 − period) + 2. Every duty ROM fails with +1 or +3.
+- **A retrigger of a running channel:** the duty step and its latched bit are kept (Pan Docs: the duty step resets only at APU power-off). The step timer restarts, with the next step (2048 − period) + 1 M-cycles after the write. The +1 is from SameBoy (one M-cycle shorter than the off case). No ROM tells +0, +1 and +2 apart, because their retriggers never reach a step.
+- **The latched bit (ROM):** an NRx1 duty change shows from the next step, not at once. Reading the duty live fails two `duty0_to_duty3` ROMs.
+- **A period write** takes effect when the step timer next reloads, so the current step keeps its length (Pan Docs, FF13).
+- **APU power-off (ROM)** returns both duty steps to 0 and their latched bits to low. 17 ROMs fail without this.
+- **The output:** with its DAC on, a channel's digital output is its volume while the channel is on and the latched bit is high, and 0 otherwise. Until A3c's envelope, the volume is NRx2's initial volume, loaded at each trigger. A channel that is off (here, a sweep overflow at the trigger) reads a steady 0.
+- **CH1 after boot (ROM):** the boot sound leaves CH1 running with period 0x7C1 (63 M-cycles a step), duty 2, on duty step 2 with its bit low, and its next step 7 M-cycles after hand-off.
+  - All eight `ch1_init_pos` ROMs pass with this. A duty step of 1 or 3 fails some, and so does any other timer phase.
+  - The post-boot period must be 0x7C1, not 0: the ROMs rewrite only NR14's high bits, so NR13's 0xC1 survives.
+  - CH1's post-boot volume is not pinned here. The tests retrigger before they read a high bit. A3c may pin it.
+- **The CH1 sweep (ROM, `ch1_init_reset_sweep_counter_timing_4`):** a sweep clock in the M-cycle right after a trigger write does not count against the newly loaded sweep timer. A trigger one M-cycle earlier does see it. An NR10 write in the same place still takes effect before the clock, as A2b pinned.
+- **Order within an M-cycle:**
+  1. CH1's pending overflow is applied.
+  2. The step timers count, and any step latches its bit.
+  3. The frame is mixed.
+  4. The timer ticks, and any DIV-APU event follows.
+
+  This order passes every ROM. Mixing before the step timers fails the local tests by one frame.
+
+**Left open (no ROM or test pins them; the user's choice):**
+- **Silence until the first step after a trigger from off.** SameBoy does this, and Pan Docs says the first step after power-on plays as 0. After power-off the latched bit is low anyway, so it only matters for a channel that stopped on a high bit and is triggered again.
+- **Whether the step timer runs while the channel is off but its DAC is on.** SameBoy says it does on DMG.
+- **NRx2 writes while a channel plays** ("zombie mode") belong to A3c. The ROMs' toggling only makes a high bit audible, so A3b does not depend on it.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/system/tests/audio_pulse.rs`, 11 tests,** comparing exact frames:
+  - `a_trigger_takes_the_first_duty_step_period_plus_two_m_cycles_later` (periods 0x7FF, 0x7F0, 0x700)
+  - `each_duty_plays_its_eight_step_pattern`
+  - `ch2_plays_the_same_waveform`
+  - `a_duty_change_waits_for_the_next_step`
+  - `a_period_write_applies_from_the_next_step`
+  - `the_volume_at_the_trigger_scales_the_high_steps` (volumes 15, 7, 1 and 0)
+  - `a_retrigger_keeps_the_duty_step_and_restarts_the_step_timer`
+  - `retriggering_faster_than_the_period_holds_the_duty_step`
+  - `powering_the_apu_off_returns_the_duty_step_to_zero`
+  - `a_channel_that_is_off_outputs_zero_while_its_dac_is_on`
+  - `after_boot_ch1_is_part_way_through_a_slow_duty_wave` (retriggered after 132, 133, 384 and 385 M-cycles)
+- **`src/memory/tests/apu_sweep.rs`, 1 test:** `a_sweep_clock_in_the_m_cycle_after_a_trigger_is_not_counted`.
+- **`src/system/tests/audio.rs`:** `an_undrained_buffer_keeps_the_newest_frames_and_counts_the_rest` now power-cycles the APU first, because CH1 still plays after boot and that test runs long enough to reach a high bit. The module comment says so.
+- **`tests/scripts/run-gambatte-sound.ps1`** now also runs `gambatte_audio_a3b`, so all 69 ROMs gate A3b.
+
+**Against the current core (A3a):** 11 of the 12 new tests fail. `a_channel_that_is_off_outputs_zero_while_its_dac_is_on` already passes, because every channel outputs 0 today. The ROM baseline is 41 of 69.
+
+**Validation** (a throwaway reference in a scratch worktree on `7d70f61`, 2026-12-07):
+- **The reference passes all 69 A3b ROMs,** with all 32 A2 and all 4 A2b ROMs still passing.
+- **It also passes all 12 new tests and every earlier one:** 897 passed with 99 ignored without fixtures, and 995, 0 failed, with `--include-ignored` (skipping only `gambatte_audio_a3c`).
+- **How the constants were found:**
+  - The +2 for a trigger from off was the only value that passes, out of 0-4.
+  - The post-boot phase was solved from `ch1_init_pos_1` and `_2`, where one nop moves the result. It then passed all eight `init_pos` ROMs.
+  - The sweep rule was the one remaining failure. Logging the events showed the trigger landing in the M-cycle before a sweep clock.
+- **19 of 21 deliberate breaks fail at least one test.** They covered:
+  - **trigger timing:** a trigger from off at +1 or +3, and a retrigger at +0 or +2;
+  - **steps:** a step every 2049 − period, the duty read live instead of latched, two duty rows swapped, mixing before the step timers, CH2 never stepping;
+  - **the duty step:** reset by a retrigger, or kept across power-off;
+  - **periods and output:** a period write reloading the timer at once, the volume ignored, a channel that is off still playing;
+  - **after boot:** duty step 1 or 3, and the next step 6 or 8 M-cycles away;
+  - **the sweep:** the clock after a trigger counted.
+- **The two survivors** are the open points above: no silence before the first step, and a step timer that stops while the channel is off. Neither is pinned, deliberately.
