@@ -353,7 +353,8 @@ impl PulseWithSweep {
         }
     }
 
-    fn trigger(&mut self) { /* TODO: Add sweep trigger */
+    fn trigger(&mut self) {
+        /* TODO: Add sweep trigger */
     }
 }
 
@@ -494,7 +495,7 @@ struct NoiseControl {
 }
 
 impl NoiseControl {
-    fn clear() -> Self {
+    fn cleared() -> Self {
         Self {
             shift: ClockShift(0),
             width: LfsrWidth::Bits15,
@@ -530,7 +531,7 @@ impl NoiseChannel {
         Self {
             enabled: false,
             envelope: Envelope::cleared(),
-            noise_control: NoiseControl::clear(),
+            noise_control: NoiseControl::cleared(),
             length_enabled: false,
         }
     }
@@ -538,7 +539,7 @@ impl NoiseChannel {
     fn power_off(&mut self) {
         self.enabled = false;
         self.envelope = Envelope::cleared();
-        self.noise_control = NoiseControl::clear();
+        self.noise_control = NoiseControl::cleared();
         self.length_enabled = false;
     }
 
