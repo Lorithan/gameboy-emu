@@ -634,3 +634,76 @@ The user's implementation is in `src/memory/apu.rs`, with the per-M-cycle hook c
   - the per-M-cycle hook placed after the timer ticks, which left no delay.
 - **The open point stays open:** a sweep disabled at the trigger stays disabled (Pan Docs' enabled flag), untested.
 - **Clearing a pending overflow at the trigger** is the user's choice for the unevidenced same-M-cycle retrigger case.
+
+## A3a test contract (proposed 2026-12-07, [#105](https://github.com/Lorithan/gameboy-emu/issues/105))
+
+**Names (agreed in "A3 split and the audio interface"):**
+- `StereoFrame { left: f32, right: f32 }`, public, with `Clone`, `Copy` and `PartialEq`. Which module it lives in is the user's choice; the tests never name it.
+- On `System`:
+  - `drain_audio_frames(&mut self, out: &mut Vec<StereoFrame>)`
+  - `audio_frames_available(&self) -> usize`
+  - `audio_frames_dropped(&self) -> u64`
+- The tests in `src/system/tests` write registers and advance M-cycles through `System`'s `Bus` directly, as the other `System` tests do. They read frames only through the three methods.
+- Until those methods exist, the new tests do not compile. That is expected, because the contract adds the API.
+
+**Behaviour pinned:**
+- **One frame per M-cycle**, produced by `Bus::advance_mcycle`, including the CPU's own M-cycles. STOP produces none, because it does not advance the Bus. Hardware's clock stops too, and A6's pacing must allow for it.
+- **The level of each channel** until A3b-A3e: +15 if its DAC is on, whether or not the channel is on (decision 2: 15 − 2·0), and 0 if its DAC is off.
+  - The DAC is on when NRx2 & F8 ≠ 0 for CH1, CH2 and CH4, and when NR30 bit 7 is set for CH3.
+- **Mixing:**
+  - The left side sums the channels with NR51 bits 4-7 set (CH1-CH4), and the right side sums bits 0-3.
+  - Each side is multiplied by its NR50 volume plus 1: bits 4-6 for the left, bits 0-2 for the right. The VIN bits 7 and 3 are ignored.
+  - Each side is then exactly `sum as f32 / 480.0`, so four DACs at full volume give exactly 1.0. Tests compare values for equality, which pins that formula. Multiplying by `1.0 / 480.0` can round differently.
+- **Timing of a write:** a register write between M-cycles shows in the frame of the next M-cycle.
+- **Power:** while the APU is off every frame is (0.0, 0.0), and frames keep coming. Power-on leaves every DAC off.
+- **Post-boot:** CH1's DAC is on and routed to both sides at volume 8, so the post-boot frame is (0.25, 0.25).
+- **The buffer:**
+  - It holds at most **70,224 frames** (four video frames).
+  - On overflow it drops the oldest frames and counts each one. The count is cumulative and draining never resets it.
+  - Draining appends every frame in order and empties the buffer, and `audio_frames_available` reports what a drain would return.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/system/tests/audio.rs`, 15 tests:**
+  - **Frames:**
+    - `every_m_cycle_produces_one_frame`
+    - `cpu_m_cycles_produce_frames_and_stop_produces_none`
+    - `drain_appends_to_what_the_caller_holds`
+    - `frames_from_a_fresh_system_start_at_boot`
+  - **Levels and mixing:**
+    - `the_post_boot_mix_is_ch1_s_dac_on_both_sides_at_volume_8`
+    - `each_dac_on_contributes_fifteen_and_off_contributes_nothing`
+    - `a_dac_counts_whether_or_not_its_channel_is_on`
+    - `nr51_routes_each_channel_to_each_side` (all 256 values)
+    - `routing_and_dacs_combine` (16 DAC sets × 6 routings)
+    - `nr50_scales_each_side_by_its_volume_plus_one_and_vin_is_ignored` (all 256 values)
+    - `full_scale_is_exactly_one`
+    - `a_write_shows_in_the_frame_of_the_next_m_cycle`
+    - `powered_off_the_apu_outputs_silence_and_keeps_producing_frames`
+  - **The buffer:**
+    - `an_undrained_buffer_keeps_the_newest_frames_and_counts_the_rest`
+    - `the_dropped_count_accumulates_across_drains`
+- **`tests/apu_roms.rs`: the runner learns Gambatte's audio rule.**
+  - **Expected result:** `expected_audio` reads `audio0` or `audio1` from the name's DMG part.
+  - **The judgement:** `run_gambatte` now returns the screen's digits and whether the last 17,556 native-rate frames are all identical. Gambatte compares the samples of its last `runFor` call, which ends at a video frame's end, so the two windows can differ in phase. That matters only if a ROM's output changes partway through its last frame.
+  - **Self-tests:** two new ones, for the name parsing and the identical-samples rule.
+  - **ROM lists:** `GAMBATTE_A3B` (69) and `GAMBATTE_A3C` (20) are run by the ignored `gambatte_audio_a3b` and `gambatte_audio_a3c`. They are not in `run-gambatte-sound.ps1`'s filter yet; A3b and A3c add them as their gates.
+- **`tests/fixtures/gambatte-sound.json`:** the 89 DMG audio ROMs are pinned from the same c-sp v7.0 zip, with the same licence (125 entries), and the manifest records the audio rule. The script verifies all 125 hashes.
+
+**Against the current core (A2b):** the new tests do not compile. The three `System` methods do not exist.
+
+**Validation** (a throwaway reference in a scratch worktree on `59c6522`, 2026-12-07):
+- **The reference passes everything:**
+  - all 15 local tests and the 9 runner self-tests;
+  - the workspace: 885 passed with 99 ignored without fixtures, and 982 with `--include-ignored` (skipping the two audio lists);
+  - fmt and strict Clippy.
+- **Fixture outputs:** all nineteen scripts pass. The only change from A2b's output is the Gambatte script's hash line (36 → 125 ROMs), so every Mooneye count and smoke-test line is unchanged.
+- **The audio baselines** (as expected, with no waveforms): 41 of A3b's 69 and 9 of A3c's 20 pass. Those are exactly the `audio0` ROMs, and every `audio1` ROM fails.
+- **20 of 20 deliberate breaks fail at least one test.** They covered:
+  - mono output;
+  - NR51's nibbles swapped, or a wrong routing bit;
+  - NR50 without the +1, with its sides swapped, or reading a VIN bit;
+  - a DAC that is off contributing 15, CH3's DAC ignored, CH2's DAC ignoring the direction bit, or CH1 counting only while on;
+  - a level of 16, or normalizing by 512;
+  - dropping the newest frames, not counting drops, a capacity of three video frames, or draining resetting the count;
+  - draining that clears the caller's vector or keeps the frames;
+  - no frames while off, or two frames per M-cycle.
