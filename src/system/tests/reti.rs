@@ -24,7 +24,7 @@ fn reti_bus_reads_exact_traces_and_all_budget_resumes_preserve_memory() {
         (0xFFFC, 0x1234),
         (0xFFFE, 0x1234),
         (0xFFFF, 0x0034),
-        (0xFF0F, 0xFFF4),
+        (0xFF0F, 0x92F4), // #103 A1: high byte from NR10, 12 with bit 7 reading 1.
         (0x7FFF, 0x1200), // ROM low ignored, high byte now retained in VRAM.
         (0xBFFF, 0x12FF),
     ] {

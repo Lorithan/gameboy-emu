@@ -1,5 +1,6 @@
 use super::{Bus, Cartridge};
 
+mod apu_registers;
 mod cartridge_bus;
 mod joypad;
 mod lcd_registers;
@@ -96,7 +97,7 @@ fn interrupt_register_writes_have_no_aliases_and_instances_are_independent() {
             }
         }
     }
-    for addr in [0xFF0E, 0xFF10, 0xFF7F] {
+    for addr in [0xFF0E, 0xFF27, 0xFF7F] {
         bus.write(addr, 0);
         assert_eq!(bus.read(addr), 255);
     }
@@ -172,7 +173,7 @@ fn every_unimplemented_address_ignores_writes_without_corrupting_storage() {
     bus.write(0xC000, 0x35);
     bus.write(0xDFFF, 0x76);
     for address in 0u16..=u16::MAX {
-        if matches!(address, 0x0000..=0x7FFF | 0x8000..=0x9FFF | 0xC000..=0xFDFF | 0xFE00..=0xFE9F | 0xFF80..=0xFFFF | 0xFF00..=0xFF02 | 0xFF04..=0xFF07 | 0xFF0F | 0xFF40..=0xFF4B)
+        if matches!(address, 0x0000..=0x7FFF | 0x8000..=0x9FFF | 0xC000..=0xFDFF | 0xFE00..=0xFE9F | 0xFF80..=0xFFFF | 0xFF00..=0xFF02 | 0xFF04..=0xFF07 | 0xFF0F | 0xFF10..=0xFF14 | 0xFF16..=0xFF1E | 0xFF20..=0xFF26 | 0xFF30..=0xFF3F | 0xFF40..=0xFF4B)
         {
             continue;
         }
@@ -210,6 +211,21 @@ fn full_address_space_routes_to_expected_storage() {
             0xFF05 | 0xFF06 => 0,
             0xFF07 => 0xF8,
             0xFF0F => 0xE1,
+            // #103 A1: DMG post-boot APU reads (Pan Docs Power Up Sequence);
+            // wave RAM starts as zeros. FF15, FF1F, FF27-FF2F stay unmapped.
+            0xFF10 => 0x80,
+            0xFF11 => 0xBF,
+            0xFF12 => 0xF3,
+            0xFF14 | 0xFF19 | 0xFF1E | 0xFF23 => 0xBF,
+            0xFF16 => 0x3F,
+            0xFF17 | 0xFF21 | 0xFF22 => 0x00,
+            0xFF13 | 0xFF18 | 0xFF1B | 0xFF1D | 0xFF20 => 0xFF,
+            0xFF1A => 0x7F,
+            0xFF1C => 0x9F,
+            0xFF24 => 0x77,
+            0xFF25 => 0xF3,
+            0xFF26 => 0xF1,
+            0xFF30..=0xFF3F => 0,
             0xFF40 => 0x91,
             0xFF41 => 0x85, // No ticks: post-boot LY 0 == LYC 0, VBlank.
             0xFF44 => 0,

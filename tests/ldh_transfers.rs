@@ -171,8 +171,7 @@ fn ldh_c_and_immediate_forms_agree_with_absolute_addressing_for_every_offset() {
                 complete(&mut system, 2);
                 complete(&mut system, if immediate { 3 } else { 2 });
                 complete(&mut system, 4);
-                let mapped =
-                    matches!(offset, 1 | 5 | 6 | 0x40 | 0x42..=0x43 | 0x45..=0x4B | 0x80..=0xFF);
+                let mapped = matches!(offset, 1 | 5 | 6 | 0x40 | 0x42..=0x43 | 0x45..=0x4B | 0x30..=0x3F | 0x80..=0xFF);
                 assert_eq!(
                     system.cpu_snapshot().af,
                     u16::from(if offset == 0 {
@@ -190,6 +189,11 @@ fn ldh_c_and_immediate_forms_agree_with_absolute_addressing_for_every_offset() {
                         0x85 | (value & 0x78)
                     } else if offset == 0x44 {
                         0 // LY writes are ignored; visible LY is 0 late in line 153.
+                    } else if offset == 0x26 {
+                        // #103 A1: bit 7 powers the APU; CH1 is still on from boot.
+                        if value & 0x80 != 0 { 0xF1 } else { 0x70 }
+                    } else if let Some(mask) = apu_mask(offset) {
+                        value | mask
                     } else if mapped {
                         value
                     } else {
@@ -217,6 +221,15 @@ fn ldh_c_and_immediate_forms_agree_with_absolute_addressing_for_every_offset() {
                         0x85 | ((255 - value) & 0x78)
                     } else if offset == 0x44 {
                         0
+                    } else if offset == 0x26 {
+                        // Back on with every channel cleared, or off.
+                        if (255 - value) & 0x80 != 0 {
+                            0xF0
+                        } else {
+                            0x70
+                        }
+                    } else if let Some(mask) = apu_mask(offset) {
+                        (255 - value) | mask
                     } else if mapped {
                         255 - value
                     } else {
@@ -228,5 +241,20 @@ fn ldh_c_and_immediate_forms_agree_with_absolute_addressing_for_every_offset() {
                 assert_eq!(system.cpu_snapshot().pc, 0x0100 + bytes.len() as u16 - 1);
             }
         }
+    }
+}
+
+/// #103 A1: bits of FF10-FF25 that always read 1 (Pan Docs Audio Registers;
+/// unused and write-only bits). FF15 and FF1F are unmapped.
+fn apu_mask(offset: u8) -> Option<u8> {
+    match offset {
+        0x10 => Some(0x80),
+        0x11 | 0x16 => Some(0x3F),
+        0x12 | 0x17 | 0x21 | 0x22 | 0x24 | 0x25 => Some(0x00),
+        0x13 | 0x18 | 0x1B | 0x1D | 0x20 => Some(0xFF),
+        0x14 | 0x19 | 0x1E | 0x23 => Some(0xBF),
+        0x1A => Some(0x7F),
+        0x1C => Some(0x9F),
+        _ => None,
     }
 }

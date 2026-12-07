@@ -315,3 +315,29 @@ Against the current core, 12 of the 15 new tests fail. The time, unmapped and is
 - **The survivor is equivalent:** mapping FF15 as a register whose bits all read 1 and affect nothing cannot be told apart from leaving it unmapped.
 
 **What A1 proves:** the CPU-visible register file, power and DAC/trigger rules, as Pan Docs states them. It is not hardware evidence: no external ROM gates A1 (decision 8). Gambatte's NR52 tests in A2 are the first external check of these rules.
+
+## A1 result (2026-12-06, [#103](https://github.com/Lorithan/gameboy-emu/issues/103))
+
+The user's implementation is in `src/memory/apu.rs`, with `Bus` routing FF10-FF3F to it.
+
+- **Layout:**
+  - **Channels:** a `Square` type used for CH2 and, wrapped with a `Sweep`, for CH1; a wave channel that owns wave RAM; a noise channel.
+  - **Shared parts:** `Envelope` (with the DAC query) and the 11-bit `Period`.
+  - **Triggers:** each channel has its own `trigger()`, called from its NRx4 write; for A1 it only sets the on flag from the DAC.
+  - **Read masks:** one table on the register enum.
+  - **NR52:** its read is built from the power flag and each channel's own on flag; nothing stores it.
+  - **Power-off:** each channel clears its own registers and keeps wave RAM.
+- **Checks on the implementation:**
+  - fmt and strict Clippy are clean.
+  - The workspace passes **913, 0 failed** with `--include-ignored`, and 820 passed with 93 ignored without fixtures. These are the same counts as the reference.
+  - All seventeen fixture scripts pass. After normalizing paths and timings, their single-threaded output is **identical to `main`'s baseline**, line for line (465 lines). That includes every M-cycle count, frame result and smoke-test line.
+- **Bugs the tests caught during implementation:**
+  - inverted length-enable;
+  - CH1's post-boot envelope direction;
+  - NR52 missing the channel bits;
+  - DAC-off not clearing the channel;
+  - DAC-off clearing the channel's other registers.
+- **Not yet modelled, owned by later slices:**
+  - **A2:** length counters (the NR31/NR41 writes and NRx1's length bits are dropped).
+  - **A4:** wave RAM access while CH3 plays.
+  - **A2-A3:** everything time-driven (the DIV-APU first, then the channels). `Apu` has no M-cycle hook yet.

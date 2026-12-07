@@ -1,3 +1,4 @@
+mod apu;
 mod cartridge;
 mod interrupts;
 mod joypad;
@@ -15,6 +16,7 @@ pub use joypad::Button;
 
 use crate::{
     memory::{
+        apu::Apu,
         joypad::{Joypad, JoypadEvent},
         ppu::{Ppu, PpuEffects},
         serial::Serial,
@@ -116,6 +118,7 @@ pub struct Bus {
     ppu: Ppu,
     dma: OamDma,
     serial: Serial,
+    apu: Apu,
 }
 
 impl Bus {
@@ -130,6 +133,7 @@ impl Bus {
             ppu: Ppu::dmg_post_boot(),
             dma: OamDma::dmg_post_boot(),
             serial: Serial::dmg_post_boot(),
+            apu: Apu::dmg_post_boot(),
         }
     }
 
@@ -153,6 +157,7 @@ impl Bus {
             0xFF06 => self.timer.read_tma(),
             0xFF07 => self.timer.read_tac(),
             0xFF0F => self.interrupt_controller.read_flag(),
+            0xFF10..0xFF40 => self.apu.read(addr),
             0xFF40 => self.ppu.read_lcdc(),
             0xFF41 => self.ppu.read_stat(),
             0xFF42 => self.ppu.read_scy(),
@@ -195,6 +200,7 @@ impl Bus {
             0xFF06 => self.timer.write_tma(value),
             0xFF07 => self.timer.write_tac(value),
             0xFF0F => self.interrupt_controller.write_flag(value),
+            0xFF10..0xFF40 => self.apu.write(addr, value),
             0xFF40 => self.ppu.write_lcdc(value),
             0xFF41 => {
                 let effects = self.ppu.write_stat(value);

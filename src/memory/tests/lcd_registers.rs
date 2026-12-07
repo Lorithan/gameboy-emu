@@ -102,7 +102,7 @@ fn passive_lcd_mapping_keeps_neighbors_unmapped() {
     let timer = bus.timer;
     // FF40 (#74) and FF41/FF44 (#75) are mapped; see memory::ppu::tests.
     // FF46 is mapped by #80; see memory::tests::oam_dma.
-    for address in [0xFF3F, 0xFF4C] {
+    for address in [0xFF2F, 0xFF4C] {
         assert_eq!(bus.read(address), 0xFF);
         for value in [0, 0x5A, 0xFF] {
             bus.write(address, value);
