@@ -183,10 +183,10 @@ impl Envelope {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Duty {
-    Eighth,
-    Quarter,
-    Half,
-    ThreeQuarters,
+    Eighth = 0,
+    Quarter = 1,
+    Half = 2,
+    ThreeQuarters = 3,
 }
 
 impl From<u8> for Duty {
@@ -201,82 +201,229 @@ impl From<u8> for Duty {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Square {
-    enabled: bool,
-    duty: Duty,
-    envelope: Envelope,
-    period: Period,
-    length_enable: bool,
+enum LengthOutcome {
+    Running,
+    Expired,
 }
 
-impl Square {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LengthCounter {
+    remaining: u16,
+    enabled: bool, // NRx4 bit 6
+    max: u16,      // 64, or 256 for the wave channel
+}
+
+impl LengthCounter {
+    /// NRx1 write. The mask works because max is a power of two.
+    fn load(&mut self, bits: u8) {
+        self.remaining = self.max - (bits as u16 & (self.max - 1));
+    }
+
+    /// On a length-clocking frame step.
+    fn tick(&mut self) -> LengthOutcome {
+        if self.enabled && self.remaining > 0 {
+            self.remaining -= 1;
+            if self.remaining == 0 {
+                return LengthOutcome::Expired;
+            }
+        }
+        LengthOutcome::Running
+    }
+
+    /// NRx4 write (length-enable bit plus trigger bit).
+    fn write_control(
+        &mut self,
+        enable: bool,
+        trigger: bool,
+        next_event_clocks_length: bool,
+    ) -> LengthOutcome {
+        let was_enabled = self.enabled;
+        self.enabled = enable;
+        let mut outcome = LengthOutcome::Running;
+
+        // Quirk 1: enabling length when the next step will not clock it gives an extra clock now.
+        if !next_event_clocks_length && !was_enabled && enable && self.remaining > 0 {
+            self.remaining -= 1;
+            if self.remaining == 0 && !trigger {
+                outcome = LengthOutcome::Expired;
+            }
+        }
+
+        // Trigger reloads an empty counter.
+        if trigger && self.remaining == 0 {
+            self.remaining = self.max;
+            // Quirk 2: same situation, reload is one short.
+            if !next_event_clocks_length && enable {
+                self.remaining -= 1;
+            }
+        }
+        outcome
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChannelCore {
+    enabled: bool,
+    length: LengthCounter, // max 64, or 256 for the wave channel
+}
+
+impl ChannelCore {
     fn channel_1_post_boot() -> Self {
         Self {
             enabled: true,
-            duty: Duty::Half,
-            envelope: Envelope::channel_1_post_boot(),
-            period: Period::new(0),
-            length_enable: false,
+            length: LengthCounter {
+                remaining: 0,
+                enabled: false,
+                max: 64,
+            },
         }
     }
 
-    fn channel_2_post_boot() -> Self {
+    fn channel_2_and_4_post_boot() -> Self {
         Self {
             enabled: false,
-            duty: Duty::Eighth,
-            envelope: Envelope::cleared(),
-            period: Period::new(0),
-            length_enable: false,
+            length: LengthCounter {
+                remaining: 0,
+                enabled: false,
+                max: 64,
+            },
+        }
+    }
+
+    fn channel_3_post_boot() -> Self {
+        Self {
+            enabled: false,
+            length: LengthCounter {
+                remaining: 0,
+                enabled: false,
+                max: 256,
+            },
         }
     }
 
     fn power_off(&mut self) {
         self.enabled = false;
+        self.length.enabled = false;
+    }
+
+    /// Handles NRx4 bits 7 and 6. Returns true if the trigger bit was set.
+    fn write_nrx4(&mut self, value: u8, dac_on: bool, next_event_clocks_length: bool) -> bool {
+        let trigger = value & 0x80 != 0;
+        let outcome =
+            self.length
+                .write_control(value & 0x40 != 0, trigger, next_event_clocks_length);
+        if outcome == LengthOutcome::Expired {
+            self.enabled = false;
+        }
+        if trigger && dac_on {
+            self.enabled = true;
+        }
+        trigger
+    }
+
+    fn tick_length(&mut self) {
+        if self.length.tick() == LengthOutcome::Expired {
+            self.enabled = false;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pulse {
+    duty: Duty,
+    envelope: Envelope,
+    period: Period,
+}
+
+impl Pulse {
+    fn channel_1_post_boot() -> Self {
+        Self {
+            duty: Duty::Half,
+            envelope: Envelope::channel_1_post_boot(),
+            period: Period::new(0),
+        }
+    }
+
+    fn channel_2_post_boot() -> Self {
+        Self {
+            duty: Duty::Eighth,
+            envelope: Envelope::cleared(),
+            period: Period::new(0),
+        }
+    }
+
+    fn power_off(&mut self) {
         self.duty = Duty::from(0);
         self.envelope = Envelope::cleared();
         self.period = Period::new(0);
-        self.length_enable = false;
+    }
+}
+
+struct PulseChannel {
+    pulse: Pulse,
+    core: ChannelCore,
+}
+
+impl PulseChannel {
+    fn dmg_post_boot() -> Self {
+        Self {
+            pulse: Pulse::channel_2_post_boot(),
+            core: ChannelCore::channel_2_and_4_post_boot(),
+        }
+    }
+
+    fn power_off(&mut self) {
+        self.core.power_off();
+        self.pulse.power_off();
     }
 
     fn read_nrx1(&self) -> u8 {
-        (self.duty as u8) << 6
+        (self.pulse.duty as u8) << 6
     }
 
     fn write_nrx1(&mut self, value: u8) {
-        self.duty = Duty::from(value >> 6);
+        self.pulse.duty = Duty::from(value >> 6);
+        self.core.length.load(value);
+    }
+
+    fn write_nrx1_powered_off(&mut self, value: u8) {
+        self.core.length.load(value);
     }
 
     fn read_nrx2(&self) -> u8 {
-        self.envelope.read()
+        self.pulse.envelope.read()
     }
 
     fn write_nrx2(&mut self, value: u8) {
-        self.envelope.write(value);
-        if !self.envelope.dac_enabled() {
-            self.enabled = false;
+        self.pulse.envelope.write(value);
+        if !self.pulse.envelope.dac_enabled() {
+            self.core.enabled = false;
         }
     }
 
     fn write_nrx3(&mut self, value: u8) {
-        self.period.write_low(value);
+        self.pulse.period.write_low(value);
     }
 
     fn read_nrx4(&self) -> u8 {
-        if self.length_enable { 1 << 6 } else { 0 }
+        if self.core.length.enabled { 1 << 6 } else { 0 }
     }
 
-    fn write_nrx4(&mut self, value: u8) {
-        self.length_enable = value & (1 << 6) != 0;
+    fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
+        self.pulse.period.write_high(value);
+        let trigger = self.core.write_nrx4(
+            value,
+            self.pulse.envelope.dac_enabled(),
+            next_event_clocks_length,
+        );
 
-        self.period.write_high(value);
-
-        if value & (1 << 7) != 0 && self.envelope.dac_enabled() {
+        if trigger {
             self.trigger();
         }
     }
 
     fn trigger(&mut self) {
-        self.enabled = self.envelope.dac_enabled();
+        self.core.enabled = self.pulse.envelope.dac_enabled();
     }
 }
 
@@ -328,33 +475,74 @@ impl Sweep {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PulseWithSweep {
+struct PulseWithSweepChannel {
+    core: ChannelCore,
     sweep: Sweep,
-    pulse: Square,
+    pulse: Pulse,
 }
 
-impl PulseWithSweep {
+impl PulseWithSweepChannel {
     fn dmg_post_boot() -> Self {
         Self {
+            core: ChannelCore::channel_1_post_boot(),
             sweep: Sweep::cleared(),
-            pulse: Square::channel_1_post_boot(),
+            pulse: Pulse::channel_1_post_boot(),
         }
     }
 
     fn power_off(&mut self) {
+        self.core.power_off();
         self.pulse.power_off();
         self.sweep = Sweep::cleared();
     }
 
-    fn write_nrx4(&mut self, value: u8) {
-        self.pulse.write_nrx4(value);
-        if value & (1 << 7) != 0 {
+    fn read_nrx1(&self) -> u8 {
+        (self.pulse.duty as u8) << 6
+    }
+
+    fn write_nrx1(&mut self, value: u8) {
+        self.pulse.duty = Duty::from(value >> 6);
+        self.core.length.load(value);
+    }
+
+    fn write_nrx1_powered_off(&mut self, value: u8) {
+        self.core.length.load(value);
+    }
+
+    fn read_nrx2(&self) -> u8 {
+        self.pulse.envelope.read()
+    }
+
+    fn write_nrx2(&mut self, value: u8) {
+        self.pulse.envelope.write(value);
+        if !self.pulse.envelope.dac_enabled() {
+            self.core.enabled = false;
+        }
+    }
+
+    fn write_nrx3(&mut self, value: u8) {
+        self.pulse.period.write_low(value);
+    }
+
+    fn read_nrx4(&self) -> u8 {
+        if self.core.length.enabled { 1 << 6 } else { 0 }
+    }
+
+    fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
+        self.pulse.period.write_high(value);
+        let trigger = self.core.write_nrx4(
+            value,
+            self.pulse.envelope.dac_enabled(),
+            next_event_clocks_length,
+        );
+
+        if trigger {
             self.trigger();
         }
     }
 
     fn trigger(&mut self) {
-        /* TODO: Add sweep trigger */
+        self.core.enabled = self.pulse.envelope.dac_enabled();
     }
 }
 
@@ -373,49 +561,37 @@ impl WaveRam {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WaveVolume {
-    Mute,
-    Full,
-    Half,
-    Quarter,
+    Mute = 0,
+    Full = 1,
+    Half = 2,
+    Quarter = 3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct WaveChannel {
-    enabled: bool,
+    core: ChannelCore,
     wave_ram: WaveRam,
     dac: bool,
     volume: WaveVolume,
     period: Period,
-    length_enabled: bool,
 }
 
 impl WaveChannel {
     fn dmg_post_boot() -> Self {
         Self {
-            enabled: false,
+            core: ChannelCore::channel_3_post_boot(),
             wave_ram: WaveRam([0; 16]),
             dac: false,
             volume: WaveVolume::Mute,
             period: Period::new(0),
-            length_enabled: false,
         }
     }
 
     fn power_off(&mut self) {
-        self.enabled = false;
+        self.core.power_off();
         self.dac = false;
         self.volume = WaveVolume::Mute;
         self.period = Period::new(0);
-        self.length_enabled = false;
-    }
-
-    fn write_volume(&mut self, value: u8) {
-        self.volume = match (value >> 5) & 0b11 {
-            0 => WaveVolume::Mute,
-            1 => WaveVolume::Full,
-            2 => WaveVolume::Half,
-            _ => WaveVolume::Quarter,
-        }
     }
 
     fn read_nrx0(&self) -> u8 {
@@ -426,12 +602,25 @@ impl WaveChannel {
         self.dac = value & (1 << 7) != 0;
 
         if !self.dac {
-            self.enabled = false;
+            self.core.enabled = false;
         }
+    }
+
+    fn write_nrx1(&mut self, value: u8) {
+        self.core.length.load(value);
     }
 
     fn read_nrx2(&self) -> u8 {
         (self.volume as u8) << 5
+    }
+
+    fn write_nrx2(&mut self, value: u8) {
+        self.volume = match (value >> 5) & 0b11 {
+            0 => WaveVolume::Mute,
+            1 => WaveVolume::Full,
+            2 => WaveVolume::Half,
+            _ => WaveVolume::Quarter,
+        }
     }
 
     fn write_nrx3(&mut self, value: u8) {
@@ -439,15 +628,16 @@ impl WaveChannel {
     }
 
     fn read_nrx4(&self) -> u8 {
-        if self.length_enabled { 1 << 6 } else { 0 }
+        if self.core.length.enabled { 1 << 6 } else { 0 }
     }
 
-    fn write_nrx4(&mut self, value: u8) {
-        self.length_enabled = value & (1 << 6) != 0;
-
+    fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
         self.period.write_high(value);
+        let trigger = self
+            .core
+            .write_nrx4(value, self.dac, next_event_clocks_length);
 
-        if value & (1 << 7) != 0 {
+        if trigger {
             self.trigger();
         }
     }
@@ -461,7 +651,7 @@ impl WaveChannel {
     }
 
     fn trigger(&mut self) {
-        self.enabled = self.dac;
+        self.core.enabled = self.dac;
     }
 }
 
@@ -519,28 +709,30 @@ impl NoiseControl {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct NoiseChannel {
-    enabled: bool,
+    core: ChannelCore,
     envelope: Envelope,
     noise_control: NoiseControl,
-    length_enabled: bool,
 }
 
 impl NoiseChannel {
     fn dmg_post_boot() -> Self {
         Self {
-            enabled: false,
+            core: ChannelCore::channel_2_and_4_post_boot(),
             envelope: Envelope::cleared(),
             noise_control: NoiseControl::cleared(),
-            length_enabled: false,
         }
     }
 
     fn power_off(&mut self) {
-        self.enabled = false;
+        self.core.power_off();
         self.envelope = Envelope::cleared();
         self.noise_control = NoiseControl::cleared();
-        self.length_enabled = false;
+    }
+
+    fn write_nrx1(&mut self, value: u8) {
+        self.core.length.load(value);
     }
 
     fn read_nrx2(&self) -> u8 {
@@ -550,7 +742,7 @@ impl NoiseChannel {
     fn write_nrx2(&mut self, value: u8) {
         self.envelope.write(value);
         if !self.envelope.dac_enabled() {
-            self.enabled = false;
+            self.core.enabled = false;
         }
     }
 
@@ -563,37 +755,62 @@ impl NoiseChannel {
     }
 
     fn read_nrx4(&self) -> u8 {
-        if self.length_enabled { 1 << 6 } else { 0 }
+        if self.core.length.enabled { 1 << 6 } else { 0 }
     }
 
-    fn write_nrx4(&mut self, value: u8) {
-        self.length_enabled = value & (1 << 6) != 0;
-        if value & (1 << 7) != 0 {
+    fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
+        let trigger =
+            self.core
+                .write_nrx4(value, self.envelope.dac_enabled(), next_event_clocks_length);
+
+        if trigger {
             self.trigger();
         }
     }
 
     fn trigger(&mut self) {
-        self.enabled = self.envelope.dac_enabled();
+        self.core.enabled = self.envelope.dac_enabled();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FrameStep(u8); // 0..=7
+
+impl FrameStep {
+    fn clocks_length(self) -> bool {
+        self.0.is_multiple_of(2)
+    }
+    fn clocks_sweep(self) -> bool {
+        matches!(self.0, 2 | 6)
+    }
+    fn clocks_envelope(self) -> bool {
+        self.0 == 7
+    }
+    fn next(self) -> Self {
+        FrameStep((self.0 + 1) & 7)
     }
 }
 
 pub(super) struct Apu {
     global_registers: GlobalControlRegisters,
-    channel_1: PulseWithSweep,
-    channel_2: Square,
+    channel_1: PulseWithSweepChannel,
+    channel_2: PulseChannel,
     channel_3: WaveChannel,
     channel_4: NoiseChannel,
+    next_step: FrameStep,
+    skip_next_event: bool,
 }
 
 impl Apu {
     pub(super) fn dmg_post_boot() -> Self {
         Apu {
             global_registers: GlobalControlRegisters::dmg_post_boot(),
-            channel_1: PulseWithSweep::dmg_post_boot(),
-            channel_2: Square::channel_2_post_boot(),
+            channel_1: PulseWithSweepChannel::dmg_post_boot(),
+            channel_2: PulseChannel::dmg_post_boot(),
             channel_3: WaveChannel::dmg_post_boot(),
             channel_4: NoiseChannel::dmg_post_boot(),
+            next_step: FrameStep(0),
+            skip_next_event: false,
         }
     }
 
@@ -606,10 +823,10 @@ impl Apu {
             ApuAddress::Register(apu_register) => {
                 let byte = match apu_register {
                     ApuRegister::Nr10 => self.channel_1.sweep.read(),
-                    ApuRegister::Nr11 => self.channel_1.pulse.read_nrx1(),
-                    ApuRegister::Nr12 => self.channel_1.pulse.read_nrx2(),
+                    ApuRegister::Nr11 => self.channel_1.read_nrx1(),
+                    ApuRegister::Nr12 => self.channel_1.read_nrx2(),
                     ApuRegister::Nr13 => 0, // Write-only
-                    ApuRegister::Nr14 => self.channel_1.pulse.read_nrx4(),
+                    ApuRegister::Nr14 => self.channel_1.read_nrx4(),
                     ApuRegister::Nr21 => self.channel_2.read_nrx1(),
                     ApuRegister::Nr22 => self.channel_2.read_nrx2(),
                     ApuRegister::Nr23 => 0, // Write only
@@ -626,10 +843,10 @@ impl Apu {
                     ApuRegister::Nr50 => self.global_registers.master_volume,
                     ApuRegister::Nr51 => self.global_registers.sound_panning,
                     ApuRegister::Nr52 => {
-                        let ch1 = if self.channel_1.pulse.enabled { 1 } else { 0 };
-                        let ch2 = if self.channel_2.enabled { 1 } else { 0 };
-                        let ch3 = if self.channel_3.enabled { 1 } else { 0 };
-                        let ch4 = if self.channel_4.enabled { 1 } else { 0 };
+                        let ch1 = if self.channel_1.core.enabled { 1 } else { 0 };
+                        let ch2 = if self.channel_2.core.enabled { 1 } else { 0 };
+                        let ch3 = if self.channel_3.core.enabled { 1 } else { 0 };
+                        let ch4 = if self.channel_4.core.enabled { 1 } else { 0 };
                         let power = if self.global_registers.power {
                             1 << 7
                         } else {
@@ -646,43 +863,56 @@ impl Apu {
         }
     }
 
-    pub(super) fn write(&mut self, addr: u16, value: u8) {
+    pub(super) fn write(&mut self, addr: u16, value: u8, skip: bool) {
         let Some(address) = ApuAddress::from_addr(addr) else {
             return;
         };
         match address {
             ApuAddress::WaveRam(i) => self.channel_3.write_wave_ram(i, value),
             ApuAddress::Register(reg) => {
-                if !self.global_registers.power && reg != ApuRegister::Nr52 {
+                if !self.global_registers.power {
+                    match reg {
+                        ApuRegister::Nr11 => self.channel_1.write_nrx1_powered_off(value),
+                        ApuRegister::Nr21 => self.channel_2.write_nrx1_powered_off(value),
+                        ApuRegister::Nr31 => self.channel_3.write_nrx1(value),
+                        ApuRegister::Nr41 => self.channel_4.write_nrx1(value),
+                        ApuRegister::Nr52 if value & 0x80 != 0 => self.power_on(skip),
+                        _ => {}
+                    }
                     return;
                 }
 
                 match reg {
                     ApuRegister::Nr10 => self.channel_1.sweep.write(value),
-                    ApuRegister::Nr11 => self.channel_1.pulse.write_nrx1(value),
-                    ApuRegister::Nr12 => self.channel_1.pulse.write_nrx2(value),
-                    ApuRegister::Nr13 => self.channel_1.pulse.write_nrx3(value),
-                    ApuRegister::Nr14 => self.channel_1.write_nrx4(value),
+                    ApuRegister::Nr11 => self.channel_1.write_nrx1(value),
+                    ApuRegister::Nr12 => self.channel_1.write_nrx2(value),
+                    ApuRegister::Nr13 => self.channel_1.write_nrx3(value),
+                    ApuRegister::Nr14 => self
+                        .channel_1
+                        .write_nrx4(value, self.next_event_clocks_length()),
                     ApuRegister::Nr21 => self.channel_2.write_nrx1(value),
                     ApuRegister::Nr22 => self.channel_2.write_nrx2(value),
                     ApuRegister::Nr23 => self.channel_2.write_nrx3(value),
-                    ApuRegister::Nr24 => self.channel_2.write_nrx4(value),
+                    ApuRegister::Nr24 => self
+                        .channel_2
+                        .write_nrx4(value, self.next_event_clocks_length()),
                     ApuRegister::Nr30 => self.channel_3.write_nrx0(value),
-                    ApuRegister::Nr31 => { /* Timer to be developed later */ }
-                    ApuRegister::Nr32 => self.channel_3.write_volume(value),
+                    ApuRegister::Nr31 => self.channel_3.write_nrx1(value),
+                    ApuRegister::Nr32 => self.channel_3.write_nrx2(value),
                     ApuRegister::Nr33 => self.channel_3.write_nrx3(value),
-                    ApuRegister::Nr34 => self.channel_3.write_nrx4(value),
-                    ApuRegister::Nr41 => { /* Timer to be developed later */ }
+                    ApuRegister::Nr34 => self
+                        .channel_3
+                        .write_nrx4(value, self.next_event_clocks_length()),
+                    ApuRegister::Nr41 => self.channel_4.write_nrx1(value),
                     ApuRegister::Nr42 => self.channel_4.write_nrx2(value),
                     ApuRegister::Nr43 => self.channel_4.write_nrx3(value),
-                    ApuRegister::Nr44 => self.channel_4.write_nrx4(value),
+                    ApuRegister::Nr44 => self
+                        .channel_4
+                        .write_nrx4(value, self.next_event_clocks_length()),
                     ApuRegister::Nr50 => self.global_registers.master_volume = value,
                     ApuRegister::Nr51 => self.global_registers.sound_panning = value,
                     ApuRegister::Nr52 => {
-                        if value & 0x80 != 0 && !self.global_registers.power {
-                            self.power_on()
-                        }
-                        if value & 0x80 == 0 && self.global_registers.power {
+                        if value & 0x80 == 0 {
                             self.power_off()
                         }
                     }
@@ -691,8 +921,33 @@ impl Apu {
         }
     }
 
-    fn power_on(&mut self) {
+    pub(super) fn div_apu_tick(&mut self) {
+        if self.skip_next_event {
+            self.skip_next_event = false;
+            return;
+        }
+
+        if !self.global_registers.power {
+            return;
+        } // the sequencer is stopped while off
+        let step = self.next_step;
+        if step.clocks_length() {
+            self.channel_1.core.tick_length();
+            self.channel_2.core.tick_length();
+            self.channel_3.core.tick_length();
+            self.channel_4.core.tick_length();
+        }
+        if step.clocks_sweep() {
+            // TODO: Sweep tick
+        }
+        if step.clocks_envelope() { /* tick envelopes on channels 1, 2, 4 */ }
+        self.next_step = step.next();
+    }
+
+    fn power_on(&mut self, skip: bool) {
         self.global_registers.power = true;
+        self.next_step = FrameStep(0);
+        self.skip_next_event = skip;
     }
 
     fn power_off(&mut self) {
@@ -701,5 +956,9 @@ impl Apu {
         self.channel_2.power_off();
         self.channel_3.power_off();
         self.channel_4.power_off();
+    }
+
+    fn next_event_clocks_length(&self) -> bool {
+        !self.skip_next_event && self.next_step.clocks_length()
     }
 }

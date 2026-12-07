@@ -470,3 +470,30 @@ The user's implementation is in `src/memory/apu.rs`, with `Bus` routing FF10-FF3
   - a trigger with length disabled reloading one less;
   - a trigger with the DAC off not reloading;
   - an NR52 write with bit 7 set while on restarting the sequence.
+
+## A2 result (2026-12-07, [#104](https://github.com/Lorithan/gameboy-emu/issues/104))
+
+The user's implementation is in `src/memory/apu.rs`, with the DIV-APU edge detected in `Bus` and DIV's look-ahead in `Timer`.
+
+- **Layout:**
+  - **Timer:** `apu_clock_bit()` reports DIV bit 4 (counter bit 12). `apu_skip_bit()` reports the same bit one M-cycle ahead, with a wrapping add.
+  - **Bus:** `with_serial_clock`, which already wraps counting, DIV writes and STOP, compares the bit before and after and calls `Apu::div_apu_tick` on a falling edge. APU writes carry the look-ahead bit for NR52's power-on.
+  - **APU:**
+    - `FrameStep` is the 8-step sequence. Length runs on even steps from power-on, the sweep on 2 and 6, and the envelope on 7. Sweep and envelope are stubs until A2b and A3.
+    - `skip_next_event` is set at power-on from the look-ahead bit.
+    - `next_event_clocks_length()` combines the step with a pending skip. All four NRx4 writes use it.
+  - **Channels:** a shared `ChannelCore` (on flag and `LengthCounter`). `LengthCounter::write_control` applies the extra clock and the trigger reload.
+- **The user's choice on the open point:** **power-off keeps the length counts** (Pan Docs' DMG behaviour). Power-off clears only the enable bits. No pinned ROM tells the two models apart, so this rests on Pan Docs.
+- **Checks on the implementation:**
+  - fmt and strict Clippy are clean.
+  - The workspace passes **851 with 96 ignored** without fixtures, and **947, 0 failed** with `--include-ignored`. That is the reference's count plus one new test.
+  - **Both SameSuite ROMs pass,** at the reference's M-cycle counts (1,070,738 and 1,089,306), and so do **all 32 Gambatte ROMs**.
+  - All nineteen fixture scripts pass. The seventeen existing ones are identical to `main`'s baseline once paths and host timings are removed.
+- **Bugs the tests caught during implementation:**
+  - NRx1's length masked to 5 bits;
+  - length writes dropped while off;
+  - power-on not restarting the sequence;
+  - the skip looked ahead only in the M-cycle before bit 4 rose;
+  - NRx4 writes ignored a pending skip.
+- **Test added during implementation:** `apu_writes_in_the_last_m_cycle_before_the_div_counter_wraps_are_accepted`. A review found that the look-ahead could overflow `u16` at counter 0xFFFC, which panics in debug builds. The test writes APU registers at that phase. It fails with "attempt to add with overflow" against an unwrapped add in a scratch copy, and passes on the user's code. The power-on result at that phase (2,047 mod 2,048) stays unpinned.
+- **Not yet modelled, owned by later slices:** the sweep (A2b, [#117](https://github.com/Lorithan/gameboy-emu/issues/117), which must also tell a skip from starting one step in) and the envelope (A3).

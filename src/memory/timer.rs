@@ -21,6 +21,9 @@ pub(super) enum TimerEvent {
 }
 
 impl Timer {
+    const DIV_APU_BIT: u16 = 0x1000;
+    const SERIAL_BIT: u16 = 0x100;
+
     pub(super) fn dmg_post_boot() -> Self {
         Self {
             counter: 0xABC8,
@@ -122,7 +125,15 @@ impl Timer {
     }
 
     pub(super) fn serial_clock_bit(&self) -> bool {
-        self.counter & 0x100 != 0
+        self.counter & Self::SERIAL_BIT != 0
+    }
+
+    pub(super) fn apu_clock_bit(&self) -> bool {
+        self.counter & Self::DIV_APU_BIT != 0
+    }
+
+    pub(super) fn apu_skip_bit(&self) -> bool {
+        self.counter.wrapping_add(4) & Self::DIV_APU_BIT != 0
     }
 
     fn timer_input(&self) -> bool {

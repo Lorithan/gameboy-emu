@@ -1,0 +1,18 @@
+{
+    "purpose": "#104 A2: SameSuite's two APU tests that pass on a DMG. Not redistributed: the ROMs and the licence stay under target/test-roms/same-suite.",
+    "source": "LIJI32/SameSuite at f71b4b3c3773b771f94955f5081dd2b36aabe54d (the commit c-sp v7.0 builds from, per its src/assemble.sh). The binaries are the builds in c-sp/game-boy-test-roms v7.0: game-boy-test-roms-v7.0.zip, sha256 B9A9D7A1075AA35A3D07C07C34974048672D8520DCA9E07A50178F5860C3832C, entries same-suite/apu/<file>, extracted to same-suite/apu/<file>.",
+    "license": "MIT (LICENSE at the pinned commit, Copyright (c) 2018 Lior Halphon). Later upstream commits relicensed the suite as X11.",
+    "license_file": "same-suite/LICENSE",
+    "license_url": "https://raw.githubusercontent.com/LIJI32/SameSuite/f71b4b3c3773b771f94955f5081dd2b36aabe54d/LICENSE",
+    "license_git_blob_sha": "8229791d2a89fb386b234845d2aee60d29f93623",
+    "license_sha256": "F1025D958DBCB938A977B9D5198DF379DB143CF102DF11078EBF032D4DE8194C",
+    "header": "Type 00 (ROM only), 32 KiB, CGB flag 80 (run as DMG).",
+    "reporting": "No serial. The ROM executes LD B,B with B, C, D, E, H and L holding 3/5/8/13/21/34 on a pass or 42 each on a fail. tests/apu_roms.rs stops at the first LD B,B executed with either signature in place.",
+    "expected": "apu/README.md at the pinned commit: 'Pre-CGB devices - pass div_write_trigger and div_write_trigger_10 (Tested: DMG-B, blob). Other tests fail because they rely on the CGB-only PCM registers.'",
+    "limits_review": "Measured against the A2 scratch reference on 2026-12-06: 1,070,738 and 1,089,306 M-cycles to the passing LD B,B. Cap 2,000,000 M-cycles and 30 host seconds.",
+    "excluded": "SameSuite's other APU tests read the CGB-only PCM12/PCM34 registers and fail on a DMG by design.",
+    "fixtures": [
+        {"file": "same-suite/apu/div_write_trigger.gb", "source_git_blob_sha": "21f5400775a49f27bbc6de13c6dffada8e425e88", "sha256": "437ED80AB7FDBCD6713B3B0633096AC4BA0181B2E1C099944CBFBB5F7DAB8E84", "checks": "A DIV write while DIV bit 4 is set is a DIV-APU event: channel 1's NR52 bit after 0-15 events, for 8 lengths"},
+        {"file": "same-suite/apu/div_write_trigger_10.gb", "source_git_blob_sha": "7d86abe426d6542d945a3a58e57690b3bbc155a2", "sha256": "4294C71882A375D8395C9AA7C1C20127BD285FFA3961521703A1AC69A80A373C", "checks": "Powering the APU on while DIV bit 4 is set skips the first DIV-APU event"}
+    ]
+}

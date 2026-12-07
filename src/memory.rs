@@ -200,7 +200,7 @@ impl Bus {
             0xFF06 => self.timer.write_tma(value),
             0xFF07 => self.timer.write_tac(value),
             0xFF0F => self.interrupt_controller.write_flag(value),
-            0xFF10..0xFF40 => self.apu.write(addr, value),
+            0xFF10..0xFF40 => self.apu.write(addr, value, self.timer.apu_skip_bit()),
             0xFF40 => self.ppu.write_lcdc(value),
             0xFF41 => {
                 let effects = self.ppu.write_stat(value);
@@ -320,13 +320,19 @@ impl Bus {
 
     fn with_serial_clock<R>(&mut self, change: impl FnOnce(&mut Timer) -> R) -> R {
         let serial_bit_before = self.timer.serial_clock_bit();
+        let apu_bit_before = self.timer.apu_clock_bit();
 
         let r = change(&mut self.timer);
 
         let serial_bit_after = self.timer.serial_clock_bit();
+        let apu_bit_after = self.timer.apu_clock_bit();
 
         if (serial_bit_before && !serial_bit_after) && self.serial.clock_edge() {
             self.request_interrupt(Interrupt::Serial);
+        }
+
+        if apu_bit_before && !apu_bit_after {
+            self.apu.div_apu_tick();
         }
 
         r
