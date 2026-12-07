@@ -234,7 +234,7 @@ impl PulseChannel {
 /// `ch1_init_reset_sweep_counter_timing_4`). The trigger sets `Triggered`, the
 /// next `advance_mcycle` moves it to `Ignoring` for that M-cycle's DIV-APU
 /// event, and the one after returns it to `Idle`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SweepClockGate {
     Idle,
     Ignoring,
@@ -330,7 +330,7 @@ impl PulseWithSweepChannel {
     }
 
     pub fn tick_sweep(&mut self) {
-        if self.sweep_clock_gate > SweepClockGate::Idle {
+        if self.sweep_clock_gate != SweepClockGate::Idle {
             return;
         }
 
