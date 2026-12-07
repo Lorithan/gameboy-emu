@@ -341,3 +341,131 @@ The user's implementation is in `src/memory/apu.rs`, with `Bus` routing FF10-FF3
   - **A2:** length counters (the NR31/NR41 writes and NRx1's length bits are dropped).
   - **A4:** wave RAM access while CH3 plays.
   - **A2-A3:** everything time-driven (the DIV-APU first, then the channels). `Apu` has no M-cycle hook yet.
+
+## A2 test contract (proposed 2026-12-06, [#104](https://github.com/Lorithan/gameboy-emu/issues/104))
+
+**Proposed scope change (needs the user's agreement):**
+- **A2 becomes "DIV-APU and length timers".**
+- **The CH1 sweep moves to a new slice, A2b,** together with Gambatte's four `ch1_init_reset_sweep_counter_timing_nr52` ROMs.
+  - The A2 reference showed that hardware applies a sweep overflow after a delay: one M-cycle after the DIV-APU event with shift 0.
+  - SameBoy models that delay as the shift plus one or two M-cycles, and no pinned DMG test covers shifts other than 0.
+  - It is a separate piece of work, and nothing in A2's ROMs depends on it.
+- **The envelope moves to A3.**
+  - It changes only volume, which nothing shows before A3's sample stream, and no DMG screen test covers it.
+  - Its DIV-APU step (the eighth) is part of A2's event sequence, but it has no test until A3.
+- **The ROM gate becomes:** A2 has both SameSuite ROMs and 32 Gambatte screen ROMs; A2b has the other 4.
+
+**Names:** none beyond what exists.
+- The tests use `Bus::read`, `Bus::write`, `Bus::advance_mcycle` and `Bus::on_stop_entered`, and observe only NR52's channel bits.
+- How the timer reports DIV bit 4 and how the `Apu` keeps its sequence and counters are the user's choice.
+
+**Behaviour pinned.** Sources: Pan Docs (Audio Details, Obscure Behavior) and the pinned ROMs. Where Pan Docs is silent, SameBoy `Core/apu.c`, MIT, was used to resolve the details, and the ROMs confirm them.
+- **DIV-APU events:**
+  - An event is a falling edge of DIV bit 4 (bit 12 of the timer's counter). It can come from counting, from a DIV write while the bit is set, or from STOP's reset while the bit is set.
+  - Events while the APU is off do nothing.
+  - With DIV written at M-cycle 0, event *k* falls on M-cycle 2,048·*k*.
+- **The sequence:**
+  - Counting from power-on, odd-numbered events clock length (events 1, 3, 5, ...).
+  - The sweep (A2b) and the envelope (A3) take the events SameBoy gives them; they are not tested here.
+  - Post-boot, the sequence starts at the beginning on the post-boot DIV phase, so its first event falls 1,294 M-cycles in (decision 9).
+- **Power-on skip.** Power-on is NR52 bit 7 changing from 0 to 1.
+  - If DIV bit 4 is set at that moment, the first event is ignored, and the sequence starts as if one length event had already passed. So the second event clocks length, and the extra-clock condition below already holds at power-on.
+  - **Measured timing:** "set at that moment" means set after the *next* M-cycle's timer ticks. Power-on 1,022 M-cycles after a DIV write does not skip, and power-on at 1,023 does (Gambatte `ch2_late_reset_nr52_1x` and `_2x`).
+  - In this core a CPU access lands after its own M-cycle's ticks, so the APU samples DIV one M-cycle later than a DIV read would.
+  - Power-on in the last M-cycle of bit 4's period (2,047), where the bit has already fallen by that next M-cycle, is not evidenced by any ROM and is not tested.
+- **Length:**
+  - An NRx1 write loads 64 − *n* (CH3: 256 − *n*) at any time, including while the channel plays.
+  - When length is enabled (NRx4 bit 6), a length event decrements a non-zero count. Reaching zero turns the channel off.
+  - The count runs even while the channel is off, for example with its DAC off.
+- **Trigger:**
+  - A zero count reloads to the maximum. That happens even when the DAC is off and the channel stays off. With length disabled, the reload is always the full maximum.
+  - If length is then enabled and the next event will not clock length, the reload is one less (63 or 255). That holds whether or not this write is what enabled length.
+  - A non-zero count is kept.
+- **The extra clock:**
+  - An NRx4 write that changes length-enable from 0 to 1, when the next event will not clock length and the count is not zero, decrements the count once.
+  - If the count reaches zero without a trigger, the channel turns off at once. With a trigger, the reload rule above applies (one less than the maximum).
+  - Writing the enable bit while it is already set never adds a clock.
+- **Power (DMG):**
+  - Length writes to NRx1 while the APU is off load the count, and that count is kept through power-on.
+  - An NR52 write with bit 7 set while the APU is already on does not restart the sequence.
+  - **Open point, not tested:** whether a count loaded *before* power-off survives it. Pan Docs says it does on DMG, and SameBoy's power-off clears it. Neither Gambatte nor SameSuite can tell the two apart: the reference passes every ROM either way. Blargg's `08-len ctr during power` would, but it is excluded (decision 8). The user chooses, and the choice is recorded with A2's result.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/memory/tests/apu_length.rs`, 23 Bus tests** (each loops over the four channels where it applies):
+  - **The sequence:**
+    - `power_on_is_followed_by_length_steps_on_odd_events`
+    - `every_length_expires_after_that_many_length_steps` (lengths 1, 2, 37, max − 1, max)
+    - `post_boot_events_start_at_step_zero_on_the_post_boot_div_phase`
+  - **Length enable, NRx1 reloads and counting while off:**
+    - `a_disabled_length_never_expires_and_enabling_it_resumes_the_count`
+    - `an_nrx1_write_reloads_the_length_while_the_channel_plays`
+    - `length_counts_while_the_channel_is_off`
+  - **Trigger:**
+    - `a_trigger_reloads_a_zero_length_to_the_maximum`
+    - `a_trigger_keeps_a_nonzero_length`
+    - `a_trigger_that_enables_length_before_a_non_length_event_loads_one_less`
+    - `a_trigger_with_length_disabled_reloads_the_full_maximum`
+    - `a_trigger_with_the_dac_off_still_reloads_a_zero_length`
+  - **The extra clock:**
+    - `enabling_length_before_an_event_that_does_not_clock_it_clocks_it_once`
+    - `an_extra_clock_to_zero_turns_the_channel_off_at_once`
+    - `only_turning_length_on_gives_an_extra_clock`
+  - **Event sources:**
+    - `a_div_write_while_bit_4_is_set_is_an_event`
+    - `a_div_write_restarts_the_event_schedule`
+    - `stop_resets_div_and_is_an_event_while_bit_4_is_set`
+  - **Power:**
+    - `power_on_in_the_m_cycle_before_bit_4_rises_skips_the_first_event` (1,022, 1,023 and 1,500)
+    - `power_on_after_bit_4_falls_does_not_skip`
+    - `power_on_restarts_the_sequence`
+    - `powering_on_while_on_does_not_restart_the_sequence`
+    - `events_do_nothing_while_off`
+    - `length_written_while_off_is_kept_through_power_on`
+- **`tests/apu_roms.rs`:**
+  - **3 ignored ROM tests:**
+    - `gambatte_sound_a2` runs all 32 and lists each result.
+    - `samesuite_div_write_trigger`
+    - `samesuite_div_write_trigger_10`
+  - **7 runner self-tests on synthetic programs:**
+    - the `LD B,B` signature detector, which must reject a `40` operand read and stop at its cycle cap;
+    - reading expected results from file names;
+    - digit reading cell by cell (black and white only);
+    - glyphs read from 7A00;
+    - the ROM list matching its manifest.
+  - **Digit glyphs:** the runner reads each ROM's own glyphs from 7A00, so no GPL glyph data is held in the repository.
+- **Manifests and scripts:**
+  - `tests/fixtures/gambatte-sound.json` and `samesuite-apu.json` pin every ROM's SHA-256, plus each licence file's SHA-256 and git blob: SameSuite `LICENSE` blob `8229791d`, and gambatte-core `COPYING` blob `d511905c`.
+  - `tests/scripts/run-gambatte-sound.ps1` and `run-samesuite-apu.ps1` check those hashes, then run the ignored tests.
+  - The ROMs and licences are extracted under the ignored `target/test-roms/gambatte` and `target/test-roms/same-suite`.
+
+**Against the current core (A1):**
+- All 23 local tests fail.
+- Both SameSuite ROMs report failure (`42`).
+- Gambatte passes 17 of 32, all of them the "channel still on" half of a pair. Each one's partner, which needs the channel to turn off, fails.
+
+**Validation** (a throwaway reference in a scratch worktree, 2026-12-06):
+- **The reference passes everything:**
+  - both SameSuite ROMs (`LD B,B` at 1,070,738 and 1,089,306 M-cycles) and all 32 Gambatte ROMs;
+  - the workspace: 850 passed with 96 ignored without fixtures, and 946 passed with `--include-ignored`;
+  - fmt and strict Clippy.
+- **Fixture outputs:** all nineteen fixture scripts pass. The seventeen existing ones are identical to `main`'s baseline, line for line, once paths and timings are removed. That covers every Mooneye count and every game's smoke-test line.
+- **Writing the reference settled three rules**, each checked against the ROMs:
+  - the power-on skip and its starting step (SameBoy's model; without it, `div_write_trigger_10` fails);
+  - the one-M-cycle-ahead sampling of DIV at power-on (without it, `ch2_late_reset_nr52_2b` fails);
+  - length steps on odd events from power-on (the other phase passes only 19-21 of the 36 Gambatte ROMs).
+- **31 of 34 deliberate breaks fail at least one test.** Every break applied, and none failed only by not compiling. They covered:
+  - **the sequence:** length on even events, on every event or never; events on rising edges or from bit 13; post-boot step 1;
+  - **expiry and counting:** expiry leaving the channel on, counting while disabled or only while the channel is on, CH3's length as 6 bits, CH1/CH2/CH4 one short, NRx1 ignored while playing, CH3's reload as 64;
+  - **triggers:** no reload of zero, always the maximum, never one less, one less with length disabled, no reload with the DAC off;
+  - **the extra clock:** missing, inverted, on every enabled write, reaching zero without turning the channel off;
+  - **event sources:** no DIV-write event, no STOP event;
+  - **power:** power-on keeping the old step or restarting it while already on; the skip sampling DIV in the same M-cycle, starting at step 0, or advancing on the next event; length writes ignored while off, or NRx1 written whole while off.
+- **The three survivors:**
+  - **Events processed while off:** equivalent. Power-off clears every enable bit, and power-on restarts the sequence.
+  - **Power-on never skips but still starts one step in:** equivalent for length, whose steps fall the same way. It would differ for the sweep's steps, so A2b must test it.
+  - **Power-off clearing the lengths:** the open point above, deliberately untested.
+- **The first break run was discarded.** It reported test failures as compile errors, and a stopped run kept writing into the same file. The numbers above come from a clean rerun.
+- **The run found three gaps before the final run,** and each now has a test:
+  - a trigger with length disabled reloading one less;
+  - a trigger with the DAC off not reloading;
+  - an NR52 write with bit 7 set while on restarting the sequence.
