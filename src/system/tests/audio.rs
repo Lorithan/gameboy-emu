@@ -1,8 +1,10 @@
 //! A3a (#105): mixing and the native-rate frame buffer.
 //!
-//! Until A3b-A3e give the channels waveforms, every channel's digital output
-//! is 0, so a channel whose DAC is on contributes +15 (decision 2: an enabled
-//! DAC gives 15 - 2d) and one whose DAC is off contributes 0. Each side sums
+//! These tests use channels that are not playing, whose digital output is 0
+//! (A3b-A3e add the waveforms; CH1 still plays after boot, so tests that run
+//! long power-cycle the APU first). A channel whose DAC is on contributes +15
+//! (decision 2: an enabled DAC gives 15 - 2d) and one whose DAC is off
+//! contributes 0. Each side sums
 //! the channels NR51 sends to it, times NR50's volume + 1, divided by 480.
 //!
 //! Registers are written through the Bus, and time advances one M-cycle per
@@ -255,6 +257,10 @@ fn powered_off_the_apu_outputs_silence_and_keeps_producing_frames() {
 #[test]
 fn an_undrained_buffer_keeps_the_newest_frames_and_counts_the_rest() {
     let mut s = system();
+    // A3b: after boot CH1 is still playing a duty wave. Power-cycling stops
+    // it, so its DAC alone gives the steady digital 0 this test counts on.
+    s.memory.write(NR52, 0x00);
+    s.memory.write(NR52, 0x80);
     set_dacs(&mut s, [true, false, false, false]);
     s.memory.write(NR51, 0x11);
     s.memory.write(NR50, 0x00);

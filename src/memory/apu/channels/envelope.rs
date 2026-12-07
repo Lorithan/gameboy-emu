@@ -42,4 +42,8 @@ impl Envelope {
     pub(super) fn dac_enabled(&self) -> bool {
         self.read() & 0xF8 != 0
     }
+
+    pub(super) fn volume(&self) -> u8 {
+        self.initial_volume.0
+    }
 }

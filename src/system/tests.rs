@@ -3,6 +3,7 @@ use crate::response_support::expect_execute;
 use crate::step_support::expect_cycle;
 
 mod audio;
+mod audio_pulse;
 mod cb_integration;
 mod clock;
 mod di_ei;

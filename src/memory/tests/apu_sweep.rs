@@ -350,3 +350,19 @@ fn a_div_write_on_a_sweep_step_clocks_the_sweep() {
     ch1.bus.advance_mcycle();
     assert!(!ch1.is_on(), "the DIV write was sweep clock 1");
 }
+
+#[test]
+fn a_sweep_clock_in_the_m_cycle_after_a_trigger_is_not_counted() {
+    // A3b, from ch1_init_reset_sweep_counter_timing_4: a trigger written just
+    // before the M-cycle of a sweep clock reloads the sweep timer, and that
+    // clock does not count against it. One M-cycle earlier, it does.
+    for (trigger_at, off_at) in [
+        (sweep_clock(1) - 2, sweep_clock(1) + 1),
+        (sweep_clock(1) - 1, sweep_clock(2) + 1),
+    ] {
+        let mut ch1 = Ch1::aligned();
+        ch1.run_to(trigger_at);
+        ch1.trigger(nr10(1, false, 0), 0x700);
+        ch1.expect_off_at(off_at, &format!("triggered after M-cycle {trigger_at}"));
+    }
+}

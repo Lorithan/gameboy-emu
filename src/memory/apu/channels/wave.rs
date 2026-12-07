@@ -95,9 +95,7 @@ impl WaveChannel {
 
     pub fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
         self.period.write_high(value);
-        let trigger = self
-            .core
-            .write_nrx4(value, self.dac, next_event_clocks_length);
+        let trigger = self.core.write_nrx4(value, next_event_clocks_length);
 
         if trigger {
             self.trigger();

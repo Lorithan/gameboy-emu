@@ -98,16 +98,13 @@ impl ChannelCore {
     }
 
     /// Handles NRx4 bits 7 and 6. Returns true if the trigger bit was set.
-    fn write_nrx4(&mut self, value: u8, dac_on: bool, next_event_clocks_length: bool) -> bool {
+    fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) -> bool {
         let trigger = value & 0x80 != 0;
         let outcome =
             self.length
                 .write_control(value & 0x40 != 0, trigger, next_event_clocks_length);
         if outcome == LengthOutcome::Expired {
             self.enabled = false;
-        }
-        if trigger && dac_on {
-            self.enabled = true;
         }
         trigger
     }

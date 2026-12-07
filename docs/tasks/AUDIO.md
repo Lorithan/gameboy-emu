@@ -809,3 +809,27 @@ This came after a separate refactor, `9dfc177`, which split the APU into `regist
   - **after boot:** duty step 1 or 3, and the next step 6 or 8 M-cycles away;
   - **the sweep:** the clock after a trigger counted.
 - **The two survivors** are the open points above: no silence before the first step, and a step timer that stops while the channel is off. Neither is pinned, deliberately.
+
+## A3b result (2026-12-07, [#118](https://github.com/Lorithan/gameboy-emu/issues/118))
+
+The user's implementation is in `src/memory/apu/channels/pulse.rs`, with CH2's tick added to `Apu::advance_mcycle`.
+
+- **Layout:**
+  - **`Pulse`** holds the step counter (counting down from 2048 − period), the duty step and the latched bit. `Duty` gives each pattern's bit for a step. A trigger reloads the counter with +1 if the channel was on and +2 if it was off. Power-off clears the duty step and the latched bit.
+  - **`PulseChannel`** steps the counter only while the channel is on, which settles the open point: the step timer stops while a channel is off. Its output is `None` with the DAC off, 0 with the channel off, and the latched bit times the volume otherwise.
+  - **CH1 after boot** starts with period 0x7C1, duty step 2, its bit low and 7 M-cycles to the next step.
+  - **`SweepClockGate`** (`Idle`, `Triggered`, `Ignoring`) implements the sweep rule. The trigger sets `Triggered`, `advance_mcycle` moves it on, and `tick_sweep` drops a clock while it is `Ignoring`.
+- **A cleanup along the way:** `ChannelCore::write_nrx4` no longer turns the channel on, and loses its `dac_on` parameter. Each channel's `trigger()` already set the final state, so behaviour is unchanged, and `trigger()` can now see whether the channel was already on.
+- **Checks on the implementation:**
+  - fmt and strict Clippy are clean.
+  - The workspace passes **897 with 99 ignored** without fixtures, and **995, 0 failed** with `--include-ignored` (skipping only `gambatte_audio_a3c`). These are the reference's counts.
+  - All 69 A3b ROMs, all 32 A2 and all 4 A2b ROMs pass. A3c's baseline is unchanged at 9 of 20.
+  - All nineteen fixture scripts pass. With host timings removed, the output is identical to A3a's except that the Gambatte script now also runs `gambatte_audio_a3b`.
+- **Bugs the tests caught during implementation:**
+  - CH1's post-boot bit high, which failed eight A3a tests;
+  - a channel that is off still playing its latched bit;
+  - CH2 never stepping;
+  - a channel with its DAC off reporting digital 0 instead of no output;
+  - the counter running while the APU was off.
+- **Left for A3c:** the volume is still read live from NRx2's initial volume, not loaded at the trigger. A3b does not depend on it, and A3c's envelope needs a current volume anyway.
+- **Still open:** silence until the first step after a trigger from off is not implemented, and nothing pins it.

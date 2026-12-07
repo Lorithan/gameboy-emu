@@ -162,6 +162,7 @@ impl Apu {
 
     pub(super) fn advance_mcycle(&mut self) {
         self.channel_1.advance_mcycle();
+        self.channel_2.advance_mcycle();
         self.mix();
     }
 

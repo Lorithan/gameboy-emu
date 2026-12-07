@@ -109,9 +109,7 @@ impl NoiseChannel {
     }
 
     pub fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
-        let trigger =
-            self.core
-                .write_nrx4(value, self.envelope.dac_enabled(), next_event_clocks_length);
+        let trigger = self.core.write_nrx4(value, next_event_clocks_length);
 
         if trigger {
             self.trigger();

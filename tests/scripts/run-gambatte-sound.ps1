@@ -1,6 +1,6 @@
 param([string]$RomRoot)
 
-# #104 A2 and #117 A2b: verify the pinned Gambatte ROMs and their licence file, then run them
+# #104 A2, #117 A2b and #118 A3b: verify the pinned Gambatte ROMs and their licence file, then run them
 # headless. See tests/fixtures/gambatte-sound.json for sources.
 
 $ErrorActionPreference = 'Stop'
@@ -24,7 +24,7 @@ $previousApuRoot = $env:GAMBATTE_SOUND_ROOT
 Push-Location $apuRepoRoot
 try {
     $env:GAMBATTE_SOUND_ROOT = Join-Path $apuRoot 'gambatte/sound'
-    & cargo test --release --test apu_roms gambatte_sound_ -- --ignored --nocapture --test-threads=1
+    & cargo test --release --test apu_roms -- gambatte_sound_ gambatte_audio_a3b --ignored --nocapture --test-threads=1
     $apuTestExit = $LASTEXITCODE
 } finally {
     $env:GAMBATTE_SOUND_ROOT = $previousApuRoot
