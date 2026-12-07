@@ -571,3 +571,29 @@ The user's implementation is in `src/memory/apu.rs`, with the DIV-APU edge detec
   - **The sweep always enabled at the trigger:** the open point above, deliberately untested.
   - **A trigger keeping an overflow left pending by the same M-cycle's event:** a retrigger in the one M-cycle between an event and its overflow. Nothing pins what hardware does, so it is untested.
 - **The first run found one gap,** which now has a test: pace 0 at a reload after the trigger (loading 1 instead of 8, or still calculating). Both are caught by `a_reload_with_pace_zero_calculates_nothing_and_waits_eight_sweep_clocks`.
+
+## A2b result (2026-12-07, [#117](https://github.com/Lorithan/gameboy-emu/issues/117))
+
+The user's implementation is in `src/memory/apu.rs`, with the per-M-cycle hook called from `Bus::advance_mcycle`.
+
+- **Layout:**
+  - **`SweepState`** (next to the NR10 register type `Sweep`): the shadow period, the timer, the enabled flag and the negate-used flag.
+    - `trigger` and `tick` return a `#[must_use]` `SweepOutcome` (`Unchanged`, `NewPeriod`, `Overflow`). The channel acts on it.
+    - `calculate` returns `None` on an overflow.
+  - **CH1:**
+    - `write_nr10` applies the negate-then-add rule.
+    - `tick_sweep` is called on steps 2 and 6. It writes a new period back, or marks the overflow pending.
+    - `advance_mcycle` turns CH1 off for a pending overflow.
+    - Trigger and power-off clear the pending overflow, and power-off resets `SweepState`.
+  - **Hook (the proposal, now agreed in code):** `Apu::advance_mcycle()` runs first in `Bus::advance_mcycle`, before the timer ticks. So an overflow at M-cycle *N*'s event shows from M-cycle *N* + 1.
+- **Checks on the implementation:**
+  - fmt and strict Clippy are clean.
+  - The workspace passes **868 with 97 ignored** without fixtures, and **965, 0 failed** with `--include-ignored`. Those are the reference's counts.
+  - All 4 A2b Gambatte ROMs, all 32 A2 ROMs and both SameSuite ROMs pass.
+  - All nineteen fixture scripts pass, with output identical to the reference's once host timings are removed. The reference's output differed from A2's only by the four new ROMs, so every Mooneye count and smoke-test line is unchanged.
+- **Bugs the tests caught during implementation:**
+  - the sweep timer starting at 0 after boot, which underflowed at the first sweep step (a debug-build panic in 71 tests);
+  - the trigger's overflow result being dropped;
+  - the per-M-cycle hook placed after the timer ticks, which left no delay.
+- **The open point stays open:** a sweep disabled at the trigger stays disabled (Pan Docs' enabled flag), untested.
+- **Clearing a pending overflow at the trigger** is the user's choice for the unevidenced same-M-cycle retrigger case.

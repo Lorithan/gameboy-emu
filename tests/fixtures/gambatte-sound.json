@@ -1,5 +1,5 @@
 {
-    "purpose": "#104 A2: Gambatte's DMG sound screen tests on DIV-APU events, NR52 power-on and length timing. Not redistributed: the ROMs and the licence stay under target/test-roms/gambatte.",
+    "purpose": "#104 A2 and #117 A2b: Gambatte's DMG sound screen tests on DIV-APU events, NR52 power-on and length timing (A2, 32 ROMs), and on the CH1 sweep (A2b, the four ch1_init_reset_sweep_counter_timing_nr52 ROMs). Not redistributed: the ROMs and the licence stay under target/test-roms/gambatte.",
     "source": "pokemon-speedrunning/gambatte-core at d819bad196942db6bc31fd4196b911584c415594, test/hwtests/sound/*.asm. The binaries are the builds in c-sp/game-boy-test-roms v7.0: game-boy-test-roms-v7.0.zip, sha256 B9A9D7A1075AA35A3D07C07C34974048672D8520DCA9E07A50178F5860C3832C, entries gambatte/sound/<file>, extracted to gambatte/sound/<file>.",
     "license": "GPL-2.0 (COPYING at the pinned commit). Used only as unmodified local fixtures; nothing from them is copied into this repository. The runner reads each ROM's own digit glyphs from 7A00 rather than holding any glyph data.",
     "license_file": "gambatte/COPYING",
@@ -10,7 +10,7 @@
     "reporting": "Each ROM switches the LCD off, copies 16 digit tiles from 7A00 to 8000, writes its result (from NR52) as tile numbers at 9800, sets BGP C0 and switches the LCD on. Gambatte's test/testrunner.cpp shows the ROM 15 frames from the post-boot state and compares the top-left 8x8 cells with the digits named after dmg08_out (or dmg08_cgb04c_out) in the file name. tests/apu_roms.rs runs 16 x 17,556 M-cycles from post-boot and compares the same cells: a set glyph bit must be black and a clear one white. The LCD stays off until the result is written, so a ROM that never reaches its print shows no digits and fails.",
     "expected": "In the file names: the DMG result was recorded on a DMG-CPU-08 per the suite's naming (dmg08). No other hardware claim.",
     "limits_review": "Every ROM switches the LCD on with its result by M-cycle 19,290 from the post-boot state (the latest of the 36, measured against the A2 scratch reference, 2026-12-06). The runner's 280,896 M-cycles leave the result on screen for over 14 frames before it is read. Release build: all 32 run in under a second.",
-    "excluded": "Of Gambatte's 36 DMG screen tests outside FF30, the four ch1_init_reset_sweep_counter_timing_nr52 ROMs are proposed for the sweep slice; the 14 FF30 tests belong to A4; the 89 audio tests to A3.",
+    "excluded": "Of Gambatte's DMG screen tests, the 14 FF30 tests belong to A4; the 89 audio tests to A3.",
     "fixtures": [
         {"file": "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF1.gbc", "sha256": "480E20C18654B9B8EFE19B55337F33AFF463F8E6EC14D0A7DE93AECEE82A1BB0"},
         {"file": "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc", "sha256": "4E3A1EFC6F1C08F4D84F61B6C60FA0D33DB733FC44F7AA23B88500B133194EA2"},
@@ -43,6 +43,10 @@
         {"file": "gambatte/sound/ch4_late_div_write_nr52_1a_dmg08_cgb04c_outF8.gbc", "sha256": "855655D0324ACD5F7028B4A149F96E8E527FC6334834BBA0353DBA8673C1F07A"},
         {"file": "gambatte/sound/ch4_late_div_write_nr52_1b_dmg08_cgb04c_outF0.gbc", "sha256": "313D81F31A3ACC3DF2CE66F4C5C7BF1B4874C3F4543FFCCCBA6DB33496B0B1A3"},
         {"file": "gambatte/sound/ch4_late_div_write_nr52_2a_dmg08_cgb04c_outF8.gbc", "sha256": "7DA450640DB0610F0FAEBB7A94DDF6F4221C7EE5CD5EFE8BFF92964BD674E9ED"},
-        {"file": "gambatte/sound/ch4_late_div_write_nr52_2b_dmg08_cgb04c_outF0.gbc", "sha256": "7FC63179CA51DEA2592BE75EEBB61B2551C586D1E45EEF76E4DCE4AC47B062B8"}
+        {"file": "gambatte/sound/ch4_late_div_write_nr52_2b_dmg08_cgb04c_outF0.gbc", "sha256": "7FC63179CA51DEA2592BE75EEBB61B2551C586D1E45EEF76E4DCE4AC47B062B8"},
+        {"file": "gambatte/sound/ch1_init_reset_sweep_counter_timing_nr52_1_dmg08_cgb04c_out1.gbc", "sha256": "8601DAD8DBE773B34C1F09F2D5FD9EA5405F5FCFDBCAC2EF345CA972E8F93399"},
+        {"file": "gambatte/sound/ch1_init_reset_sweep_counter_timing_nr52_2_dmg08_out0_cgb04c_out1.gbc", "sha256": "88B148B743608920D2AA6AE55810347AFC70FAEBBD170C4B6DA0B32BD21AAFE2"},
+        {"file": "gambatte/sound/ch1_init_reset_sweep_counter_timing_nr52_3_dmg08_out0_cgb04c_out1.gbc", "sha256": "6DB0B51016BC98B1604D743BA7E019DD4491FF40427C9E35F38059A60A64706C"},
+        {"file": "gambatte/sound/ch1_init_reset_sweep_counter_timing_nr52_4_dmg08_cgb04c_out0.gbc", "sha256": "EADA5702B4C27BD921B2A1E963B44A13FD3945901246055F63067DC2DE39262F"}
     ]
 }

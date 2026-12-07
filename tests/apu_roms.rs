@@ -195,12 +195,30 @@ const GAMBATTE_A2: [&str; 32] = [
     "ch4_late_div_write_nr52_2b_dmg08_cgb04c_outF0",
 ];
 
+/// A2b's 4 Gambatte screen ROMs on the CH1 sweep (#117).
+const GAMBATTE_A2B: [&str; 4] = [
+    "ch1_init_reset_sweep_counter_timing_nr52_1_dmg08_cgb04c_out1",
+    "ch1_init_reset_sweep_counter_timing_nr52_2_dmg08_out0_cgb04c_out1",
+    "ch1_init_reset_sweep_counter_timing_nr52_3_dmg08_out0_cgb04c_out1",
+    "ch1_init_reset_sweep_counter_timing_nr52_4_dmg08_cgb04c_out0",
+];
+
 #[test]
 #[ignore = "Requires the pinned Gambatte ROMs; run tests/scripts/run-gambatte-sound.ps1"]
 fn gambatte_sound_a2() {
+    run_gambatte_list(&GAMBATTE_A2);
+}
+
+#[test]
+#[ignore = "Requires the pinned Gambatte ROMs; run tests/scripts/run-gambatte-sound.ps1"]
+fn gambatte_sound_a2b() {
+    run_gambatte_list(&GAMBATTE_A2B);
+}
+
+fn run_gambatte_list(list: &[&str]) {
     let root = rom_root("GAMBATTE_SOUND_ROOT", "target/test-roms/gambatte/sound");
     let mut failures = Vec::new();
-    for name in GAMBATTE_A2 {
+    for &name in list {
         let want = expected_digits(name).expect("a screen test with a DMG result");
         let got = run_gambatte(&root.join(format!("{name}.gbc")));
         // Like Gambatte's runner, only the expected number of cells is compared.
@@ -213,11 +231,7 @@ fn gambatte_sound_a2() {
             failures.push(name);
         }
     }
-    println!(
-        "{} of {} pass",
-        GAMBATTE_A2.len() - failures.len(),
-        GAMBATTE_A2.len()
-    );
+    println!("{} of {} pass", list.len() - failures.len(), list.len());
     assert!(failures.is_empty(), "failed: {failures:#?}");
 }
 
@@ -337,7 +351,7 @@ fn expected_digits_come_from_the_dmg_part_of_the_name() {
     ] {
         assert_eq!(expected_digits(name).as_deref(), want, "{name}");
     }
-    for name in GAMBATTE_A2 {
+    for name in GAMBATTE_A2.iter().chain(&GAMBATTE_A2B) {
         assert!(expected_digits(name).is_some(), "{name}");
     }
 }
@@ -414,8 +428,11 @@ fn glyphs_are_read_from_the_rom_at_7a00() {
 #[test]
 fn the_gambatte_list_matches_its_manifest() {
     let manifest = include_str!("fixtures/gambatte-sound.json");
-    assert_eq!(manifest.matches("\"file\": ").count(), GAMBATTE_A2.len());
-    for name in GAMBATTE_A2 {
+    assert_eq!(
+        manifest.matches("\"file\": ").count(),
+        GAMBATTE_A2.len() + GAMBATTE_A2B.len()
+    );
+    for name in GAMBATTE_A2.iter().chain(&GAMBATTE_A2B) {
         let entry = format!("\"file\": \"gambatte/sound/{name}.gbc\"");
         assert!(manifest.contains(&entry), "{name} is not in the manifest");
     }

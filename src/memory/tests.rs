@@ -2,6 +2,7 @@ use super::{Bus, Cartridge};
 
 mod apu_length;
 mod apu_registers;
+mod apu_sweep;
 mod cartridge_bus;
 mod joypad;
 mod lcd_registers;

@@ -258,6 +258,10 @@ impl Bus {
     }
 
     pub(crate) fn advance_mcycle(&mut self) {
+        // APU timing needs to be at the front, for delayed shutoff in Channel 1
+        // in sweep overflow
+        self.apu.advance_mcycle();
+
         for _ in 0..4 {
             let event = self.with_serial_clock(|timer| timer.tick());
             if event == timer::TimerEvent::InterruptRequested {

@@ -475,10 +475,93 @@ impl Sweep {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+enum SweepOutcome {
+    Unchanged,
+    NewPeriod(Period),
+    Overflow, // caller disables the channel
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SweepState {
+    shadow: Period,
+    timer: u8,
+    enabled: bool,
+    negate_used: bool,
+}
+
+impl SweepState {
+    fn dmg_post_boot() -> Self {
+        Self {
+            shadow: Period::new(0),
+            timer: 8,
+            enabled: false,
+            negate_used: false,
+        }
+    }
+
+    fn timer_period(reg: &Sweep) -> u8 {
+        if reg.pace.0 == 0 { 8 } else { reg.pace.0 }
+    }
+
+    /// New period from the shadow period, or None if it exceeds 2047.
+    fn calculate(&mut self, reg: &Sweep) -> Option<Period> {
+        let delta = self.shadow.0 >> reg.step.0;
+        let new = match reg.direction {
+            Direction::Increasing => self.shadow.0 + delta,
+            Direction::Decreasing => {
+                self.negate_used = true;
+                self.shadow.0 - delta // delta <= shadow, so no underflow
+            }
+        };
+        (new <= 0x7FF).then_some(Period(new))
+    }
+
+    fn trigger(&mut self, reg: &Sweep, period: Period) -> SweepOutcome {
+        self.shadow = period;
+        self.timer = Self::timer_period(reg);
+        self.negate_used = false;
+        self.enabled = reg.pace.0 != 0 || reg.step.0 != 0;
+        // With a nonzero step, trigger runs one calculation just for the overflow check.
+        if reg.step.0 != 0 && self.calculate(reg).is_none() {
+            return SweepOutcome::Overflow;
+        }
+        SweepOutcome::Unchanged
+    }
+
+    /// Called at 128 Hz by the frame sequencer.
+    fn tick(&mut self, reg: &Sweep) -> SweepOutcome {
+        self.timer -= 1; // timer_period is always >= 1
+        if self.timer != 0 {
+            return SweepOutcome::Unchanged;
+        }
+        self.timer = Self::timer_period(reg);
+        if !self.enabled || reg.pace.0 == 0 {
+            return SweepOutcome::Unchanged;
+        }
+        match self.calculate(reg) {
+            None => SweepOutcome::Overflow,
+            Some(new) if reg.step.0 != 0 => {
+                self.shadow = new;
+                // A second calculation checks overflow again without writing back.
+                if self.calculate(reg).is_none() {
+                    SweepOutcome::Overflow
+                } else {
+                    SweepOutcome::NewPeriod(new)
+                }
+            }
+            Some(_) => SweepOutcome::Unchanged,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PulseWithSweepChannel {
     core: ChannelCore,
     sweep: Sweep,
+    sweep_state: SweepState,
     pulse: Pulse,
+    pending_disable: bool,
 }
 
 impl PulseWithSweepChannel {
@@ -486,7 +569,9 @@ impl PulseWithSweepChannel {
         Self {
             core: ChannelCore::channel_1_post_boot(),
             sweep: Sweep::cleared(),
+            sweep_state: SweepState::dmg_post_boot(),
             pulse: Pulse::channel_1_post_boot(),
+            pending_disable: false,
         }
     }
 
@@ -494,6 +579,21 @@ impl PulseWithSweepChannel {
         self.core.power_off();
         self.pulse.power_off();
         self.sweep = Sweep::cleared();
+        self.sweep_state = SweepState::dmg_post_boot();
+        self.pending_disable = false;
+    }
+
+    fn write_nr10(&mut self, value: u8) {
+        let was_decreasing = self.sweep.direction == Direction::Decreasing;
+        self.sweep.write(value);
+
+        // Quirk: switching from subtract to add after a subtract calculation ran disables the channel.
+        if was_decreasing
+            && self.sweep.direction == Direction::Increasing
+            && self.sweep_state.negate_used
+        {
+            self.core.enabled = false;
+        }
     }
 
     fn read_nrx1(&self) -> u8 {
@@ -543,6 +643,25 @@ impl PulseWithSweepChannel {
 
     fn trigger(&mut self) {
         self.core.enabled = self.pulse.envelope.dac_enabled();
+        self.pending_disable = false;
+        if self.sweep_state.trigger(&self.sweep, self.pulse.period) == SweepOutcome::Overflow {
+            self.core.enabled = false;
+        }
+    }
+
+    fn tick_sweep(&mut self) {
+        match self.sweep_state.tick(&self.sweep) {
+            SweepOutcome::NewPeriod(p) => self.pulse.period = p,
+            SweepOutcome::Overflow => self.pending_disable = true,
+            SweepOutcome::Unchanged => {}
+        }
+    }
+
+    fn advance_mcycle(&mut self) {
+        if self.pending_disable {
+            self.pending_disable = false;
+            self.core.enabled = false;
+        }
     }
 }
 
@@ -885,7 +1004,7 @@ impl Apu {
                 }
 
                 match reg {
-                    ApuRegister::Nr10 => self.channel_1.sweep.write(value),
+                    ApuRegister::Nr10 => self.channel_1.write_nr10(value),
                     ApuRegister::Nr11 => self.channel_1.write_nrx1(value),
                     ApuRegister::Nr12 => self.channel_1.write_nrx2(value),
                     ApuRegister::Nr13 => self.channel_1.write_nrx3(value),
@@ -923,6 +1042,10 @@ impl Apu {
         }
     }
 
+    pub(super) fn advance_mcycle(&mut self) {
+        self.channel_1.advance_mcycle();
+    }
+
     pub(super) fn div_apu_tick(&mut self) {
         if self.skip_next_event {
             self.skip_next_event = false;
@@ -940,7 +1063,7 @@ impl Apu {
             self.channel_4.core.tick_length();
         }
         if step.clocks_sweep() {
-            // TODO: Sweep tick
+            self.channel_1.tick_sweep();
         }
         if step.clocks_envelope() { /* tick envelopes on channels 1, 2, 4 */ }
         self.next_step = step.next();
