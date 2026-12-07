@@ -153,7 +153,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
      - the boot chime's tail.
 7. **Which ROMs gate M7?** **Agreed 2026-12-05 (revised after decision 8):**
    - **Both SameSuite ROMs must pass** (A2).
-   - **The Gambatte DMG sound tests gate the first slice that can run them:** A2 gets the 36 screen tests on its behaviour; A3 gets its own 51 plus A2's 38 audio tests, 89 in all; A4 gets 14 if A4 is kept.
+   - **The Gambatte DMG sound tests gate the first slice that can run them:** A2 gets 32 of the 36 screen tests on its behaviour and A2b the other 4 (split 2026-12-06); A3 gets its own 51 plus A2's 38 audio tests, 89 in all; A4 gets 14 if A4 is kept.
    - A slice is complete when its ROMs pass, or when each failure has a diagnosed cause that the user accepts as a recorded limit. That is how M4's PPU calibration handled ROMs it could not pass.
    - No later slice may lower the count, and the final results, every failure included, go into the compatibility report.
    - The first draft made Gambatte only a score, on the grounds that it measured our start state more than audio. Reading the sources showed that they reset the APU and mostly DIV themselves, so that reason was overstated.
@@ -212,8 +212,9 @@ These are proposals, open to the user's changes within the agreed behaviour.
 | Slice | Scope | Evidence |
 | --- | --- | --- |
 | **A1 registers and power** [#103](https://github.com/Lorithan/gameboy-emu/issues/103) | `Apu` owned by Bus; FF10-FF26 and FF30-FF3F mapped with read masks; power off/on; DMG length writes while off; post-boot values (decision 9). Triggering only sets the NR52 status bit when the DAC is on | Local tests: every register's mask, power clearing, writes ignored while off, wave RAM untouched by power. Three existing tests that treat FF10/FF3F as unmapped are migrated. Every existing fixture's M-cycle count and output identical, or each change explained |
-| **A2 DIV-APU, length, envelope, sweep** [#104](https://github.com/Lorithan/gameboy-emu/issues/104) | DIV bit 4 falling edges (counting, DIV write, STOP); the 8-step sequence; length timers with their trigger and extra-clock rules; envelope; CH1 sweep with its negate and overflow rules (decisions 1 and 6) | An independent model of the event schedule and each unit, including DIV writes at every phase. **both SameSuite ROMs and Gambatte's 36 screen ROMs on DIV, NR52 and counter timing** (runner with digit decoding built here) |
-| **A3 waveforms, mixing and sample output** [#105](https://github.com/Lorithan/gameboy-emu/issues/105) | Duty generators, CH3 playback from wave RAM, the CH4 LFSR, DACs, NR51/NR50 mixing, the bounded sample buffer and its `System` method (decision 2) | Exact sample-stream tests: periods in M-cycles, duty patterns, nibble order and CH3 shifts, LFSR sequences against an independent model, DAC on/off levels, panning and volume, buffer bound and overflow count. **Gambatte's 89 audio ROMs** (decision 7): A2's 38 counter-timing ones and A3's 51 duty and position ones, judged by the identical-samples rule |
+| **A2 DIV-APU and length timers** [#104](https://github.com/Lorithan/gameboy-emu/issues/104) | DIV bit 4 falling edges (counting, DIV write, STOP); the 8-step sequence and the power-on skip; length timers with their trigger and extra-clock rules (decisions 1 and 6). Scope narrowed on 2026-12-06: the sweep went to A2b, the envelope to A3 | Local tests through NR52, including DIV writes and power-on at the phases the ROMs probe. **Both SameSuite ROMs and 32 of Gambatte's screen ROMs on DIV writes, NR52 and length timing** (runner with digit decoding built here) |
+| **A2b CH1 sweep** [#117](https://github.com/Lorithan/gameboy-emu/issues/117) | Added 2026-12-06. The sweep timer, shadow period, overflow on trigger and on each step with its measured delay, write-back, and the negate-then-clear disable (decision 6) | Local tests through NR52, including the sweep steps after a skipped power-on. **Gambatte's 4 `ch1_init_reset_sweep_counter_timing` screen ROMs** |
+| **A3 waveforms, envelope, mixing and sample output** [#105](https://github.com/Lorithan/gameboy-emu/issues/105) | The volume envelope (moved from A2 on 2026-12-06), duty generators, CH3 playback from wave RAM, the CH4 LFSR, DACs, NR51/NR50 mixing, the bounded sample buffer and its `System` method (decision 2) | Exact sample-stream tests: periods in M-cycles, duty patterns, nibble order and CH3 shifts, LFSR sequences against an independent model, DAC on/off levels, panning and volume, buffer bound and overflow count. **Gambatte's 89 audio ROMs** (decision 7): A2's 38 counter-timing ones and A3's 51 duty and position ones, judged by the identical-samples rule |
 | **A4 DMG wave-RAM access while CH3 plays** [#106](https://github.com/Lorithan/gameboy-emu/issues/106) (decision 5) | The DMG read, write and retrigger-corruption rules | **Gambatte's 14 FF30 ROMs**; the earlier Gambatte passes stay passing. Droppable |
 | **A5 frontend audio pipeline (pure)** [#107](https://github.com/Lorithan/gameboy-emu/issues/107) | Fixed-ratio conversion, the high-pass filter, the volume and mute gain, and the queue pacer (decisions 3 and 4) | Tests in the `Pacer` style:<br>- exactly 48,000 outputs per 1,048,576 inputs over simulated hours;<br>- the queue pacer runs frames up to the target and never more than the target's worth after a stall, and its wake time is right;<br>- constant input settles to 0 after the HPF;<br>- silence in gives silence out;<br>- volume 0 and mute give exact zeros, and the gain rises with the volume |
 | **A6 SDL3 audio and the pacing switch** [#108](https://github.com/Lorithan/gameboy-emu/issues/108) | Open the default device; audio-paced loop; timer fallback with no device or a lost device; pause and resume clearing the stream; no device → notice and silent play | Manual: a 10-minute run with underruns, queue range and frames per second printed at session end, like frames per second today; the same with audio disabled, on the timer. No automated test of SDL itself |
@@ -226,7 +227,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
 | **A13 compatibility survey and report** [#115](https://github.com/Lorithan/gameboy-emu/issues/115) | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
 | **A14 packaging, release and the M7 review** [#116](https://github.com/Lorithan/gameboy-emu/issues/116) | MIT `LICENSE`, notices, changelog, release zip, tag `v0.1.0`, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
 
-Order: A1 → A2 → A3, then A4 (if kept), A5 → A6 → A7. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
+Order: A1 → A2 → A2b → A3, then A4 (if kept), A5 → A6 → A7. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
 
 ## Listening review (draft; agreed with A7)
 
@@ -344,7 +345,7 @@ The user's implementation is in `src/memory/apu.rs`, with `Bus` routing FF10-FF3
 
 ## A2 test contract (proposed 2026-12-06, [#104](https://github.com/Lorithan/gameboy-emu/issues/104))
 
-**Proposed scope change (needs the user's agreement):**
+**Scope change (agreed with the user on 2026-12-06; the sweep is [#117](https://github.com/Lorithan/gameboy-emu/issues/117)):**
 - **A2 becomes "DIV-APU and length timers".**
 - **The CH1 sweep moves to a new slice, A2b,** together with Gambatte's four `ch1_init_reset_sweep_counter_timing_nr52` ROMs.
   - The A2 reference showed that hardware applies a sweep overflow after a delay: one M-cycle after the DIV-APU event with shift 0.
