@@ -1,4 +1,5 @@
 use crate::{
+    audio::StereoFrame,
     cpu::{
         CPU, CpuError, CpuSnapshot, CycleAction, CycleOutcome, CycleRequest, CycleResponse,
         InterruptSample, Registers,
@@ -261,6 +262,18 @@ impl System {
 
     pub fn frames_completed(&self) -> u64 {
         self.memory.frames_completed()
+    }
+
+    pub fn drain_audio_frames(&mut self, out: &mut Vec<StereoFrame>) {
+        self.memory.drain_audio_frames(out);
+    }
+
+    pub fn audio_frames_available(&self) -> usize {
+        self.memory.audio_frames_available()
+    }
+
+    pub fn audio_frames_dropped(&self) -> u64 {
+        self.memory.audio_frames_dropped()
     }
 
     pub fn advance_clock(&mut self, seconds: u64) {

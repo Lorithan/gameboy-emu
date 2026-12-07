@@ -707,3 +707,28 @@ The user's implementation is in `src/memory/apu.rs`, with the per-M-cycle hook c
   - dropping the newest frames, not counting drops, a capacity of three video frames, or draining resetting the count;
   - draining that clears the caller's vector or keeps the frames;
   - no frames while off, or two frames per M-cycle.
+
+## A3a result (2026-12-07, [#105](https://github.com/Lorithan/gameboy-emu/issues/105))
+
+The user's implementation:
+- **`src/audio.rs`** holds the public `StereoFrame`.
+- **`src/memory/apu/mixer.rs`** holds the mixer and the buffer:
+  - `mix` takes each channel's output, `Panning` and `MasterVolume`. It sums signed `15 − 2d` per routed channel, scales each side by its volume plus 1, and divides by 480.
+  - `FrameBuffer` holds at most 70,224 frames, in a `VecDeque` allocated once. It drops the oldest frame when full and counts it.
+- **Each channel** reports `output() -> Option<u8>`: `None` with its DAC off, `Some(0)` with it on until A3b-A3e give it a level.
+- **`registers.rs`** wraps NR51 in `Panning` and NR50 in `MasterVolume`, keeping the VIN bits for exact read-back.
+- **`Apu::advance_mcycle`** applies CH1's pending overflow, then mixes one frame and pushes it.
+- **`System` and `Bus`** pass the three methods through, as `frame()` does.
+
+This came after a separate refactor, `9dfc177`, which split the APU into `registers` and `channels` modules (pulse, sweep, wave, noise, envelope, length) with no change in behaviour. That was checked by identical counts and fixture output.
+
+**Checks on the implementation:**
+- fmt and strict Clippy are clean.
+- The workspace passes **885 with 99 ignored** without fixtures, and **982, 0 failed** with `--include-ignored`, skipping the two audio lists. These are the reference's counts.
+- All nineteen fixture scripts pass, with output identical to the reference's.
+- The audio baselines are as expected: 41 of A3b's 69 and 9 of A3c's 20, exactly the `audio0` ROMs.
+
+**Order within an M-cycle, recorded for A3b:**
+- The frame is mixed after the pending overflow is applied, so sound and NR52 agree.
+- It is mixed before the M-cycle's timer ticks, so a DIV-APU event shows in the next M-cycle's frame.
+- A3b's contract measures whether the ROMs need anything else.

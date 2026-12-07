@@ -15,6 +15,7 @@ use interrupts::InterruptController;
 pub use joypad::Button;
 
 use crate::{
+    audio::StereoFrame,
     memory::{
         apu::Apu,
         joypad::{Joypad, JoypadEvent},
@@ -297,6 +298,18 @@ impl Bus {
 
     pub(crate) fn advance_clock(&mut self, seconds: u64) {
         self.cart.advance_clock(seconds);
+    }
+
+    pub(crate) fn drain_audio_frames(&mut self, out: &mut Vec<StereoFrame>) {
+        self.apu.drain_frames(out);
+    }
+
+    pub(crate) fn audio_frames_available(&self) -> usize {
+        self.apu.frames_available()
+    }
+
+    pub(crate) fn audio_frames_dropped(&self) -> u64 {
+        self.apu.frames_dropped()
     }
 
     fn handle_ppu_effects(&mut self, effects: PpuEffects) {

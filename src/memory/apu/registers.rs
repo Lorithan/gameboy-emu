@@ -75,29 +75,135 @@ impl ApuAddress {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Volume(u8); // 4 bits
+
+impl Volume {
+    fn new(value: u8) -> Self {
+        Self(value & 0x07)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MasterVolume {
+    left_vin: bool,
+    /// A value of 0 is treated as a volume of 1 (very quiet), and a value of 7 is treated as a volume of 8 (no volume reduction).
+    left_volume: Volume,
+    right_vin: bool,
+    /// A value of 0 is treated as a volume of 1 (very quiet), and a value of 7 is treated as a volume of 8 (no volume reduction).
+    right_volume: Volume,
+}
+
+impl MasterVolume {
+    fn dmg_post_boot() -> Self {
+        Self {
+            left_vin: false,
+            left_volume: Volume::new(7),
+            right_vin: false,
+            right_volume: Volume::new(7),
+        }
+    }
+
+    fn read(&self) -> u8 {
+        let left_vin = if self.left_vin { 1 } else { 0 };
+        let right_vin = if self.right_vin { 1 } else { 0 };
+
+        left_vin << 7 | self.left_volume.0 << 4 | right_vin << 3 | self.right_volume.0
+    }
+
+    fn write(&mut self, value: u8) {
+        self.left_vin = value & 0x80 != 0;
+        self.right_vin = value & 0x08 != 0;
+
+        self.left_volume = Volume::new(value >> 4);
+        self.right_volume = Volume::new(value);
+    }
+
+    pub fn left_multiplier(&self) -> u8 {
+        self.left_volume.0 + 1
+    }
+
+    pub fn right_multiplier(&self) -> u8 {
+        self.right_volume.0 + 1
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Channel1,
+    Channel2,
+    Channel3,
+    Channel4,
+}
+
+impl Channel {
+    pub const ALL: [Channel; 4] = [
+        Channel::Channel1,
+        Channel::Channel2,
+        Channel::Channel3,
+        Channel::Channel4,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Panning(u8);
+
+impl Panning {
+    pub fn is_routed(&self, side: Side, channel: Channel) -> bool {
+        let bit = match (side, channel) {
+            (Side::Left, channel) => channel as u8 + 4,
+            (Side::Right, channel) => channel as u8,
+        };
+
+        self.0 & (1 << bit) != 0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct GlobalControlRegisters {
     /// 0xFF26, Audio master control. Historically known as NR52
     pub power: bool,
     /// 0xFF25 — AUDTERM: Sound panning. Historically known as NR51
     /// Each channel can be panned hard left, center, hard right, or ignored entirely.
-    pub sound_panning: u8,
+    pub sound_panning: Panning,
     /// 0xFF24 — AUDVOL: Master volume & VIN panning. Historically known as NR50
-    pub master_volume: u8,
+    pub master_volume: MasterVolume,
 }
 
 impl GlobalControlRegisters {
     pub(super) fn dmg_post_boot() -> Self {
         Self {
             power: true,
-            sound_panning: 0xF3,
-            master_volume: 0x77,
+            sound_panning: Panning(0xF3),
+            master_volume: MasterVolume::dmg_post_boot(),
         }
     }
 
     pub(super) fn power_off(&mut self) {
         self.power = false;
-        self.sound_panning = 0;
-        self.master_volume = 0;
+        self.sound_panning.0 = 0;
+        self.master_volume.write(0);
+    }
+
+    pub(super) fn read_nr50(&self) -> u8 {
+        self.master_volume.read()
+    }
+
+    pub(super) fn write_nr50(&mut self, value: u8) {
+        self.master_volume.write(value);
+    }
+
+    pub(super) fn read_nr51(&self) -> u8 {
+        self.sound_panning.0
+    }
+
+    pub(super) fn write_nr51(&mut self, value: u8) {
+        self.sound_panning.0 = value;
     }
 }

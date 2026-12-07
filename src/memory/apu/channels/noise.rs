@@ -76,6 +76,11 @@ impl NoiseChannel {
         self.noise_control = NoiseControl::cleared();
     }
 
+    pub fn output(&self) -> Option<u8> {
+        // Calculate actual output later
+        self.dac_enabled().then_some(0)
+    }
+
     pub fn write_nrx1(&mut self, value: u8) {
         self.core.length.load(value);
     }
@@ -123,5 +128,9 @@ impl NoiseChannel {
 
     pub fn tick_length(&mut self) {
         self.core.tick_length();
+    }
+
+    fn dac_enabled(&self) -> bool {
+        self.envelope.dac_enabled()
     }
 }

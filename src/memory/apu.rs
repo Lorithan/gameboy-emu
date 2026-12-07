@@ -1,10 +1,15 @@
 mod channels;
+mod mixer;
 mod registers;
 
 use registers::{ApuAddress, ApuRegister, GlobalControlRegisters, WaveIndex};
 
-use crate::memory::apu::channels::{
-    NoiseChannel, PulseChannel, PulseWithSweepChannel, WaveChannel,
+use crate::{
+    audio::StereoFrame,
+    memory::apu::{
+        channels::{NoiseChannel, PulseChannel, PulseWithSweepChannel, WaveChannel},
+        mixer::{FrameBuffer, mix},
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +38,7 @@ pub(super) struct Apu {
     channel_4: NoiseChannel,
     next_step: FrameStep,
     skip_next_event: bool,
+    frame_buffer: FrameBuffer,
 }
 
 impl Apu {
@@ -45,6 +51,7 @@ impl Apu {
             channel_4: NoiseChannel::dmg_post_boot(),
             next_step: FrameStep(0),
             skip_next_event: false,
+            frame_buffer: FrameBuffer::new(),
         }
     }
 
@@ -74,8 +81,8 @@ impl Apu {
                     ApuRegister::Nr42 => self.channel_4.read_nrx2(),
                     ApuRegister::Nr43 => self.channel_4.read_nrx3(),
                     ApuRegister::Nr44 => self.channel_4.read_nrx4(),
-                    ApuRegister::Nr50 => self.global_registers.master_volume,
-                    ApuRegister::Nr51 => self.global_registers.sound_panning,
+                    ApuRegister::Nr50 => self.global_registers.read_nr50(),
+                    ApuRegister::Nr51 => self.global_registers.read_nr51(),
                     ApuRegister::Nr52 => {
                         let ch1 = if self.channel_1.is_enabled() { 1 } else { 0 };
                         let ch2 = if self.channel_2.is_enabled() { 1 } else { 0 };
@@ -141,8 +148,8 @@ impl Apu {
                     ApuRegister::Nr44 => self
                         .channel_4
                         .write_nrx4(value, self.next_event_clocks_length()),
-                    ApuRegister::Nr50 => self.global_registers.master_volume = value,
-                    ApuRegister::Nr51 => self.global_registers.sound_panning = value,
+                    ApuRegister::Nr50 => self.global_registers.write_nr50(value),
+                    ApuRegister::Nr51 => self.global_registers.write_nr51(value),
                     ApuRegister::Nr52 => {
                         if value & 0x80 == 0 {
                             self.power_off()
@@ -155,6 +162,7 @@ impl Apu {
 
     pub(super) fn advance_mcycle(&mut self) {
         self.channel_1.advance_mcycle();
+        self.mix();
     }
 
     pub(super) fn div_apu_tick(&mut self) {
@@ -196,5 +204,33 @@ impl Apu {
 
     fn next_event_clocks_length(&self) -> bool {
         !self.skip_next_event && self.next_step.clocks_length()
+    }
+
+    fn mix(&mut self) {
+        let outputs = [
+            self.channel_1.output(),
+            self.channel_2.output(),
+            self.channel_3.output(),
+            self.channel_4.output(),
+        ];
+
+        let frame = mix(
+            outputs,
+            self.global_registers.sound_panning,
+            self.global_registers.master_volume,
+        );
+        self.frame_buffer.push(frame);
+    }
+
+    pub fn drain_frames(&mut self, out: &mut Vec<StereoFrame>) {
+        self.frame_buffer.drain_into(out);
+    }
+
+    pub fn frames_available(&self) -> usize {
+        self.frame_buffer.len()
+    }
+
+    pub fn frames_dropped(&self) -> u64 {
+        self.frame_buffer.dropped()
     }
 }

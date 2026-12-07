@@ -51,6 +51,11 @@ impl WaveChannel {
         self.period = Period::new(0);
     }
 
+    pub fn output(&self) -> Option<u8> {
+        // Calculate actual output later
+        self.dac.then_some(0)
+    }
+
     pub fn read_nrx0(&self) -> u8 {
         if self.dac { 1 << 7 } else { 0 }
     }

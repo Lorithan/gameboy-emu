@@ -92,6 +92,26 @@ fn expected_digits(name: &str) -> Option<String> {
     Some(digits.to_ascii_uppercase())
 }
 
+/// Whether a Gambatte audio test expects sound on DMG, from its file name:
+/// `audio1` (sound: the last frame's samples are not all identical) or
+/// `audio0` (silence: they are) after `dmg08_out` or `dmg08_cgb04c_out`.
+fn expected_audio(name: &str) -> Option<bool> {
+    let start = ["dmg08_out", "dmg08_cgb04c_out"]
+        .iter()
+        .find_map(|marker| name.find(marker).map(|at| at + marker.len()))?;
+    match name[start..].get(..6)? {
+        "audio0" => Some(false),
+        "audio1" => Some(true),
+        _ => None,
+    }
+}
+
+/// Gambatte's audio rule: a frame of samples is silent when every sample
+/// equals the first.
+fn all_identical<T: PartialEq>(samples: &[T]) -> bool {
+    samples.iter().all(|sample| *sample == samples[0])
+}
+
 /// The sixteen 8x8 digit glyphs (0-F) each Gambatte sound ROM copies to VRAM
 /// from 7A00, as 2bpp tiles whose two planes are equal. They are read from
 /// the ROM under test, so no glyph data is held here. An all-zero glyph (some
@@ -137,7 +157,19 @@ fn read_digits(pixel: impl Fn(usize, usize) -> Shade, glyphs: &[[u8; 8]; 16]) ->
 /// the post-boot state; 16 frames of M-cycles is that span.
 const GAMBATTE_MCYCLES: u64 = 16 * 17_556;
 
-fn run_gambatte(path: &Path) -> String {
+/// What a Gambatte ROM showed at the end of its run.
+#[derive(Debug)]
+struct GambatteRun {
+    /// The digits at the top left of the screen.
+    digits: String,
+    /// Whether the native-rate frames of the last video frame (17,556) differ.
+    /// Gambatte compares the samples its last `runFor` call produced, which
+    /// ends at a video frame's end; this compares the run's last 17,556
+    /// M-cycles.
+    sound: bool,
+}
+
+fn run_gambatte(path: &Path) -> GambatteRun {
     let rom = std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     let mut system = System::new(Cartridge::from_bytes(&rom).expect("valid cartridge"));
     for _ in 0..GAMBATTE_MCYCLES {
@@ -146,8 +178,17 @@ fn run_gambatte(path: &Path) -> String {
             other => panic!("{}: {other:?}", path.display()),
         }
     }
+    let mut samples = Vec::new();
+    system.drain_audio_frames(&mut samples);
+    let last = samples
+        .len()
+        .checked_sub(17_556)
+        .expect("the buffer keeps at least a video frame of samples");
     let frame = system.frame();
-    read_digits(|x, y| frame.pixel(x, y), &glyphs(&rom))
+    GambatteRun {
+        digits: read_digits(|x, y| frame.pixel(x, y), &glyphs(&rom)),
+        sound: !all_identical(&samples[last..]),
+    }
 }
 
 /// The script sets the variable after checking every hash; without it the
@@ -203,6 +244,104 @@ const GAMBATTE_A2B: [&str; 4] = [
     "ch1_init_reset_sweep_counter_timing_nr52_4_dmg08_cgb04c_out0",
 ];
 
+/// A3b's 69 Gambatte audio ROMs (#118): duty patterns, positions and trigger
+/// phase, and the sweep and length timing heard instead of read.
+const GAMBATTE_A3B: [&str; 69] = [
+    "ch1_duty0_pattern_pos0_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pattern_pos1_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pattern_pos2_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pattern_pos3_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pattern_pos4_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pattern_pos5_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pattern_pos6_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pattern_pos7_dmg08_cgb04c_outaudio1",
+    "ch1_duty0_pattern_pos8_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pos6_to_pos7_timing_1_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_pos6_to_pos7_timing_2_dmg08_cgb04c_outaudio1",
+    "ch1_duty0_to_duty3_pos3_0_dmg08_cgb04c_outaudio1",
+    "ch1_duty0_to_duty3_pos3_2_dmg08_cgb04c_outaudio0",
+    "ch1_duty0_to_duty3_pos3_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos0_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos1_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos2_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos3_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos4_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos5_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos6_dmg08_cgb04c_outaudio0",
+    "ch1_duty1_pattern_pos7_dmg08_cgb04c_outaudio1",
+    "ch1_duty1_pattern_pos8_dmg08_cgb04c_outaudio1",
+    "ch1_duty2_pattern_pos0_dmg08_cgb04c_outaudio0",
+    "ch1_duty2_pattern_pos1_dmg08_cgb04c_outaudio0",
+    "ch1_duty2_pattern_pos2_dmg08_cgb04c_outaudio0",
+    "ch1_duty2_pattern_pos3_dmg08_cgb04c_outaudio0",
+    "ch1_duty2_pattern_pos4_dmg08_cgb04c_outaudio0",
+    "ch1_duty2_pattern_pos5_dmg08_cgb04c_outaudio1",
+    "ch1_duty2_pattern_pos6_dmg08_cgb04c_outaudio1",
+    "ch1_duty2_pattern_pos7_dmg08_cgb04c_outaudio1",
+    "ch1_duty2_pattern_pos8_dmg08_cgb04c_outaudio1",
+    "ch1_duty3_pattern_pos0_dmg08_cgb04c_outaudio0",
+    "ch1_duty3_pattern_pos1_dmg08_cgb04c_outaudio1",
+    "ch1_duty3_pattern_pos2_dmg08_cgb04c_outaudio1",
+    "ch1_duty3_pattern_pos3_dmg08_cgb04c_outaudio1",
+    "ch1_duty3_pattern_pos4_dmg08_cgb04c_outaudio1",
+    "ch1_duty3_pattern_pos5_dmg08_cgb04c_outaudio1",
+    "ch1_duty3_pattern_pos6_dmg08_cgb04c_outaudio1",
+    "ch1_duty3_pattern_pos7_dmg08_cgb04c_outaudio0",
+    "ch1_duty3_pattern_pos8_dmg08_cgb04c_outaudio0",
+    "ch1_init_pos_1_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch1_init_pos_2_dmg08_cgb04c_outaudio1",
+    "ch1_init_pos_3_dmg08_cgb04c_outaudio1",
+    "ch1_init_pos_4_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch1_init_pos_5_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch1_init_pos_6_dmg08_cgb04c_outaudio0",
+    "ch1_init_pos_7_dmg08_cgb04c_outaudio0",
+    "ch1_init_pos_8_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch1_init_reset_sweep_counter_timing_10_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch1_init_reset_sweep_counter_timing_11_dmg08_outaudio0_cgb_xoutaudio1lowpitch",
+    "ch1_init_reset_sweep_counter_timing_12_dmg08_cgb04c_outaudio0",
+    "ch1_init_reset_sweep_counter_timing_1_dmg08_cgb04c_outaudio1",
+    "ch1_init_reset_sweep_counter_timing_3_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch1_init_reset_sweep_counter_timing_4_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch1_init_reset_sweep_counter_timing_6_dmg08_cgb04c_outaudio0",
+    "ch1_init_reset_sweep_counter_timing_7_dmg08_cgb04c_outaudio1",
+    "ch1_init_reset_sweep_counter_timing_8_dmg08_outaudio1_cgb_xoutaudio1lowpitch",
+    "ch1_init_reset_sweep_counter_timing_9_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_pos_1_dmg08_cgb04c_outaudio0",
+    "ch2_init_pos_2_dmg08_cgb04c_outaudio0",
+    "ch2_init_reset_length_counter_timing_1_dmg08_cgb04c_outaudio1",
+    "ch2_init_reset_length_counter_timing_2_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch2_init_reset_length_counter_timing_3_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_reset_length_counter_timing_4_dmg08_cgb04c_outaudio0",
+    "ch2_init_reset_length_counter_timing_5_dmg08_cgb04c_outaudio1",
+    "ch2_init_reset_length_counter_timing_6_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_reset_length_counter_timing_7_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch2_init_reset_length_counter_timing_8_dmg08_cgb04c_outaudio0",
+];
+
+/// A3c's 20 Gambatte audio ROMs (#119): envelope timing.
+const GAMBATTE_A3C: [&str; 20] = [
+    "ch2_init_env_counter_timing_1_dmg08_cgb04c_outaudio0",
+    "ch2_init_env_counter_timing_2_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_env_counter_timing_3_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_env_counter_timing_4_dmg08_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_10_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_reset_env_counter_timing_11_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_12_dmg08_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_13_dmg08_cgb04c_outaudio0",
+    "ch2_init_reset_env_counter_timing_14_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_15_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_reset_env_counter_timing_16_dmg08_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_1_dmg08_cgb04c_outaudio0",
+    "ch2_init_reset_env_counter_timing_2_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_reset_env_counter_timing_3_dmg08_cgb04c_outaudio0",
+    "ch2_init_reset_env_counter_timing_4_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_5_dmg08_outaudio0_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_6_dmg08_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_7_dmg08_outaudio1_cgb04c_outaudio0",
+    "ch2_init_reset_env_counter_timing_8_dmg08_cgb04c_outaudio1",
+    "ch2_init_reset_env_counter_timing_9_dmg08_cgb04c_outaudio0",
+];
+
 #[test]
 #[ignore = "Requires the pinned Gambatte ROMs; run tests/scripts/run-gambatte-sound.ps1"]
 fn gambatte_sound_a2() {
@@ -215,12 +354,45 @@ fn gambatte_sound_a2b() {
     run_gambatte_list(&GAMBATTE_A2B);
 }
 
+#[test]
+#[ignore = "Requires the pinned Gambatte ROMs; gates A3b (#118)"]
+fn gambatte_audio_a3b() {
+    run_gambatte_audio_list(&GAMBATTE_A3B);
+}
+
+#[test]
+#[ignore = "Requires the pinned Gambatte ROMs; gates A3c (#119)"]
+fn gambatte_audio_a3c() {
+    run_gambatte_audio_list(&GAMBATTE_A3C);
+}
+
+fn run_gambatte_audio_list(list: &[&str]) {
+    let root = rom_root("GAMBATTE_SOUND_ROOT", "target/test-roms/gambatte/sound");
+    let mut failures = Vec::new();
+    for &name in list {
+        let want = expected_audio(name).expect("an audio test with a DMG result");
+        let got = run_gambatte(&root.join(format!("{name}.gbc"))).sound;
+        let pass = got == want;
+        println!(
+            "{} {name}: {}, expects {}",
+            if pass { "pass" } else { "FAIL" },
+            if got { "sound" } else { "silence" },
+            if want { "sound" } else { "silence" }
+        );
+        if !pass {
+            failures.push(name);
+        }
+    }
+    println!("{} of {} pass", list.len() - failures.len(), list.len());
+    assert!(failures.is_empty(), "failed: {failures:#?}");
+}
+
 fn run_gambatte_list(list: &[&str]) {
     let root = rom_root("GAMBATTE_SOUND_ROOT", "target/test-roms/gambatte/sound");
     let mut failures = Vec::new();
     for &name in list {
         let want = expected_digits(name).expect("a screen test with a DMG result");
-        let got = run_gambatte(&root.join(format!("{name}.gbc")));
+        let got = run_gambatte(&root.join(format!("{name}.gbc"))).digits;
         // Like Gambatte's runner, only the expected number of cells is compared.
         let pass = got.starts_with(&want);
         println!(
@@ -354,6 +526,45 @@ fn expected_digits_come_from_the_dmg_part_of_the_name() {
     for name in GAMBATTE_A2.iter().chain(&GAMBATTE_A2B) {
         assert!(expected_digits(name).is_some(), "{name}");
     }
+    for name in GAMBATTE_A3B.iter().chain(&GAMBATTE_A3C) {
+        assert!(expected_audio(name).is_some(), "{name}");
+        assert!(expected_digits(name).is_none(), "{name}");
+    }
+}
+
+#[test]
+fn expected_audio_comes_from_the_dmg_part_of_the_name() {
+    for (name, want) in [
+        ("ch1_duty0_pattern_pos0_dmg08_cgb04c_outaudio0", Some(false)),
+        (
+            "ch2_init_reset_length_counter_timing_1_dmg08_cgb04c_outaudio1",
+            Some(true),
+        ),
+        (
+            "ch1_init_pos_1_dmg08_outaudio0_cgb04c_outaudio1",
+            Some(false),
+        ),
+        (
+            "ch1_init_pos_2_dmg08_outaudio1_cgb04c_outaudio0",
+            Some(true),
+        ),
+        ("ch1_late_div_write_nr52_1a_dmg08_cgb04c_outF1", None),
+        ("ch3_something_cgb04c_outaudio1", None),
+    ] {
+        assert_eq!(expected_audio(name), want, "{name}");
+    }
+}
+
+#[test]
+fn a_frame_is_silent_only_when_every_sample_equals_the_first() {
+    assert!(all_identical(&[0.25f32; 17_556]));
+    let mut samples = vec![0.25f32; 17_556];
+    samples[17_555] = 0.0;
+    assert!(!all_identical(&samples), "the last sample differs");
+    samples[17_555] = 0.25;
+    samples[0] = 0.5;
+    assert!(!all_identical(&samples), "the first sample differs");
+    assert!(all_identical::<(f32, f32)>(&[]));
 }
 
 /// Synthetic glyphs: digit d is a single row holding the bits of d + 1, which
@@ -430,9 +641,14 @@ fn the_gambatte_list_matches_its_manifest() {
     let manifest = include_str!("fixtures/gambatte-sound.json");
     assert_eq!(
         manifest.matches("\"file\": ").count(),
-        GAMBATTE_A2.len() + GAMBATTE_A2B.len()
+        GAMBATTE_A2.len() + GAMBATTE_A2B.len() + GAMBATTE_A3B.len() + GAMBATTE_A3C.len()
     );
-    for name in GAMBATTE_A2.iter().chain(&GAMBATTE_A2B) {
+    for name in GAMBATTE_A2
+        .iter()
+        .chain(&GAMBATTE_A2B)
+        .chain(&GAMBATTE_A3B)
+        .chain(&GAMBATTE_A3C)
+    {
         let entry = format!("\"file\": \"gambatte/sound/{name}.gbc\"");
         assert!(manifest.contains(&entry), "{name} is not in the manifest");
     }

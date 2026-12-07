@@ -82,6 +82,11 @@ impl PulseChannel {
         self.pulse.power_off();
     }
 
+    pub fn output(&self) -> Option<u8> {
+        // Calculate actual output later
+        self.dac_enabled().then_some(0)
+    }
+
     pub fn read_nrx1(&self) -> u8 {
         (self.pulse.duty as u8) << 6
     }
@@ -141,6 +146,10 @@ impl PulseChannel {
         self.core.enabled
     }
 
+    fn dac_enabled(&self) -> bool {
+        self.pulse.envelope.dac_enabled()
+    }
+
     pub fn tick_length(&mut self) {
         self.core.tick_length();
     }
@@ -178,6 +187,11 @@ impl PulseWithSweepChannel {
         self.pulse.power_off();
         self.sweep.power_off();
         self.pending_disable = false;
+    }
+
+    pub fn output(&self) -> Option<u8> {
+        // Calculate actual output later
+        self.dac_enabled().then_some(0)
     }
 
     pub fn read_nr10(&self) -> u8 {
@@ -259,5 +273,9 @@ impl PulseWithSweepChannel {
 
     pub fn tick_length(&mut self) {
         self.pulse.tick_length();
+    }
+
+    fn dac_enabled(&self) -> bool {
+        self.pulse.dac_enabled()
     }
 }
