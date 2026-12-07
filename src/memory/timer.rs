@@ -132,7 +132,7 @@ impl Timer {
         self.counter & Self::DIV_APU_BIT != 0
     }
 
-    pub(super) fn apu_skip_bit(&self) -> bool {
+    pub(super) fn apu_bit_next_cycle(&self) -> bool {
         self.counter.wrapping_add(4) & Self::DIV_APU_BIT != 0
     }
 

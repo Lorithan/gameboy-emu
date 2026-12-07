@@ -863,7 +863,7 @@ impl Apu {
         }
     }
 
-    pub(super) fn write(&mut self, addr: u16, value: u8, skip: bool) {
+    pub(super) fn write(&mut self, addr: u16, value: u8, div_apu_bit_next_cycle: bool) {
         let Some(address) = ApuAddress::from_addr(addr) else {
             return;
         };
@@ -876,7 +876,9 @@ impl Apu {
                         ApuRegister::Nr21 => self.channel_2.write_nrx1_powered_off(value),
                         ApuRegister::Nr31 => self.channel_3.write_nrx1(value),
                         ApuRegister::Nr41 => self.channel_4.write_nrx1(value),
-                        ApuRegister::Nr52 if value & 0x80 != 0 => self.power_on(skip),
+                        ApuRegister::Nr52 if value & 0x80 != 0 => {
+                            self.power_on(div_apu_bit_next_cycle)
+                        }
                         _ => {}
                     }
                     return;
@@ -944,10 +946,10 @@ impl Apu {
         self.next_step = step.next();
     }
 
-    fn power_on(&mut self, skip: bool) {
+    fn power_on(&mut self, div_apu_bit_next_cycle: bool) {
         self.global_registers.power = true;
         self.next_step = FrameStep(0);
-        self.skip_next_event = skip;
+        self.skip_next_event = div_apu_bit_next_cycle;
     }
 
     fn power_off(&mut self) {
