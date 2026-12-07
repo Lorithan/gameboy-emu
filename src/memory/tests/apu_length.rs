@@ -429,14 +429,20 @@ fn length_written_while_off_is_kept_through_power_on() {
 }
 
 #[test]
-fn post_boot_events_start_at_step_zero_on_the_post_boot_div_phase() {
+fn post_boot_events_start_at_step_one_on_the_post_boot_div_phase() {
     // The post-boot timer counter is ABC8: bit 12 next falls 1,294 M-cycles in.
+    // A3c: Gambatte's four ch2_init_env_counter_timing ROMs, which do not
+    // power-cycle the APU, put that first event on step 1 (A2 had assumed 0).
+    // Step 1 does not clock length, so enabling length before it gives the
+    // extra clock (2 to 1), and event 2 (step 2) ends the count. On step 0
+    // there would be no extra clock, and the count would end on event 3.
     let (mut bus, _) = fixture();
     bus.write(0xFF17, 0xF0);
-    bus.write(0xFF16, 0x3F);
-    bus.write(0xFF19, TRIGGER | LENGTH_ENABLE);
+    bus.write(0xFF16, 0x3E);
+    bus.write(0xFF19, TRIGGER);
+    bus.write(0xFF19, LENGTH_ENABLE);
     let mut clock = Clock { bus, cycles: 0 };
-    clock.expect_expiry_at(1, 1294, "event 1 after boot clocks length");
+    clock.expect_expiry_at(1, 1294 + EVENT, "event 2 after boot ends the count");
 }
 
 #[test]

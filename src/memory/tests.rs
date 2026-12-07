@@ -1,5 +1,6 @@
 use super::{Bus, Cartridge};
 
+mod apu_envelope;
 mod apu_length;
 mod apu_registers;
 mod apu_sweep;

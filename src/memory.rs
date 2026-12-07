@@ -17,7 +17,7 @@ pub use joypad::Button;
 use crate::{
     audio::StereoFrame,
     memory::{
-        apu::Apu,
+        apu::{Apu, DivApuPhase},
         joypad::{Joypad, JoypadEvent},
         ppu::{Ppu, PpuEffects},
         serial::Serial,
@@ -201,7 +201,13 @@ impl Bus {
             0xFF06 => self.timer.write_tma(value),
             0xFF07 => self.timer.write_tac(value),
             0xFF0F => self.interrupt_controller.write_flag(value),
-            0xFF10..0xFF40 => self.apu.write(addr, value, self.timer.apu_bit_next_cycle()),
+            0xFF10..0xFF40 => {
+                let div_apu_phase = DivApuPhase {
+                    bit_next_cycle: self.timer.apu_bit_next_cycle(),
+                    event_next_cycle: self.timer.apu_event_next_cycle(),
+                };
+                self.apu.write(addr, value, div_apu_phase)
+            }
             0xFF40 => self.ppu.write_lcdc(value),
             0xFF41 => {
                 let effects = self.ppu.write_stat(value);

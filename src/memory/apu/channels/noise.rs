@@ -90,7 +90,7 @@ impl NoiseChannel {
     }
 
     pub fn write_nrx2(&mut self, value: u8) {
-        self.envelope.write(value);
+        self.envelope.write(value, self.is_enabled());
         if !self.envelope.dac_enabled() {
             self.core.enabled = false;
         }
@@ -130,5 +130,9 @@ impl NoiseChannel {
 
     fn dac_enabled(&self) -> bool {
         self.envelope.dac_enabled()
+    }
+
+    pub fn advance_mcycle(&mut self) {
+        self.core.advance_mcycle();
     }
 }

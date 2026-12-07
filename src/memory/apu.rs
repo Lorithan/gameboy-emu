@@ -30,6 +30,11 @@ impl FrameStep {
     }
 }
 
+pub(super) struct DivApuPhase {
+    pub(super) bit_next_cycle: bool,
+    pub(super) event_next_cycle: bool,
+}
+
 pub(super) struct Apu {
     global_registers: GlobalControlRegisters,
     channel_1: PulseWithSweepChannel,
@@ -49,7 +54,7 @@ impl Apu {
             channel_2: PulseChannel::dmg_post_boot(),
             channel_3: WaveChannel::dmg_post_boot(),
             channel_4: NoiseChannel::dmg_post_boot(),
-            next_step: FrameStep(0),
+            next_step: FrameStep(1),
             skip_next_event: false,
             frame_buffer: FrameBuffer::new(),
         }
@@ -100,7 +105,7 @@ impl Apu {
         }
     }
 
-    pub(super) fn write(&mut self, addr: u16, value: u8, div_apu_bit_next_cycle: bool) {
+    pub(super) fn write(&mut self, addr: u16, value: u8, div_apu_phase: DivApuPhase) {
         let Some(address) = ApuAddress::from_addr(addr) else {
             return;
         };
@@ -114,7 +119,7 @@ impl Apu {
                         ApuRegister::Nr31 => self.channel_3.write_nrx1(value),
                         ApuRegister::Nr41 => self.channel_4.write_nrx1(value),
                         ApuRegister::Nr52 if value & 0x80 != 0 => {
-                            self.power_on(div_apu_bit_next_cycle)
+                            self.power_on(div_apu_phase.bit_next_cycle)
                         }
                         _ => {}
                     }
@@ -126,15 +131,19 @@ impl Apu {
                     ApuRegister::Nr11 => self.channel_1.write_nrx1(value),
                     ApuRegister::Nr12 => self.channel_1.write_nrx2(value),
                     ApuRegister::Nr13 => self.channel_1.write_nrx3(value),
-                    ApuRegister::Nr14 => self
-                        .channel_1
-                        .write_nrx4(value, self.next_event_clocks_length()),
+                    ApuRegister::Nr14 => self.channel_1.write_nrx4(
+                        value,
+                        self.next_event_clocks_length(),
+                        self.next_event_clocks_envelope(div_apu_phase.event_next_cycle),
+                    ),
                     ApuRegister::Nr21 => self.channel_2.write_nrx1(value),
                     ApuRegister::Nr22 => self.channel_2.write_nrx2(value),
                     ApuRegister::Nr23 => self.channel_2.write_nrx3(value),
-                    ApuRegister::Nr24 => self
-                        .channel_2
-                        .write_nrx4(value, self.next_event_clocks_length()),
+                    ApuRegister::Nr24 => self.channel_2.write_nrx4(
+                        value,
+                        self.next_event_clocks_length(),
+                        self.next_event_clocks_envelope(div_apu_phase.event_next_cycle),
+                    ),
                     ApuRegister::Nr30 => self.channel_3.write_nrx0(value),
                     ApuRegister::Nr31 => self.channel_3.write_nrx1(value),
                     ApuRegister::Nr32 => self.channel_3.write_nrx2(value),
@@ -163,6 +172,8 @@ impl Apu {
     pub(super) fn advance_mcycle(&mut self) {
         self.channel_1.advance_mcycle();
         self.channel_2.advance_mcycle();
+        self.channel_3.advance_mcycle();
+        self.channel_4.advance_mcycle();
         self.mix();
     }
 
@@ -185,7 +196,10 @@ impl Apu {
         if step.clocks_sweep() {
             self.channel_1.tick_sweep();
         }
-        if step.clocks_envelope() { /* tick envelopes on channels 1, 2, 4 */ }
+        if step.clocks_envelope() {
+            self.channel_1.tick_envelope();
+            self.channel_2.tick_envelope();
+        }
         self.next_step = step.next();
     }
 
@@ -233,5 +247,13 @@ impl Apu {
 
     pub fn frames_dropped(&self) -> u64 {
         self.frame_buffer.dropped()
+    }
+
+    fn next_event_clocks_envelope(&self, event_next_cycle: bool) -> bool {
+        if event_next_cycle {
+            self.next_step.next().clocks_envelope()
+        } else {
+            self.next_step.clocks_envelope()
+        }
     }
 }

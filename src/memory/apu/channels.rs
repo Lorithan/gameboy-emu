@@ -52,10 +52,28 @@ impl Period {
     }
 }
 
+/// A trigger takes effect slightly after other register writes. Written in the
+/// M-cycle just before a DIV-APU event, it acts as if written after that event:
+/// the event does not count against the sweep or envelope timers the trigger
+/// loaded (Gambatte's `ch1_init_reset_sweep_counter_timing_4`; SameBoy for the
+/// envelope). It does not apply to the length counter, which sees the event
+/// itself.
+///
+/// A trigger sets `Written`. The next `advance_mcycle` moves it to `Landing`,
+/// during which that M-cycle's DIV-APU event is hidden, and the one after
+/// returns it to `Settled`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TriggerDelay {
+    Settled,
+    Landing,
+    Written,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ChannelCore {
     enabled: bool,
     length: LengthCounter, // max 64, or 256 for the wave channel
+    trigger_delay: TriggerDelay,
 }
 
 impl ChannelCore {
@@ -67,6 +85,7 @@ impl ChannelCore {
                 enabled: false,
                 max: 64,
             },
+            trigger_delay: TriggerDelay::Settled,
         }
     }
 
@@ -78,6 +97,7 @@ impl ChannelCore {
                 enabled: false,
                 max: 64,
             },
+            trigger_delay: TriggerDelay::Settled,
         }
     }
 
@@ -89,12 +109,14 @@ impl ChannelCore {
                 enabled: false,
                 max: 256,
             },
+            trigger_delay: TriggerDelay::Settled,
         }
     }
 
     fn power_off(&mut self) {
         self.enabled = false;
         self.length.enabled = false;
+        self.trigger_delay = TriggerDelay::Settled;
     }
 
     /// Handles NRx4 bits 7 and 6. Returns true if the trigger bit was set.
@@ -106,6 +128,11 @@ impl ChannelCore {
         if outcome == LengthOutcome::Expired {
             self.enabled = false;
         }
+
+        if trigger {
+            self.trigger_delay = TriggerDelay::Written;
+        }
+
         trigger
     }
 
@@ -113,5 +140,17 @@ impl ChannelCore {
         if self.length.tick() == LengthOutcome::Expired {
             self.enabled = false;
         }
+    }
+
+    fn advance_mcycle(&mut self) {
+        self.trigger_delay = match self.trigger_delay {
+            TriggerDelay::Settled => TriggerDelay::Settled,
+            TriggerDelay::Landing => TriggerDelay::Settled,
+            TriggerDelay::Written => TriggerDelay::Landing,
+        };
+    }
+
+    fn hide_event(&self) -> bool {
+        self.trigger_delay != TriggerDelay::Settled
     }
 }

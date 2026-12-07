@@ -121,4 +121,8 @@ impl WaveChannel {
     pub fn tick_length(&mut self) {
         self.core.tick_length();
     }
+
+    pub fn advance_mcycle(&mut self) {
+        self.core.advance_mcycle();
+    }
 }

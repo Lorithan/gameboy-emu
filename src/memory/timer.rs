@@ -136,6 +136,10 @@ impl Timer {
         self.counter.wrapping_add(4) & Self::DIV_APU_BIT != 0
     }
 
+    pub(super) fn apu_event_next_cycle(&self) -> bool {
+        self.counter & Self::DIV_APU_BIT != 0 && !self.apu_bit_next_cycle()
+    }
+
     fn timer_input(&self) -> bool {
         if self.tac & 0b100 == 0 {
             return false;

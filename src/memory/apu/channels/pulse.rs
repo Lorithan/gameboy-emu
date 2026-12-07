@@ -103,10 +103,15 @@ impl Pulse {
         }
     }
 
-    fn trigger(&mut self, enabled: bool) {
+    fn tick_envelope(&mut self) {
+        self.envelope.tick()
+    }
+
+    fn trigger(&mut self, enabled: bool, next_event_clocks_envelope: bool) {
         let additional_cycles = if enabled { 1 } else { 2 };
         self.reset_counter();
         self.counter += additional_cycles;
+        self.envelope.trigger(next_event_clocks_envelope);
     }
 }
 
@@ -164,7 +169,7 @@ impl PulseChannel {
     }
 
     pub fn write_nrx2(&mut self, value: u8) {
-        self.pulse.envelope.write(value);
+        self.pulse.envelope.write(value, self.is_enabled());
         if !self.pulse.envelope.dac_enabled() {
             self.core.enabled = false;
         }
@@ -178,23 +183,33 @@ impl PulseChannel {
         if self.core.length.enabled { 1 << 6 } else { 0 }
     }
 
-    fn apply_nrx4(&mut self, value: u8, next_event_clocks_length: bool) -> bool {
+    fn apply_nrx4(
+        &mut self,
+        value: u8,
+        next_event_clocks_length: bool,
+        envelope_extra_tick: bool,
+    ) -> bool {
         self.pulse.period.write_high(value);
         let trigger = self.core.write_nrx4(value, next_event_clocks_length);
 
         if trigger {
-            self.trigger();
+            self.trigger(envelope_extra_tick);
         }
 
         trigger
     }
 
-    pub fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
-        self.apply_nrx4(value, next_event_clocks_length);
+    pub fn write_nrx4(
+        &mut self,
+        value: u8,
+        next_event_clocks_length: bool,
+        envelope_extra_tick: bool,
+    ) {
+        self.apply_nrx4(value, next_event_clocks_length, envelope_extra_tick);
     }
 
-    fn trigger(&mut self) {
-        self.pulse.trigger(self.core.enabled);
+    fn trigger(&mut self, envelope_extra_tick: bool) {
+        self.pulse.trigger(self.core.enabled, envelope_extra_tick);
         self.core.enabled = self.pulse.envelope.dac_enabled();
     }
 
@@ -210,7 +225,14 @@ impl PulseChannel {
         self.core.tick_length();
     }
 
+    pub fn tick_envelope(&mut self) {
+        if !self.core.hide_event() && self.is_enabled() {
+            self.pulse.tick_envelope();
+        }
+    }
+
     pub fn advance_mcycle(&mut self) {
+        self.core.advance_mcycle();
         if self.is_enabled() {
             self.pulse.advance_mcycle();
         }
@@ -227,18 +249,10 @@ impl PulseChannel {
     fn set_period(&mut self, period: Period) {
         self.pulse.period = period;
     }
-}
 
-/// A sweep clock in the M-cycle right after a CH1 trigger write is not counted
-/// against the sweep timer the trigger loaded (Gambatte's
-/// `ch1_init_reset_sweep_counter_timing_4`). The trigger sets `Triggered`, the
-/// next `advance_mcycle` moves it to `Ignoring` for that M-cycle's DIV-APU
-/// event, and the one after returns it to `Idle`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SweepClockGate {
-    Idle,
-    Ignoring,
-    Triggered,
+    fn hide_event(&self) -> bool {
+        self.core.hide_event()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,7 +260,6 @@ pub struct PulseWithSweepChannel {
     sweep: Sweep,
     pulse: PulseChannel,
     pending_disable: bool,
-    sweep_clock_gate: SweepClockGate,
 }
 
 impl PulseWithSweepChannel {
@@ -255,7 +268,6 @@ impl PulseWithSweepChannel {
             pulse: PulseChannel::channel_1_post_boot(),
             pending_disable: false,
             sweep: Sweep::dmg_post_boot(),
-            sweep_clock_gate: SweepClockGate::Idle,
         }
     }
 
@@ -263,7 +275,6 @@ impl PulseWithSweepChannel {
         self.pulse.power_off();
         self.sweep.power_off();
         self.pending_disable = false;
-        self.sweep_clock_gate = SweepClockGate::Idle;
     }
 
     pub fn output(&self) -> Option<u8> {
@@ -315,22 +326,29 @@ impl PulseWithSweepChannel {
         self.pulse.read_nrx4()
     }
 
-    pub fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
-        if self.pulse.apply_nrx4(value, next_event_clocks_length) {
+    pub fn write_nrx4(
+        &mut self,
+        value: u8,
+        next_event_clocks_length: bool,
+        next_event_clocks_envelope: bool,
+    ) {
+        if self
+            .pulse
+            .apply_nrx4(value, next_event_clocks_length, next_event_clocks_envelope)
+        {
             self.trigger();
         }
     }
 
     fn trigger(&mut self) {
         self.pending_disable = false;
-        self.sweep_clock_gate = SweepClockGate::Triggered;
         if self.sweep.trigger(self.pulse.period()) == SweepOutcome::Overflow {
             self.pulse.disable();
         }
     }
 
     pub fn tick_sweep(&mut self) {
-        if self.sweep_clock_gate != SweepClockGate::Idle {
+        if self.pulse.hide_event() {
             return;
         }
 
@@ -347,12 +365,6 @@ impl PulseWithSweepChannel {
             self.pulse.disable();
         }
 
-        self.sweep_clock_gate = match self.sweep_clock_gate {
-            SweepClockGate::Idle => SweepClockGate::Idle,
-            SweepClockGate::Ignoring => SweepClockGate::Idle,
-            SweepClockGate::Triggered => SweepClockGate::Ignoring,
-        };
-
         self.pulse.advance_mcycle();
     }
 
@@ -362,5 +374,9 @@ impl PulseWithSweepChannel {
 
     pub fn tick_length(&mut self) {
         self.pulse.tick_length();
+    }
+
+    pub fn tick_envelope(&mut self) {
+        self.pulse.tick_envelope();
     }
 }

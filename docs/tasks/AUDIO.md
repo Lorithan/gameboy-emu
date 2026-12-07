@@ -904,3 +904,29 @@ The user's implementation is in `src/memory/apu/channels/pulse.rs`, with CH2's t
   - **the trigger:** no +1 before a step-7 event, +2, no look-past, no gate for the next M-cycle's event, a retrigger keeping the volume;
   - **the step:** wrapping instead of clamping, the direction ignored, a reload one too long, the pace read only at the trigger, CH1 never stepping;
   - **NRx2 writes:** the volume read live from NRx2, a write setting the volume, no zombie +1.
+
+## A3c result (2026-12-07, [#119](https://github.com/Lorithan/gameboy-emu/issues/119))
+
+The user's implementation:
+- **`Envelope`** (`channels/envelope.rs`) now keeps the current volume and timer. CH4 will use it in A3e.
+  - `trigger(extra_tick)` loads the volume and the pace, or 8 for pace 0, plus 1 when the next event the trigger sees is step 7.
+  - `tick` steps on the live pace and direction and clamps at 0 and 15.
+  - `write(value, playing)` applies the zombie +1 only while the channel plays.
+- **`TriggerDelay`** (`Settled`, `Landing`, `Written`) moved from CH1's sweep into `ChannelCore`, which sets it on every trigger. `Apu::advance_mcycle` steps all four channels' delays. The sweep and both pulse envelopes skip an event while it hides one.
+- **`DivApuPhase`** carries the timer's `apu_bit_next_cycle` and the new `apu_event_next_cycle` ("the DIV-APU bit falls in the next M-cycle") into `Apu::write`. `next_event_clocks_envelope` uses the step after the next one when an event falls in the next M-cycle.
+- **The envelope is clocked only while its channel is on,** so `tick` never sees a timer of 0.
+- **Start-up** (the `Apu` constructor) begins the DIV-APU sequence at step 1. An NR52 power-on still starts at step 0.
+- **CH1's start-up envelope volume is 0,** the proposed value, now agreed.
+
+**Checks on the implementation:**
+- fmt and strict Clippy are clean.
+- The workspace passes **910 with 99 ignored** without fixtures, and **1,009, 0 failed** with `--include-ignored`. These are the reference's counts.
+- All 20 A3c ROMs pass, and so do all 69 A3b, 32 A2 and 4 A2b ROMs and both SameSuite ROMs.
+- All nineteen fixture scripts pass. With host timings removed, the output is identical to A3b's except that the Gambatte script now also runs `gambatte_audio_a3c`.
+
+**Bugs the tests caught during implementation:**
+- the step-1 start went into the NR52 power-on as well as the constructor, which failed 46 tests and 22 ROMs (my wording, "post-boot", was ambiguous);
+- the look-past check without the ordinary step-7 case;
+- the trigger's +1 gated on whether the channel was already on.
+
+**Found in review:** the envelope ticking a channel that is off, which could underflow its timer in a debug build. It is now gated on the channel being on.
