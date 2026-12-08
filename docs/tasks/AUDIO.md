@@ -985,3 +985,23 @@ The user's implementation:
   - **order:** sample 0 read first, the nibbles swapped, wrapping after 16 samples, a retrigger keeping the position;
   - **the buffer:** refilled from FF30 or cleared at a trigger, holding the last sample instead of the last byte, surviving a power-cycle;
   - **level and DAC:** mute playing at full level, the 25 % level shifting by 3, NR32 read only at a trigger, the DAC off giving digital 0, CH3 off playing the buffer.
+
+## A3d result (2026-12-07, [#120](https://github.com/Lorithan/gameboy-emu/issues/120))
+
+The user's implementation (`channels/wave.rs`):
+- **`WaveChannel`** keeps a position, a countdown and the buffered byte (`buffer`). `advance_mcycle` ticks the countdown twice, and only while CH3 is on.
+- **A trigger** loads the countdown with `2048 − period + 3` and resets the position to 0. Each read advances the position first and then loads its byte, so one parity rule in `output` picks the nibble both before and after the first read.
+- **`power_off`** clears the buffer; a trigger leaves it alone.
+
+**Checks on the implementation:**
+- fmt and strict Clippy are clean.
+- The workspace passes **919 with 99 ignored** in both debug and release builds, the reference's count.
+- All nineteen fixture scripts pass, with output identical to the reference's (so to A3c's) once host timings and paths are removed. All 69 A3b, 20 A3c, 32 A2 and 4 A2b ROMs and both SameSuite ROMs pass.
+
+**Bugs the tests caught during implementation (first draft, all fixed):**
+- the countdown ticked while CH3 was off, so it underflowed from 0 at start-up (every debug test that advanced the Bus panicked) and kept refilling the buffer while off;
+- the trigger delay subtracted 3 instead of adding it, which also underflowed for periods 0x7FE and 0x7FF;
+- the position advanced after the read, so `output` played the wrong nibble, and a trigger's position of 1 played the buffer's low nibble;
+- `power_off` kept the buffer.
+
+**Noted for A4:** the access rule needs to know whether CH3 read on the M-cycle's last tick; `tick_counter` is where that would be recorded.

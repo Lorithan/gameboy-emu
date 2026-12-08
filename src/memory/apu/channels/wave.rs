@@ -14,6 +14,11 @@ impl WaveRam {
     fn write(&mut self, i: WaveIndex, value: u8) {
         self.0[i.0 as usize] = value;
     }
+
+    /// Sample at position 0..=31.
+    fn sample(&self, position: u8) -> u8 {
+        self.0[(position as usize & 0x1F) / 2]
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +36,9 @@ pub struct WaveChannel {
     dac: bool,
     volume: WaveVolume,
     period: Period,
+    position: u8,
+    counter: u16,
+    buffer: u8,
 }
 
 impl WaveChannel {
@@ -41,6 +49,9 @@ impl WaveChannel {
             dac: false,
             volume: WaveVolume::Mute,
             period: Period::new(0),
+            position: 0,
+            counter: 0,
+            buffer: 0,
         }
     }
 
@@ -49,11 +60,28 @@ impl WaveChannel {
         self.dac = false;
         self.volume = WaveVolume::Mute;
         self.period = Period::new(0);
+        self.buffer = 0;
     }
 
     pub fn output(&self) -> Option<u8> {
-        // Calculate actual output later
-        self.dac.then_some(0)
+        let output = if self.is_enabled() {
+            let sample = if self.position & 1 == 0 {
+                self.buffer >> 4
+            } else {
+                self.buffer & 0x0F
+            };
+            let volume_shift = match self.volume {
+                WaveVolume::Mute => 4,
+                WaveVolume::Full => 0,
+                WaveVolume::Half => 1,
+                WaveVolume::Quarter => 2,
+            };
+
+            sample >> volume_shift
+        } else {
+            0
+        };
+        self.dac.then_some(output)
     }
 
     pub fn read_nrx0(&self) -> u8 {
@@ -112,6 +140,8 @@ impl WaveChannel {
 
     fn trigger(&mut self) {
         self.core.enabled = self.dac;
+        self.counter = 2048 - self.period.0 + 3;
+        self.position = 0;
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -122,7 +152,30 @@ impl WaveChannel {
         self.core.tick_length();
     }
 
+    fn get_sample(&mut self) {
+        self.buffer = self.wave_ram.sample(self.position);
+    }
+
+    fn reset_counter(&mut self) {
+        self.counter = 2048 - self.period.0;
+    }
+
+    fn tick_counter(&mut self) {
+        if !self.is_enabled() {
+            return;
+        }
+
+        self.counter -= 1;
+        if self.counter == 0 {
+            self.position = (self.position + 1) % 32;
+            self.get_sample();
+            self.reset_counter();
+        }
+    }
+
     pub fn advance_mcycle(&mut self) {
         self.core.advance_mcycle();
+        self.tick_counter();
+        self.tick_counter();
     }
 }

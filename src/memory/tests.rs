@@ -4,6 +4,7 @@ mod apu_envelope;
 mod apu_length;
 mod apu_registers;
 mod apu_sweep;
+mod apu_wave;
 mod cartridge_bus;
 mod joypad;
 mod lcd_registers;
