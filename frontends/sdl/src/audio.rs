@@ -25,6 +25,9 @@ pub(crate) struct AudioPipeline {
 }
 
 impl AudioPipeline {
+    /// Prevents the volume from clipping
+    const HEADROOM: f32 = 0.5;
+
     pub fn new(rate: u32) -> Self {
         Self {
             resampler: Resampler::new(rate),
@@ -38,7 +41,7 @@ impl AudioPipeline {
         self.filter.filter(&mut out[out_start..]);
         out[out_start..]
             .iter_mut()
-            .for_each(|frame| *frame = *frame * gain);
+            .for_each(|frame| *frame = *frame * gain * Self::HEADROOM);
     }
 }
 

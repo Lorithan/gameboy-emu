@@ -266,15 +266,15 @@ All 89 of Gambatte's DMG audio ROMs test CH1 and CH2. A3b gets 69: the 51 duty a
 
 Order: A1 → A2 → A2b → A3a → A3b → A3c → A3d → A3e, then A4 (kept, the user's choice 2026-12-07), A5 → A6 → A7. A5 and A6 need only A3a's interface, but the user chose (2026-12-07) to finish A3d, A3e and A4 first. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
 
-## Listening review (draft; agreed with A7)
+## Listening review (agreed with the A7 contract, 2026-12-08)
 
 The user listens; the assistant announces every run that plays sound before it starts. Each item records pass, fail or a note.
 
 1. **Pinned homebrew**, about two minutes each: MaxPirate (hUGEDriver music), Tobu Tobu Girl, Renegade Rush. Music at the right speed and pitch, no crackles, no missing channels, sound effects heard.
 2. **The user's own Pokémon** (Red or Blue, Gold): the intro and title music, a few cries (CH1 sweep and CH4 noise), the wave-channel bass. Optional: the same few seconds in another emulator (SameBoy or BGB) for comparison by ear.
-3. **Ten minutes of continuous play:** a sound effect still lands on its on-screen event at the end (audio paces the core, so drift would point to a bug), and no underruns in the session-end counters.
-4. **Transitions:** pause and resume, mute, opening another ROM, Esc to the picker, dragging the window. None leaves a burst of stale sound, and pops stay as brief as hardware's own.
-5. **Level:** comfortable at the system volume the user normally uses, with no clipping on loud passages.
+3. **Ten minutes of continuous play:** a sound effect still lands on its on-screen event at the end (audio paces the core, so drift would point to a bug), and no underruns after the first second in the session-end counters (A6's startup stall).
+4. **Transitions:** pause and resume, opening another ROM (mute is checked in A9), Esc to the picker, dragging the window. None leaves a burst of stale sound, and pops stay as brief as hardware's own.
+5. **Level:** comfortable at the system volume the user normally uses (A7's headroom makes the output 6 dB quieter than at A6), with no clipping on loud passages.
 
 ## Repeatable audio checks (the gate's first item)
 
@@ -1376,3 +1376,63 @@ The user's implementation:
 **Recorded limit:** the startup stall can empty the queue once, as a small pop at the start of the first game. The cure is audio off the main loop, larger than this slice; it is not scheduled.
 
 Next: A7, repeatable audio checks and the listening review ([#109](https://github.com/Lorithan/gameboy-emu/issues/109)).
+
+## A7 decision: headroom (agreed 2026-12-08, [#109](https://github.com/Lorithan/gameboy-emu/issues/109))
+
+The first renders found that **the frontend clipped at full volume.** Through the A5 pipeline at a gain of 1.0, MaxPirate peaked at 1.095 (7 samples beyond full scale in a minute) and Renegade Rush at 1.178 (128 samples).
+
+- **Why:** the core's mix runs from −1 to +1, and four DACs that are on and silent give a steady +1. The high-pass filter removes that offset, as the DMG's output capacitor does, so a swing away from a long steady level overshoots. Its capacitor is a running average of the input and so stays within ±1, which bounds the output at **±2**.
+- **The user chose to halve the output** (over keeping 1.0 or a partial 0.75): `AudioPipeline` applies a fixed `HEADROOM` of 0.5 together with the gain. It costs 6 dB and guarantees no clipping for any game. `gain` is unchanged, so A9's volume steps and mute build on the same curve.
+- **This amends A5's contract:** the pipeline's output is now the filtered signal × gain × 0.5.
+
+## A7 test contract (agreed 2026-12-08, [#109](https://github.com/Lorithan/gameboy-emu/issues/109))
+
+A7 adds no emulator code; its tests are the assistant's. The user's part is the headroom (implemented, above) and the listening review.
+
+**Behaviour pinned, in the frontend's unit tests (always run):**
+- `the_pipeline_resamples_then_filters_then_applies_the_gain_and_headroom` (renamed from A5's `…applies_the_gain`): the output equals the stages run by hand, × gain × 0.5, exactly. Halving is exact in floating point, so where the factor is applied does not matter.
+- **New: `full_volume_never_goes_beyond_full_scale`:** the filter's worst case (2 s of +1, then 2 s of −1, then +1 again, opposite on the right) at full volume peaks at no more than 1.0, and above 0.99, so the worst case is reached. Without the headroom it peaks at 2.
+
+**Renders, `frontends/sdl/src/audio/tests/renders.rs`, 3 ignored tests run by `tests/scripts/run-audio-renders.ps1`.** The script first checks each game and its licence file against the existing manifests (`demo-roms.json`, `mbc1-software.json`, `mbc5-software.json`).
+- **Each render** runs a game for 3,600 video frames (60.27 s) like the frontend, draining the native stream after every frame and padding a STOP-shortened frame with silence. It passes the stream through the frontend's own `AudioPipeline` at 48 kHz and full volume.
+- **The scripts** (each button held for the frames given):
+  - `maxpirate_render_is_audible_unclipped_and_unchanged`: Start at frame 400 (a second Start pauses the game and silences it), then Right held for 180 of every 240 frames, and A every 50.
+  - `tobutobugirl_render_is_audible_unclipped_and_unchanged`: Start at 600, 700 and 800, then Left and Right in turn, and A every 45.
+  - `renegade_rush_render_is_audible_unclipped_and_unchanged`: Start at 600 and 700, then Up and Down in turn, and A every 45.
+- **Acceptance, for each render:**
+  1. exactly one native frame per M-cycle, every video frame;
+  2. **audible:** the output's RMS over the whole render is at least 0.01 (about −40 dBFS);
+  3. **unclipped:** no output sample beyond ±1.0;
+  4. **unchanged:** six pinned hashes of the native stream, one per 600 video frames (about 10 s), all match. A failure names the first segment that changed.
+- **The hashes** are FNV-1a over each frame's left and right `f32` bits. FNV-1a is stable across Rust versions, unlike `DefaultHasher`. They pin the core's exact stream, which is integer arithmetic divided by 480; they don't pin the pipeline's floating-point output, which libm could change across platforms. **They are change detectors, not correctness claims:** an emulator change that alters them must be predicted or explained before they are updated, like any fixture output.
+- **WAVs:** with `AUDIO_RENDER_WAV=1`, each render is also written, as the device would get it, to `target/audio-renders/<id>.wav` (48 kHz, 16-bit stereo), for listening.
+
+**Measured (2026-12-08, current `main` plus the headroom):**
+
+| Game | Output RMS | Output peak | Native peak | RMS per 10 s |
+|---|---|---|---|---|
+| MaxPirate | 0.089 | 0.548 | 0.750 | 0.050, 0.094, 0.098, 0.098, 0.087, 0.097 |
+| Tobu Tobu Girl | 0.085 | 0.474 | 1.000 | 0.048, 0.068, 0.093, 0.097, 0.095, 0.095 |
+| Renegade Rush | 0.089 | 0.589 | 1.000 | 0.070, 0.084, 0.090, 0.098, 0.099, 0.092 |
+
+None of the three stops the CPU in its minute, so **STOP padding is not exercised here.** It was reviewed in A6's code.
+
+**Validation:**
+- Release: the three renders take 19 s; debug gives the same hashes in 244 s.
+- With the headroom: the workspace passes 989 with 103 ignored in debug and release (988 + the new pipeline test; + the 3 renders ignored); the script passes all three renders.
+- **12 of 13 deliberate breaks fail at least one test** (a scratch copy with its own build folder):
+  - **Core, caught by the renders:**
+    - a silent mix (all three silent);
+    - double the mix level (MaxPirate and Renegade Rush clip; Tobu's hashes change);
+    - CH3 muted, CH4 muted, or the wave volume shift ignored (all three change);
+    - left and right swapped (MaxPirate and Tobu; Renegade Rush's mix is mono);
+    - a wrong duty pattern (MaxPirate and Tobu);
+    - NR50's master volume ignored (MaxPirate only; the others play at full master volume);
+    - two native frames per M-cycle (all three, at the frame count).
+  - **Frontend:** a headroom of 1.0 (both unit tests and two clipping renders), 0.25 (both unit tests), or headroom on the left side only (both unit tests and Renegade Rush's clipping).
+  - **The survivor: the 7-bit LFSR's tap moved.** None of the three games uses the 7-bit noise mode in its minute. A3e's unit tests cover that mode against an independent model; the renders only cover what the games play.
+
+**Listening review:** the draft above is finalised with three changes:
+- item 3's counters: "no underruns after the first second" (A6's startup stall);
+- item 4: mute moves to A9, which builds it;
+- item 5 is now judged with the headroom, so the output is 6 dB quieter than at A6. Turn the system volume up to compensate.

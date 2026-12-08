@@ -66,9 +66,11 @@ fn full_volume_is_a_gain_of_exactly_one() {
 }
 
 #[test]
-fn the_pipeline_resamples_then_filters_then_applies_the_gain() {
-    // Compared exactly with the three stages run by hand, over calls of a
-    // video frame's native frames, so a stage out of order or skipped fails.
+fn the_pipeline_resamples_then_filters_then_applies_the_gain_and_headroom() {
+    // Compared exactly with the stages run by hand, over calls of a video
+    // frame's native frames, so a stage out of order or skipped fails. The
+    // headroom halves the output (A7, 2026-12-08): the filter can swing a
+    // full-scale input to ±2. Halving is exact, so its order does not matter.
     let input = levels(0xA5_0001, 120 * MCYCLES_PER_FRAME);
     for rate in [44_100u32, 48_000] {
         for volume in [1, MAX_VOLUME / 2, MAX_VOLUME] {
@@ -83,10 +85,34 @@ fn the_pipeline_resamples_then_filters_then_applies_the_gain() {
             Resampler::new(rate).resample(&input, &mut expected);
             HighPass::new(rate).filter(&mut expected);
             for f in &mut expected {
-                *f = frame(f.left * g, f.right * g);
+                *f = frame(f.left * g * 0.5, f.right * g * 0.5);
             }
             assert_eq!(actual, expected, "{rate} Hz, volume {volume}");
         }
+    }
+}
+
+#[test]
+fn full_volume_never_goes_beyond_full_scale() {
+    // The worst case for the filter: a long full-scale level on one side
+    // (all four DACs on and silent give +1), then a jump to the other. The
+    // filter's output nears ±2 there, so without the headroom it would clip.
+    for rate in [44_100u32, 48_000] {
+        let mut pipeline = AudioPipeline::new(rate);
+        let mut out = Vec::new();
+        for level in [1.0, -1.0, 1.0] {
+            let input = vec![frame(level, -level); 2 * NATIVE];
+            pipeline.process(&input, gain(MAX_VOLUME, false), &mut out);
+        }
+        let peak = out
+            .iter()
+            .map(|f| f.left.abs().max(f.right.abs()))
+            .fold(0.0f32, f32::max);
+        assert!(peak <= 1.0, "{rate} Hz: peak {peak}");
+        assert!(
+            peak > 0.99,
+            "{rate} Hz: peak {peak}; the worst case was not reached"
+        );
     }
 }
 
@@ -155,3 +181,4 @@ fn the_pipeline_appends_to_what_the_caller_holds() {
 }
 
 mod output;
+mod renders;
