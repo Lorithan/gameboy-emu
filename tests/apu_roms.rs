@@ -354,6 +354,31 @@ fn gambatte_sound_a2b() {
     run_gambatte_list(&GAMBATTE_A2B);
 }
 
+/// A4's 14 Gambatte screen ROMs: CH3 triggered at period 0x7FD, 0x7FE or
+/// 0x7FF, then FF30 read or written a set number of M-cycles later.
+const GAMBATTE_A4: [&str; 14] = [
+    "ch3_reset_nr4init_freq7fd_read_ff30_1_dmg08_cgb04c_out10",
+    "ch3_reset_nr4init_freq7fd_read_ff30_2_dmg08_outFF_cgb04c_out10",
+    "ch3_reset_nr4init_freq7fd_read_ff30_3_dmg08_outFF_cgb04c_out32",
+    "ch3_reset_nr4init_freq7fd_read_ff30_4_dmg08_cgb04c_out32",
+    "ch3_reset_nr4init_freq7fd_write_ff30_1_dmg08_cgb04c_out32",
+    "ch3_reset_nr4init_freq7fd_write_ff30_2_dmg08_out32_cgb04c_out00",
+    "ch3_reset_nr4init_freq7fd_write_ff30_3_dmg08_cgb04c_out00",
+    "ch3_reset_nr4init_freq7fd_write_ff30_4_dmg08_out32_cgb04c_out00",
+    "ch3_reset_nr4init_freq7fe_read_ff30_1_dmg08_outFF_cgb04c_out10",
+    "ch3_reset_nr4init_freq7fe_read_ff30_2_dmg08_outFF_cgb04c_out32",
+    "ch3_reset_nr4init_freq7fe_read_ff30_3_dmg08_outFF_cgb04c_out32",
+    "ch3_reset_nr4init_freq7fe_read_ff30_4_dmg08_outFF_cgb04c_out54",
+    "ch3_reset_nr4init_freq7ff_read_ff30_1_dmg08_cgb04c_out32",
+    "ch3_reset_nr4init_freq7ff_read_ff30_2_dmg08_cgb04c_out54",
+];
+
+#[test]
+#[ignore = "Requires the pinned Gambatte ROMs; run tests/scripts/run-gambatte-sound.ps1"]
+fn gambatte_sound_a4() {
+    run_gambatte_list(&GAMBATTE_A4);
+}
+
 #[test]
 #[ignore = "Requires the pinned Gambatte ROMs; gates A3b (#118)"]
 fn gambatte_audio_a3b() {
@@ -523,7 +548,7 @@ fn expected_digits_come_from_the_dmg_part_of_the_name() {
     ] {
         assert_eq!(expected_digits(name).as_deref(), want, "{name}");
     }
-    for name in GAMBATTE_A2.iter().chain(&GAMBATTE_A2B) {
+    for name in GAMBATTE_A2.iter().chain(&GAMBATTE_A2B).chain(&GAMBATTE_A4) {
         assert!(expected_digits(name).is_some(), "{name}");
     }
     for name in GAMBATTE_A3B.iter().chain(&GAMBATTE_A3C) {
@@ -641,13 +666,18 @@ fn the_gambatte_list_matches_its_manifest() {
     let manifest = include_str!("fixtures/gambatte-sound.json");
     assert_eq!(
         manifest.matches("\"file\": ").count(),
-        GAMBATTE_A2.len() + GAMBATTE_A2B.len() + GAMBATTE_A3B.len() + GAMBATTE_A3C.len()
+        GAMBATTE_A2.len()
+            + GAMBATTE_A2B.len()
+            + GAMBATTE_A3B.len()
+            + GAMBATTE_A3C.len()
+            + GAMBATTE_A4.len()
     );
     for name in GAMBATTE_A2
         .iter()
         .chain(&GAMBATTE_A2B)
         .chain(&GAMBATTE_A3B)
         .chain(&GAMBATTE_A3C)
+        .chain(&GAMBATTE_A4)
     {
         let entry = format!("\"file\": \"gambatte/sound/{name}.gbc\"");
         assert!(manifest.contains(&entry), "{name} is not in the manifest");

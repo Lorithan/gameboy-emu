@@ -55,7 +55,7 @@ impl ApuRegister {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct WaveIndex(pub u8); // 0..=15
 impl WaveIndex {
-    fn new(bits: u8) -> Self {
+    pub fn new(bits: u8) -> Self {
         WaveIndex(bits & 0x0F)
     }
 }

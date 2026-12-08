@@ -1,6 +1,6 @@
 param([string]$RomRoot)
 
-# #104 A2, #117 A2b, #118 A3b and #119 A3c: verify the pinned Gambatte ROMs and their licence file, then run them
+# #104 A2, #117 A2b, #118 A3b, #119 A3c and #106 A4: verify the pinned Gambatte ROMs and their licence file, then run them
 # headless. See tests/fixtures/gambatte-sound.json for sources.
 
 $ErrorActionPreference = 'Stop'

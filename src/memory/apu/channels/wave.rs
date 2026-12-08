@@ -40,6 +40,7 @@ pub struct WaveChannel {
     position: u8,
     counter: u16,
     buffer: u8,
+    wave_access_window: bool,
 }
 
 impl WaveChannel {
@@ -53,6 +54,7 @@ impl WaveChannel {
             position: 0,
             counter: 0,
             buffer: 0,
+            wave_access_window: false,
         }
     }
 
@@ -62,6 +64,7 @@ impl WaveChannel {
         self.volume = WaveVolume::Mute;
         self.period = Period::new(0);
         self.buffer = 0;
+        self.wave_access_window = false;
     }
 
     pub fn output(&self) -> Option<u8> {
@@ -132,14 +135,41 @@ impl WaveChannel {
     }
 
     pub fn read_wave_ram(&self, i: WaveIndex) -> u8 {
-        self.wave_ram.read(i)
+        if !self.is_enabled() {
+            return self.wave_ram.read(i);
+        }
+        if self.wave_access_window {
+            self.wave_ram.read(WaveIndex::new(self.position / 2)) // byte being played
+        } else {
+            0xFF
+        }
     }
 
     pub fn write_wave_ram(&mut self, i: WaveIndex, value: u8) {
-        self.wave_ram.write(i, value);
+        if !self.is_enabled() {
+            self.wave_ram.write(i, value);
+        } else if self.wave_access_window {
+            self.wave_ram
+                .write(WaveIndex::new(self.position / 2), value);
+        }
     }
 
     fn trigger(&mut self) {
+        // Retrigger corruption
+        if self.is_enabled() && self.counter == 1 {
+            let byte_index = self.position.div_ceil(2) as usize % 16;
+            if byte_index < 4 {
+                let byte = self.wave_ram.0[byte_index];
+                self.wave_ram.0[0] = byte;
+            } else {
+                let idx = byte_index & !3;
+                for i in 0..4 {
+                    let byte = self.wave_ram.0[idx + i];
+                    self.wave_ram.0[i] = byte;
+                }
+            }
+        }
+
         self.core.enabled = self.dac;
         self.counter = 2048 - self.period.0 + 3;
         self.position = 0;
@@ -169,6 +199,7 @@ impl WaveChannel {
         self.counter -= 1;
         if self.counter == 0 {
             self.position = (self.position + 1) % 32;
+            self.wave_access_window = true;
             self.load_buffer();
             self.reset_counter();
         }
@@ -176,7 +207,9 @@ impl WaveChannel {
 
     pub fn advance_mcycle(&mut self) {
         self.core.advance_mcycle();
+        self.wave_access_window = false;
         self.tick_counter();
+        self.wave_access_window = false;
         self.tick_counter();
     }
 }

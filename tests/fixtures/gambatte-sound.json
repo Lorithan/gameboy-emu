@@ -1,5 +1,5 @@
 {
-    "purpose": "#104 A2 and #117 A2b: Gambatte's DMG sound screen tests on DIV-APU events, NR52 power-on and length timing (A2, 32 ROMs), and on the CH1 sweep (A2b, the four ch1_init_reset_sweep_counter_timing_nr52 ROMs). #118 A3b and #119 A3c: the 89 DMG audio tests (69 and 20), pinned in A3a (#105). Not redistributed: the ROMs and the licence stay under target/test-roms/gambatte.",
+    "purpose": "#104 A2 and #117 A2b: Gambatte's DMG sound screen tests on DIV-APU events, NR52 power-on and length timing (A2, 32 ROMs), and on the CH1 sweep (A2b, the four ch1_init_reset_sweep_counter_timing_nr52 ROMs). #118 A3b and #119 A3c: the 89 DMG audio tests (69 and 20), pinned in A3a (#105). #106 A4: the 14 DMG FF30 screen tests (CH3 wave RAM access while it plays). Not redistributed: the ROMs and the licence stay under target/test-roms/gambatte.",
     "source": "pokemon-speedrunning/gambatte-core at d819bad196942db6bc31fd4196b911584c415594, test/hwtests/sound/*.asm. The binaries are the builds in c-sp/game-boy-test-roms v7.0: game-boy-test-roms-v7.0.zip, sha256 B9A9D7A1075AA35A3D07C07C34974048672D8520DCA9E07A50178F5860C3832C, entries gambatte/sound/<file>, extracted to gambatte/sound/<file>.",
     "license": "GPL-2.0 (COPYING at the pinned commit). Used only as unmodified local fixtures; nothing from them is copied into this repository. The runner reads each ROM's own digit glyphs from 7A00 rather than holding any glyph data.",
     "license_file": "gambatte/COPYING",
@@ -7,11 +7,11 @@
     "license_git_blob_sha": "d511905c1647a1e311e8b20d5930a37a9c2531cd",
     "license_sha256": "AB15FD526BD8DD18A9E77EBC139656BF4D33E97FC7238CD11BF60E2B9B8666C6",
     "header": "Every ROM: type 00 (ROM only), 32 KiB, CGB flag 80 (run as DMG).",
-    "reporting": "Each ROM switches the LCD off, copies 16 digit tiles from 7A00 to 8000, writes its result (from NR52) as tile numbers at 9800, sets BGP C0 and switches the LCD on. Gambatte's test/testrunner.cpp shows the ROM 15 frames from the post-boot state and compares the top-left 8x8 cells with the digits named after dmg08_out (or dmg08_cgb04c_out) in the file name. tests/apu_roms.rs runs 16 x 17,556 M-cycles from post-boot and compares the same cells: a set glyph bit must be black and a clear one white. The LCD stays off until the result is written, so a ROM that never reaches its print shows no digits and fails.",
+    "reporting": "Each ROM switches the LCD off, copies 16 digit tiles from 7A00 to 8000, writes its result (from NR52, or in the FF30 tests the byte read from or left at FF30) as tile numbers at 9800, sets BGP C0 and switches the LCD on. Gambatte's test/testrunner.cpp shows the ROM 15 frames from the post-boot state and compares the top-left 8x8 cells with the digits named after dmg08_out (or dmg08_cgb04c_out) in the file name. tests/apu_roms.rs runs 16 x 17,556 M-cycles from post-boot and compares the same cells: a set glyph bit must be black and a clear one white. The LCD stays off until the result is written, so a ROM that never reaches its print shows no digits and fails.",
     "audio_reporting": "Audio tests (outaudio0 or outaudio1 in the name) are judged on sound, not the screen. Gambatte's test/testrunner.cpp compares the samples of its last runFor call: audio0 passes when every one equals the first, audio1 when any differs. tests/apu_roms.rs runs the same 16 x 17,556 M-cycles and applies the rule to the last 17,556 native-rate frames (one per M-cycle), drained from the core's buffer, which keeps the newest frames.",
     "expected": "In the file names: the DMG result was recorded on a DMG-CPU-08 per the suite's naming (dmg08). No other hardware claim.",
     "limits_review": "Every ROM switches the LCD on with its result by M-cycle 19,290 from the post-boot state (the latest of the 36, measured against the A2 scratch reference, 2026-12-06). The runner's 280,896 M-cycles leave the result on screen for over 14 frames before it is read. Release build: all 32 run in under a second.",
-    "excluded": "The 14 FF30 tests belong to A4. CGB-only tests (no dmg08 result) are not used.",
+    "excluded": "CGB-only tests (no dmg08 result) are not used.",
     "fixtures": [
         {"file": "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF1.gbc", "sha256": "480E20C18654B9B8EFE19B55337F33AFF463F8E6EC14D0A7DE93AECEE82A1BB0"},
         {"file": "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc", "sha256": "4E3A1EFC6F1C08F4D84F61B6C60FA0D33DB733FC44F7AA23B88500B133194EA2"},
@@ -137,6 +137,20 @@
         {"file": "gambatte/sound/ch2_init_reset_length_counter_timing_5_dmg08_cgb04c_outaudio1.gbc", "sha256": "72562BD168CD5CF26C411A5CC962C29F5C47F83D76CC98F0A05246840E182A01"},
         {"file": "gambatte/sound/ch2_init_reset_length_counter_timing_6_dmg08_outaudio1_cgb04c_outaudio0.gbc", "sha256": "82DBF9796E7A517C2D3A28F3BB815F4851F02DFAD028A781035AAF5CB2746703"},
         {"file": "gambatte/sound/ch2_init_reset_length_counter_timing_7_dmg08_outaudio0_cgb04c_outaudio1.gbc", "sha256": "1310AD6003FDF08BFD891F7967AA4834F1EE50C1F7F52E1EB04347B804066A4C"},
-        {"file": "gambatte/sound/ch2_init_reset_length_counter_timing_8_dmg08_cgb04c_outaudio0.gbc", "sha256": "2A78373A544DEE017AB3B8761BF764B5E58EA59511A04F35E283AC74405D9908"}
+        {"file": "gambatte/sound/ch2_init_reset_length_counter_timing_8_dmg08_cgb04c_outaudio0.gbc", "sha256": "2A78373A544DEE017AB3B8761BF764B5E58EA59511A04F35E283AC74405D9908"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_read_ff30_1_dmg08_cgb04c_out10.gbc", "sha256": "11A8E3455DF16138F906C1586155DB6277719DAEA51ECCA6B4239D13004F767D"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_read_ff30_2_dmg08_outFF_cgb04c_out10.gbc", "sha256": "88FA51D77BCE5180D120E8E5ADD9CC7344400094A226C61D613FC0D44951FE71"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_read_ff30_3_dmg08_outFF_cgb04c_out32.gbc", "sha256": "101CB43ACDC3C7B4A0529AEBF6FE2A80F4D07D8F11F43C396C977A3BABA550D5"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_read_ff30_4_dmg08_cgb04c_out32.gbc", "sha256": "299B115D04882A41A9D5753EEF20B9714897D05E6BF30BB4CEB35432C6A9BE99"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_write_ff30_1_dmg08_cgb04c_out32.gbc", "sha256": "978C1A93EB9811376CA82444EDCA7B5AD1299DE1334BA2F3CF279EDE1952A05E"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_write_ff30_2_dmg08_out32_cgb04c_out00.gbc", "sha256": "0BCE7A1A9DC2BC6B418FAC50E8C023F2A1C2A492684F48C0C11E0527410DA7E3"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_write_ff30_3_dmg08_cgb04c_out00.gbc", "sha256": "95E72095611327D27AB7429F5D42E1ED199DD617290A09C16EA275A5507DA552"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fd_write_ff30_4_dmg08_out32_cgb04c_out00.gbc", "sha256": "E26F9D75B007BA2BCD1742D6AA978CC8E68E8EE959F688B7AC91F8BD995D86B6"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fe_read_ff30_1_dmg08_outFF_cgb04c_out10.gbc", "sha256": "8BD91519A991CFDC711AD58DA05AE3739A077F49DFD96BCF147DF612DA069C12"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fe_read_ff30_2_dmg08_outFF_cgb04c_out32.gbc", "sha256": "A7958759C502B556935A2D3B6BDB62B67DAF0B3134A9A9FCD6C7060EF8F14C72"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fe_read_ff30_3_dmg08_outFF_cgb04c_out32.gbc", "sha256": "8B812322180A0AEE6071C2DCAF1F63533EB401BCA85AF5F63358D3E8B3AB9531"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7fe_read_ff30_4_dmg08_outFF_cgb04c_out54.gbc", "sha256": "5AF14F5183EE9DC43B31B7D1019D014D2AB2B29F9C002BB0A97B95AD200AEA8B"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7ff_read_ff30_1_dmg08_cgb04c_out32.gbc", "sha256": "C5A8FAB36DC0E534F7BD6B3FB23B34E69B2CF2B89BBF2181B1F417A9B77F4527"},
+        {"file": "gambatte/sound/ch3_reset_nr4init_freq7ff_read_ff30_2_dmg08_cgb04c_out54.gbc", "sha256": "AA8710874746CE70C1A160A9B4112CF4BB54223146BB7FB2041B0E1789BC6132"}
     ]
 }

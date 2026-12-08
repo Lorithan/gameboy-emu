@@ -1107,7 +1107,7 @@ The user's implementation (`channels/noise.rs`, with the wiring in `apu.rs`):
   - `reads_while_ch3_plays_see_the_byte_being_read_or_ff` (300 M-cycles at each of 0x7FF, 0x7FE, 0x7FD, 0x7F0 and 0x7EF, a read every M-cycle at a changing address)
   - `writes_while_ch3_plays_reach_only_the_byte_being_read`
   - `wave_ram_is_ordinary_memory_while_ch3_is_off`
-  - `retriggering_just_before_a_read_rewrites_the_start_of_wave_ram` (six positions, covering both cases)
+  - `retriggering_just_before_a_read_rewrites_the_start_of_wave_ram` (seven positions, covering both cases and the wrap from position 31 to byte 0)
   - `retriggering_at_other_times_leaves_wave_ram_alone` (one M-cycle either side, and a trigger from off)
 - **`tests/apu_roms.rs`:** `GAMBATTE_A4`, the ignored `gambatte_sound_a4`, and both name checks extended to the 14 names (the manifest count is now 139).
 
@@ -1128,3 +1128,23 @@ The user's implementation (`channels/noise.rs`, with the wiring in `apu.rs`):
   | writes to the addressed byte | 13 |
   | writes ignoring the gate | 12 |
   | no corruption; always a four-byte copy; corruption one M-cycle late; corruption when triggered from off | 14 (local tests only) |
+
+## A4 result (2026-12-07, [#106](https://github.com/Lorithan/gameboy-emu/issues/106))
+
+**Decision:** the user implemented Pan Docs' retrigger corruption, the recommended option. It is now agreed and pinned.
+
+The user's implementation (`channels/wave.rs`):
+- **`wave_access_window`** is cleared before each of CH3's two ticks and set when a tick loads the buffer, so after `advance_mcycle` it says whether the M-cycle's last tick read. While CH3 is on, `read_wave_ram` and `write_wave_ram` go to `position / 2` inside the window, and give FF or do nothing outside it.
+- **`trigger`** first checks for CH3 on and one tick from a read (`counter == 1`), and if so rewrites wave RAM directly: byte 0 from the byte about to be read (`(position + 1) / 2`, wrapped to 16), or bytes 0-3 from its aligned block.
+
+**Checks on the implementation:**
+- fmt and strict Clippy are clean.
+- The workspace passes **938 with 100 ignored** in both debug and release builds, the reference's count.
+- All nineteen fixture scripts pass, with output identical to the reference's once host timings and paths are removed. All 14 A4 ROMs pass, and so do all 69 A3b, 20 A3c, 32 A2 and 4 A2b ROMs and both SameSuite ROMs: **139 of 139 Gambatte DMG sound ROMs.**
+
+**Bugs the tests caught during implementation (all fixed):**
+- the corruption first read and wrote through the CPU's gated accessors, which inside CH3's window reach only the byte being read;
+- the four-byte copy started at the byte about to be read instead of its aligned block;
+- position 31 was not wrapped to byte 0, which indexed past wave RAM. My tests did not reach position 31 at first; the corruption test now covers it.
+
+**The APU is complete:** all four channels, the frame sequencer, mixing, and every Gambatte DMG sound ROM and SameSuite APU ROM we hold. Next, the frontend audio pipeline: A5 and A6.

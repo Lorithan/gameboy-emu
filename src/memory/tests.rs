@@ -6,6 +6,7 @@ mod apu_noise;
 mod apu_registers;
 mod apu_sweep;
 mod apu_wave;
+mod apu_wave_access;
 mod cartridge_bus;
 mod joypad;
 mod lcd_registers;
