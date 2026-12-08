@@ -264,7 +264,7 @@ All 89 of Gambatte's DMG audio ROMs test CH1 and CH2. A3b gets 69: the 51 duty a
 | **A13 compatibility survey and report** [#115](https://github.com/Lorithan/gameboy-emu/issues/115) | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
 | **A14 packaging, release and the M7 review** [#116](https://github.com/Lorithan/gameboy-emu/issues/116) | MIT `LICENSE`, notices, changelog, release zip, tag `v0.1.0`, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
 
-Order: A1 → A2 → A2b → A3a → A3b → A3c → A3d → A3e, then A4 (if kept), A5 → A6 → A7. A5 and A6 need only A3a's interface, so they may move ahead of A3d (the user's choice, open). A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
+Order: A1 → A2 → A2b → A3a → A3b → A3c → A3d → A3e, then A4 (kept, the user's choice 2026-12-07), A5 → A6 → A7. A5 and A6 need only A3a's interface, but the user chose (2026-12-07) to finish A3d, A3e and A4 first. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
 
 ## Listening review (draft; agreed with A7)
 
@@ -930,3 +930,58 @@ The user's implementation:
 - the trigger's +1 gated on whether the channel was already on.
 
 **Found in review:** the envelope ticking a channel that is off, which could underflow its timer in a debug build. It is now gated on the channel being on.
+
+## A3d test contract (proposed 2026-12-07, [#120](https://github.com/Lorithan/gameboy-emu/issues/120))
+
+**Order (the user's choice, 2026-12-07):** the whole APU before the frontend work. A3d, A3e and A4 come next, and A4 is kept, not dropped. A5 and A6 follow.
+
+**Names:** none beyond what exists.
+- The new tests are Bus tests in `src/memory/tests/apu_wave.rs`, set up like `apu_envelope`: DIV written and the APU power-cycled in the same M-cycle, CH3 routed alone to both sides with NR50 = 0, and the frames read through the Bus's audio drain.
+- How `WaveChannel` keeps its position, countdown and sample buffer is the user's choice.
+
+**Sources.** No DMG ROM tests CH3's sound. The rules come from Pan Docs (Audio Registers: NR30-NR34 and wave RAM; Audio Details: the wave channel; Obscure Behavior) and SameBoy `Core/apu.c` (MIT). Pan Docs cites SameSuite's CGB-only `channel_3_first_sample`, `channel_3_delay` and `channel_3_freq_change_delay` for three of them. Gambatte's FF30 ROMs (A4) also depend on the trigger timing below; see "Checked against A4's ROMs".
+
+**Behaviour pinned:**
+- **The period divider runs at 2,097,152 Hz,** two ticks per M-cycle. A read comes every `2048 − period` ticks, so at period 0x7FF CH3 reads twice per M-cycle and the frame shows the later read.
+- **A trigger written after M-cycle `t`:**
+  - turns CH3 on if its DAC is on;
+  - resets the position, so the first read is sample 1: the low nibble of FF30 (Pan Docs). Sample 0 is not played until the wave loops;
+  - makes the first read on tick `2048 − period + 3` after the trigger (SameBoy). The frame of M-cycle `t + k` has seen `2k` ticks;
+  - neither clears nor refills the sample buffer. Until the first read, CH3 plays **the upper nibble of the byte it read last**, even when the last sample played was that byte's low nibble (Pan Docs Obscure Behavior; SameBoy keeps a byte);
+  - applies to a retrigger while playing in the same way. The case where the retrigger falls on the M-cycle before a read is A4's (DMG wave RAM corruption), and no test triggers there.
+- **Samples play upper nibble first,** from FF30 to FF3F, and wrap after 32.
+- **NR32** shifts the digital sample right by 4 (mute), 0, 1 or 2. A change shows from the next frame.
+- **A period change** (NR33, or NR34 without a trigger) takes effect after the next read (Pan Docs; SameSuite `channel_3_freq_change_delay`). The read already counting down keeps its time.
+- **An APU power-cycle clears the buffer** (Pan Docs), so the first trigger after it plays digital 0 until the first read.
+- **The DAC (NR30 bit 7):** off turns CH3 off and the frame contributes nothing, as A3a. On again leaves CH3 off (digital 0) until a trigger. The buffer survives.
+- **CH3 off** (length expiry) with its DAC on plays digital 0, as A3a, not the buffer.
+
+**Left open (not pinned):**
+- Whether the period divider runs while CH3 is off. A trigger reloads it, so nothing audible depends on it before A4.
+- Everything that happens on the M-cycle CH3 reads, with the CPU: FF30-FF3F reads and writes while CH3 plays, and the DMG retrigger corruption. Those are A4.
+- SameBoy's DMG quirks on turning the DAC off in the M-cycle of a read.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/memory/tests/apu_wave.rs`, 9 tests.** Each checks every frame against a small model of the read times, written in the test:
+  - `playback_follows_the_read_timing_at_every_kind_of_period` (0x7FF, 0x7FE, 0x7FD, 0x7F0, 0x6AB, 0x400 and 0x000, a whole loop and two reads into the next)
+  - `the_first_read_is_sample_1_and_the_fastest_period_shows_every_other_sample` (the first eight frames at 0x7FF and 0x7FE, written out)
+  - `the_output_level_shifts_the_sample`
+  - `an_output_level_change_shows_from_the_next_frame`
+  - `a_retrigger_restarts_at_sample_1_playing_the_upper_nibble_of_the_last_byte_read`
+  - `an_apu_power_cycle_clears_the_buffer`
+  - `a_period_change_takes_effect_after_the_next_read` (through NR33 and through NR34)
+  - `the_dac_off_silences_and_stops_ch3_and_the_buffer_survives_it`
+  - `length_expiry_outputs_digital_0`
+
+**Against the current core (A3c):** all 9 fail; CH3 outputs digital 0 whenever its DAC is on.
+
+**Checked against A4's ROMs.** Gambatte's 14 DMG FF30 ROMs trigger CH3 at period 0x7FD, 0x7FE or 0x7FF and then read or write FF30 a set number of M-cycles later. What they see depends on when CH3 reads, so they test this trigger timing indirectly. A throwaway experiment added SameBoy's DMG access rule to the reference: while CH3 plays, an FF30-FF3F access reaches the byte CH3 is reading only if CH3 read on the M-cycle's last tick; otherwise reads give FF and writes are ignored. With the `+ 3` delay, **all 14 pass**. With `+ 2`, 3 pass, and with `+ 4`, 5. So the trigger delay rests on ROMs after all. It also suggests A4 needs no position within the M-cycle beyond these two ticks, contrary to what decision 5 expected. A4's contract will confirm that. The ROMs were run from the c-sp v7.0 extraction in scratch. They are not pinned yet; A4 pins them.
+
+**Validation** (a throwaway reference in a scratch worktree on `8091c2b`, 2026-12-07):
+- **The reference passes the 9 new tests and every earlier one:** 919 passed with 99 ignored without fixtures (910 + 9).
+- **All nineteen fixture scripts pass,** with output identical to A3c's once host timings and paths are removed.
+- **19 of 19 deliberate breaks fail at least one test.** They covered:
+  - **timing:** a trigger delay of 0, 2 or 4 ticks, one tick per M-cycle, a retrigger that keeps the countdown, a period change taking effect at once;
+  - **order:** sample 0 read first, the nibbles swapped, wrapping after 16 samples, a retrigger keeping the position;
+  - **the buffer:** refilled from FF30 or cleared at a trigger, holding the last sample instead of the last byte, surviving a power-cycle;
+  - **level and DAC:** mute playing at full level, the 25 % level shifting by 3, NR32 read only at a trigger, the DAC off giving digital 0, CH3 off playing the buffer.
