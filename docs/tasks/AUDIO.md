@@ -1056,3 +1056,23 @@ The user's implementation (`channels/wave.rs`):
   - **the rate:** divider 0 counting as 1, a period one M-cycle long, shifts 14 and 15 still clocking, the first step 40 M-cycles beyond a period;
   - **the output:** inverted, the bit shifted out instead of bit 0, the volume ignored, CH4 off still playing;
   - **the envelope:** never clocked, no extra period before a step-7 event, no gate for the event after a trigger.
+
+## A3e result (2026-12-07, [#121](https://github.com/Lorithan/gameboy-emu/issues/121))
+
+The user's implementation (`channels/noise.rs`, with the wiring in `apu.rs`):
+- **`NoiseChannel`** keeps a 15-bit LFSR and a `u32` countdown. A trigger resets the LFSR to 0 and loads the countdown with the period, so the first step comes one period after the trigger, like the reference.
+- **`tick_counter`** runs only while CH4 is on and the shift is below 14, and reloads from the live NR43 at each step.
+- **CH4's envelope** is the shared `Envelope`: the trigger takes `next_event_clocks_envelope`, and `div_apu_tick` ticks it on step-7 events through `tick_envelope`, which skips a hidden event and a channel that is off.
+
+**Checks on the implementation:**
+- fmt and strict Clippy are clean.
+- The workspace passes **933 with 99 ignored** in both debug and release builds, the reference's count.
+- All nineteen fixture scripts pass, with output identical to the reference's once host timings and paths are removed. All 69 A3b, 20 A3c, 32 A2 and 4 A2b ROMs and both SameSuite ROMs pass.
+
+**Bugs the tests caught during implementation (all fixed):**
+- the trigger did not reset the LFSR;
+- 7-bit mode ORed the new bit into bit 7, so it could not write a 0 there (a second attempt kept only bit 7);
+- the countdown was a `u16`, which overflowed for periods from 65,536 M-cycles (a debug panic), and shifts 14 and 15 still clocked;
+- CH4's envelope was never clocked, and then clocked without the trigger-delay gate or the channel-on check.
+
+**Every channel now plays.** A3 is complete. Next is A4, DMG wave RAM access while CH3 plays.

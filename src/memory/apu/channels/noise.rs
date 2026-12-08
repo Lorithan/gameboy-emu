@@ -59,6 +59,8 @@ pub struct NoiseChannel {
     core: ChannelCore,
     envelope: Envelope,
     noise_control: NoiseControl,
+    lfsr: u16,
+    counter: u32,
 }
 
 impl NoiseChannel {
@@ -67,6 +69,8 @@ impl NoiseChannel {
             core: ChannelCore::channel_2_and_4_post_boot(),
             envelope: Envelope::cleared(),
             noise_control: NoiseControl::cleared(),
+            lfsr: 0,
+            counter: 0,
         }
     }
 
@@ -77,8 +81,13 @@ impl NoiseChannel {
     }
 
     pub fn output(&self) -> Option<u8> {
-        // Calculate actual output later
-        self.dac_enabled().then_some(0)
+        let output = if self.is_enabled() {
+            (self.lfsr as u8 & 0x01) * self.envelope.volume()
+        } else {
+            0
+        };
+
+        self.dac_enabled().then_some(output)
     }
 
     pub fn write_nrx1(&mut self, value: u8) {
@@ -108,16 +117,24 @@ impl NoiseChannel {
         if self.core.length.enabled { 1 << 6 } else { 0 }
     }
 
-    pub fn write_nrx4(&mut self, value: u8, next_event_clocks_length: bool) {
+    pub fn write_nrx4(
+        &mut self,
+        value: u8,
+        next_event_clocks_length: bool,
+        next_event_clocks_envelope: bool,
+    ) {
         let trigger = self.core.write_nrx4(value, next_event_clocks_length);
 
         if trigger {
-            self.trigger();
+            self.trigger(next_event_clocks_envelope);
         }
     }
 
-    fn trigger(&mut self) {
+    fn trigger(&mut self, next_event_clocks_envelope: bool) {
         self.core.enabled = self.envelope.dac_enabled();
+        self.envelope.trigger(next_event_clocks_envelope);
+        self.reset_counter();
+        self.lfsr = 0;
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -132,7 +149,57 @@ impl NoiseChannel {
         self.envelope.dac_enabled()
     }
 
+    fn lfsr_step(&mut self) {
+        let new = if self.lfsr & 1 == (self.lfsr >> 1) & 1 {
+            1
+        } else {
+            0
+        };
+
+        self.lfsr |= new << 15;
+        if self.noise_control.width == LfsrWidth::Bits7 {
+            self.lfsr = if new == 0 {
+                self.lfsr & !(1 << 7)
+            } else {
+                self.lfsr | (new << 7)
+            };
+        }
+
+        self.lfsr >>= 1;
+    }
+
+    fn reset_counter(&mut self) {
+        let counter = if self.noise_control.divider.0 == 0 {
+            2 * 2u32.pow(self.noise_control.shift.0 as u32)
+        } else {
+            4 * self.noise_control.divider.0 as u32 * 2u32.pow(self.noise_control.shift.0 as u32)
+        };
+        self.counter = counter;
+    }
+
+    fn tick_counter(&mut self) {
+        if !self.is_enabled()
+            || self.noise_control.shift.0 == 15
+            || self.noise_control.shift.0 == 14
+        {
+            return;
+        }
+
+        self.counter -= 1;
+        if self.counter == 0 {
+            self.lfsr_step();
+            self.reset_counter();
+        }
+    }
+
+    pub fn tick_envelope(&mut self) {
+        if !self.core.hide_event() && self.is_enabled() {
+            self.envelope.tick();
+        }
+    }
+
     pub fn advance_mcycle(&mut self) {
         self.core.advance_mcycle();
+        self.tick_counter();
     }
 }

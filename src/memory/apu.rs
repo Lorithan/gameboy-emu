@@ -154,9 +154,11 @@ impl Apu {
                     ApuRegister::Nr41 => self.channel_4.write_nrx1(value),
                     ApuRegister::Nr42 => self.channel_4.write_nrx2(value),
                     ApuRegister::Nr43 => self.channel_4.write_nrx3(value),
-                    ApuRegister::Nr44 => self
-                        .channel_4
-                        .write_nrx4(value, self.next_event_clocks_length()),
+                    ApuRegister::Nr44 => self.channel_4.write_nrx4(
+                        value,
+                        self.next_event_clocks_length(),
+                        self.next_event_clocks_envelope(div_apu_phase.event_next_cycle),
+                    ),
                     ApuRegister::Nr50 => self.global_registers.write_nr50(value),
                     ApuRegister::Nr51 => self.global_registers.write_nr51(value),
                     ApuRegister::Nr52 => {
@@ -199,6 +201,7 @@ impl Apu {
         if step.clocks_envelope() {
             self.channel_1.tick_envelope();
             self.channel_2.tick_envelope();
+            self.channel_4.tick_envelope();
         }
         self.next_step = step.next();
     }
