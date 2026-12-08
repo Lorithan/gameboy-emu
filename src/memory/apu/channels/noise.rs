@@ -158,11 +158,7 @@ impl NoiseChannel {
 
         self.lfsr |= new << 15;
         if self.noise_control.width == LfsrWidth::Bits7 {
-            self.lfsr = if new == 0 {
-                self.lfsr & !(1 << 7)
-            } else {
-                self.lfsr | (new << 7)
-            };
+            self.lfsr = (self.lfsr & !(1 << 7)) | (new << 7);
         }
 
         self.lfsr >>= 1;
@@ -170,9 +166,9 @@ impl NoiseChannel {
 
     fn reset_counter(&mut self) {
         let counter = if self.noise_control.divider.0 == 0 {
-            2 * 2u32.pow(self.noise_control.shift.0 as u32)
+            2 << self.noise_control.shift.0
         } else {
-            4 * self.noise_control.divider.0 as u32 * 2u32.pow(self.noise_control.shift.0 as u32)
+            (4 * self.noise_control.divider.0 as u32) << self.noise_control.shift.0
         };
         self.counter = counter;
     }
