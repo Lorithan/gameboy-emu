@@ -1076,3 +1076,55 @@ The user's implementation (`channels/noise.rs`, with the wiring in `apu.rs`):
 - CH4's envelope was never clocked, and then clocked without the trigger-delay gate or the channel-on check.
 
 **Every channel now plays.** A3 is complete. Next is A4, DMG wave RAM access while CH3 plays.
+
+## A4 test contract (proposed 2026-12-07, [#106](https://github.com/Lorithan/gameboy-emu/issues/106))
+
+**Decision 5 revisited.** Decision 5 expected this slice to need CH3's position within an M-cycle, which the M-cycle clocking (decision 1) does not model. The A3d experiment showed it does not: A3d's two ticks per M-cycle are enough for all 14 ROMs. A4 stays a separate slice, but it is small, and it is kept (the user's choice, 2026-12-07).
+
+**Names:** none beyond what exists.
+- The new tests are Bus tests in `src/memory/tests/apu_wave_access.rs`, and the ROM runner gains `GAMBATTE_A4` and `gambatte_sound_a4` in `tests/apu_roms.rs`.
+- How `WaveChannel` remembers that it read on the M-cycle's last tick, and how it detects "just before a read", are the user's choice.
+
+**Fixtures.** The 14 DMG FF30 ROMs join `tests/fixtures/gambatte-sound.json` (139 entries now), from the same c-sp v7.0 zip, GPL-2.0, used only as unmodified local fixtures. `run-gambatte-sound.ps1` verifies their hashes with the rest and runs them under the existing `gambatte_sound_` filter.
+
+**Behaviour pinned.** Sources: SameBoy `Core/apu.c` (MIT) and Pan Docs (Obscure Behavior). **ROM** marks a rule the 14 ROMs check.
+- **Access while CH3 plays (ROM).** While CH3 is on, a CPU read or write of FF30-FF3F reaches the byte CH3 is reading (position ÷ 2), whatever the address, but only in an M-cycle whose last tick was a read. Otherwise reads give FF and writes are ignored.
+  - So with an even period no access ever lands. Every read falls on an odd tick, the first of an M-cycle. The four 0x7FE ROMs all expect FF.
+- **While CH3 is off,** with its DAC off or after length expiry with it on, wave RAM is ordinary memory.
+- **Retriggering CH3 while it plays, in the M-cycle just before a read** (the next tick reads), rewrites the start of wave RAM, as Pan Docs describes it:
+  - if the byte about to be read is one of FF30-FF33, FF30 gets that byte;
+  - otherwise FF30-FF33 get the four aligned bytes holding it (FF34-FF37, FF38-FF3B or FF3C-FF3F).
+  - A trigger at any other moment, or one that starts CH3 from off, rewrites nothing.
+
+**Proposed, for the user to confirm: the retrigger corruption.** No ROM checks it, and it varies between units. SameBoy records DMG-B units that corrupt the first source byte (a bitwise majority of three bytes) before copying, and MGB units that behave non-deterministically. Pan Docs gives the plain copy above, and names Duck Tales as a game that triggers it. The recommendation is to model Pan Docs' version: it is documented, deterministic and small. The alternative is to leave it out as a recorded limit, which drops one test.
+
+**Left open (not pinned):**
+- SameBoy also loads FF30 into CH3's buffer on such a retrigger. That is audible only as one buffered nibble.
+- SameBoy's DMG quirks on turning the DAC off in the M-cycle of a read, and the reads a DMG keeps making after length expiry while the DAC is on.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/memory/tests/apu_wave_access.rs`, 5 tests:**
+  - `reads_while_ch3_plays_see_the_byte_being_read_or_ff` (300 M-cycles at each of 0x7FF, 0x7FE, 0x7FD, 0x7F0 and 0x7EF, a read every M-cycle at a changing address)
+  - `writes_while_ch3_plays_reach_only_the_byte_being_read`
+  - `wave_ram_is_ordinary_memory_while_ch3_is_off`
+  - `retriggering_just_before_a_read_rewrites_the_start_of_wave_ram` (six positions, covering both cases)
+  - `retriggering_at_other_times_leaves_wave_ram_alone` (one M-cycle either side, and a trigger from off)
+- **`tests/apu_roms.rs`:** `GAMBATTE_A4`, the ignored `gambatte_sound_a4`, and both name checks extended to the 14 names (the manifest count is now 139).
+
+**Against the current core (A3e):** 3 of the 5 local tests fail (the two that pass are the off and "other times" ones), and 4 of the 14 ROMs pass.
+
+**Validation** (a throwaway reference in a scratch worktree on `a7b23e6`, 2026-12-07):
+- **The reference passes all 14 ROMs and the 5 new tests,** and every earlier test: **938 passed with 100 ignored** without fixtures, in both debug and release builds (933 + 5; one more ignored ROM test).
+- **All nineteen fixture scripts pass.** The output is identical to A3e's apart from the Gambatte script, which now verifies 139 ROMs and adds the 14 A4 passes.
+- **11 of 11 deliberate breaks fail at least one local test.** The ROMs catch the access breaks too:
+
+  | Break | ROMs passing |
+  | --- | --- |
+  | no gate on reads | 5 of 14 |
+  | reads always FF | 10 |
+  | reads from the addressed byte | 11 |
+  | the gate true if either tick read | 8 |
+  | no gate on writes | 13 |
+  | writes to the addressed byte | 13 |
+  | writes ignoring the gate | 12 |
+  | no corruption; always a four-byte copy; corruption one M-cycle late; corruption when triggered from off | 14 (local tests only) |
