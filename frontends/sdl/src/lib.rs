@@ -8,6 +8,7 @@ use std::{
 use gameboy_emu::{memory::Cartridge, video::Frame};
 use sdl3::{
     EventPump, Sdl,
+    audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
     dialog::{DialogError, DialogFileFilter, show_open_file_dialog},
     event::WindowEvent,
     keyboard::{Mod, Scancode},
@@ -95,10 +96,10 @@ impl Screen {
         }
     }
 
-    fn update(&mut self) -> Result<(), Box<dyn Error>> {
+    fn update(&mut self, audio_stream: Option<&AudioStream>) -> Result<(), Box<dyn Error>> {
         match self {
             Screen::Picker { .. } => Ok(()),
-            Screen::Running(session) => session.update(),
+            Screen::Running(session) => session.update(audio_stream),
         }
     }
 
@@ -130,6 +131,11 @@ enum DialogOutcome {
     Failed(String),
 }
 
+struct AudioOutput {
+    stream: AudioStreamOwner,
+    rate: u32,
+}
+
 pub struct Application {
     _sdl: Sdl,
     canvas: Canvas<Window>,
@@ -141,6 +147,8 @@ pub struct Application {
     dialog_rx: Receiver<DialogOutcome>,
     dialog_open: bool,
     resume_after_dialog: bool,
+    audio: Option<AudioOutput>,
+    audio_notice: Option<String>,
 }
 
 impl Application {
@@ -157,6 +165,11 @@ impl Application {
         window.set_minimum_size(160, 144)?;
 
         let canvas = window.into_canvas();
+
+        let (audio, audio_notice) = match Self::init_audio(&sdl_context) {
+            Ok(audio) => (Some(audio), None),
+            Err(e) => (None, Some(e)),
+        };
 
         let rgba = [0xFFu8; RGBA_LEN];
 
@@ -176,7 +189,44 @@ impl Application {
             dialog_rx,
             dialog_open: false,
             resume_after_dialog: false,
+            audio,
+            audio_notice,
         })
+    }
+
+    fn init_audio(sdl: &Sdl) -> Result<AudioOutput, String> {
+        let audio = match sdl.audio() {
+            Ok(audio) => audio,
+            Err(e) => return Err(format!("No audio: {e}")),
+        };
+
+        let device = audio.default_playback_device();
+        let rate = match device.format() {
+            Ok((spec, _)) => spec.freq.unwrap_or(48_000),
+            Err(_e) => {
+                #[cfg(debug_assertions)]
+                eprintln!("Could not query default playback device format ({_e}), using 48000 Hz");
+
+                48_000
+            }
+        };
+
+        #[cfg(debug_assertions)]
+        eprintln!("device rate: {rate}");
+
+        let spec = AudioSpec {
+            freq: Some(rate),
+            channels: Some(2),
+            format: Some(AudioFormat::f32_sys()),
+        };
+
+        match device.open_device_stream(Some(&spec)) {
+            Ok(stream) => Ok(AudioOutput {
+                stream,
+                rate: rate as u32,
+            }),
+            Err(e) => Err(format!("Failed to open audio stream: {e}")),
+        }
     }
 
     pub fn with_rom_path(rom_path: impl AsRef<Path>) -> Result<Self, Box<dyn Error>> {
@@ -188,6 +238,10 @@ impl Application {
     }
 
     pub fn run(&mut self) -> Result<(), Box<dyn Error>> {
+        if let Some(notice) = self.audio_notice.take() {
+            self.screen.report(notice);
+        }
+
         let creator = self.canvas.texture_creator();
         let mut texture = creator.create_texture_streaming(PixelFormat::RGBA32, 160, 144)?;
         texture.set_scale_mode(sdl3::render::ScaleMode::Nearest);
@@ -230,7 +284,7 @@ impl Application {
                 self.resume_after_dialog = false;
             }
 
-            match self.screen.update() {
+            match self.screen.update(self.audio.as_ref().map(|a| &*a.stream)) {
                 Ok(_) => {}
                 Err(e) => {
                     let error = Some(format!("{e}"));
@@ -421,7 +475,11 @@ impl Application {
         let save_error = self.flush_session();
 
         let mut screen = match Cartridge::from_filepath(rom_path) {
-            Ok(cartridge) => Screen::Running(Box::new(Session::new(cartridge, rom_path))),
+            Ok(cartridge) => Screen::Running(Box::new(Session::new(
+                cartridge,
+                rom_path,
+                self.audio_rate(),
+            ))),
             Err(err) => Screen::Picker {
                 error: Some(format!("{err}")),
             },
@@ -437,6 +495,11 @@ impl Application {
     /// error), so the outgoing game is saved first. Flushing twice is
     /// harmless: the second finds nothing unsaved.
     fn set_screen(&mut self, mut screen: Screen) {
+        if let Some(ref audio) = self.audio {
+            let _ = audio.stream.clear();
+            let _ = audio.stream.pause();
+        }
+
         if let Some(message) = self.flush_session() {
             screen.report(message);
         }
@@ -481,5 +544,9 @@ impl Application {
                 .map(|e| format!("Save not written: {e}")),
             Screen::Picker { .. } => None,
         }
+    }
+
+    fn audio_rate(&self) -> Option<u32> {
+        self.audio.as_ref().map(|a| a.rate)
     }
 }

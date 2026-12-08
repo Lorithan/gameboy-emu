@@ -9,7 +9,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::{MAX_CATCH_UP, MCYCLES_PER_FRAME, Pacer};
+use super::{MAX_CATCH_UP, MCYCLES_PER_FRAME, TimedPacer};
 
 fn deadline(n: u64) -> Duration {
     Duration::from_nanos((u128::from(n) * 70_224 * 1_000_000_000 / 4_194_304) as u64)
@@ -31,7 +31,7 @@ fn the_catch_up_cap_allows_at_least_one_frame() {
 #[test]
 fn the_first_frame_is_due_at_the_start() {
     let start = Instant::now();
-    let mut pacer = Pacer::new(start);
+    let mut pacer = TimedPacer::new(start);
     assert_eq!(pacer.next_due(), start);
     assert_eq!(pacer.frames_due(start), 1);
     assert_eq!(pacer.frames_due(start), 0, "already returned");
@@ -41,7 +41,7 @@ fn the_first_frame_is_due_at_the_start() {
 #[test]
 fn each_frame_becomes_due_exactly_at_its_deadline() {
     let start = Instant::now();
-    let mut pacer = Pacer::new(start);
+    let mut pacer = TimedPacer::new(start);
     assert_eq!(pacer.frames_due(start), 1);
     for n in 1..=600 {
         let due = start + deadline(n);
@@ -58,7 +58,7 @@ fn an_hour_of_polling_runs_the_exact_frame_count_with_no_drift() {
     // 215,019 are due.
     let start = Instant::now();
     let end = start + Duration::from_secs(3600);
-    let mut pacer = Pacer::new(start);
+    let mut pacer = TimedPacer::new(start);
     let mut total = 0u64;
     let mut now = start;
     while now <= end {
@@ -76,7 +76,7 @@ fn an_hour_of_polling_runs_the_exact_frame_count_with_no_drift() {
 #[test]
 fn a_stall_up_to_the_cap_runs_every_missed_frame() {
     let start = Instant::now();
-    let mut pacer = Pacer::new(start);
+    let mut pacer = TimedPacer::new(start);
     assert_eq!(pacer.frames_due(start), 1);
     let late = start + deadline(u64::from(MAX_CATCH_UP));
     assert_eq!(pacer.frames_due(late), MAX_CATCH_UP);
@@ -97,7 +97,7 @@ fn a_longer_stall_runs_the_cap_and_resynchronises_one_frame_later() {
         Duration::from_secs(1),
         Duration::from_secs(600),
     ] {
-        let mut pacer = Pacer::new(start);
+        let mut pacer = TimedPacer::new(start);
         assert_eq!(pacer.frames_due(start), 1);
         let now = start + stall;
         assert_eq!(pacer.frames_due(now), MAX_CATCH_UP, "stall {stall:?}");

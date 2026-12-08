@@ -131,8 +131,8 @@ fn the_first_update_catches_up_from_the_footer_time() {
     let dir = ScratchDirectory::create();
     let saved = unix_now() - 86_400;
     write_save(&dir, loaded(), saved);
-    let mut session = Session::new(clock_cartridge(), &dir.rom());
-    session.update().unwrap();
+    let mut session = Session::new(clock_cartridge(), &dir.rom(), None);
+    session.update(None).unwrap();
 
     let state = clock(&session);
     let caught_up = live_seconds(state);
@@ -151,9 +151,9 @@ fn the_first_update_catches_up_from_the_footer_time() {
 fn a_paused_session_still_catches_up() {
     let dir = ScratchDirectory::create();
     write_save(&dir, loaded(), unix_now() - 3_600);
-    let mut session = Session::new(clock_cartridge(), &dir.rom());
+    let mut session = Session::new(clock_cartridge(), &dir.rom(), None);
     session.pause();
-    session.update().unwrap();
+    session.update(None).unwrap();
     let caught_up = live_seconds(clock(&session));
     assert!(
         (3_600 - 1..=3_600 + SLACK).contains(&caught_up),
@@ -167,7 +167,7 @@ fn flush_catches_up_before_writing() {
     // current time and a clock that matches it.
     let dir = ScratchDirectory::create();
     write_save(&dir, loaded(), unix_now() - 86_400);
-    let mut session = Session::new(clock_cartridge(), &dir.rom());
+    let mut session = Session::new(clock_cartridge(), &dir.rom(), None);
     session.pause();
     let before = unix_now();
     session.flush().unwrap();
@@ -194,10 +194,10 @@ fn a_footer_from_the_future_gives_no_catch_up_and_no_panic() {
     for timestamp in [unix_now() + 86_400, 1 << 40, u64::MAX] {
         let dir = ScratchDirectory::create();
         write_save(&dir, loaded(), timestamp);
-        let mut session = Session::new(clock_cartridge(), &dir.rom());
-        session.update().unwrap();
+        let mut session = Session::new(clock_cartridge(), &dir.rom(), None);
+        session.update(None).unwrap();
         session.pause();
-        session.update().unwrap();
+        session.update(None).unwrap();
         assert_eq!(clock(&session), loaded(), "timestamp {timestamp}");
         session.flush().unwrap();
     }
@@ -220,10 +220,10 @@ fn without_a_footer_the_sync_starts_at_opening() {
         if let Some(contents) = &contents {
             fs::write(dir.save(), contents).unwrap();
         }
-        let mut session = Session::new(clock_cartridge(), &dir.rom());
-        session.update().unwrap();
+        let mut session = Session::new(clock_cartridge(), &dir.rom(), None);
+        session.update(None).unwrap();
         session.pause();
-        session.update().unwrap();
+        session.update(None).unwrap();
         assert_eq!(
             clock(&session),
             fresh,

@@ -6,4 +6,6 @@ edition = "2024"
 [workspace]
 members = ["frontends/sdl"]
 
-[dependencies]
+[profile.checked]
+inherits = "release"
+debug-assertions = true

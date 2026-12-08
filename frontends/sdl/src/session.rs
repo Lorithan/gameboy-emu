@@ -6,19 +6,22 @@ use std::{
 };
 
 use gameboy_emu::{
+    audio::StereoFrame,
     memory::{Button, Cartridge},
     system::{MachineStep, System},
 };
 use sdl3::{
+    audio::AudioStream,
     event::Event as Sdl3Event,
     keyboard::{Mod, Scancode},
 };
 
 use crate::{
+    audio::{AudioPipeline, AudioStats, DeviceWatch, MAX_VOLUME, gain, interleave},
     clock_sync::ClockSync,
     display::{RGBA_LEN, write_rgba32},
     input::Input,
-    pacing::{MCYCLES_PER_FRAME, Pacer},
+    pacing::{MCYCLES_PER_FRAME, QueuePacer, TimedPacer},
     saves::SaveFile,
 };
 
@@ -56,10 +59,77 @@ impl Stopwatch {
 /// How long a save notice stays on screen.
 const NOTICE_TIME: Duration = Duration::from_secs(5);
 
+struct AudioSession {
+    pipeline: AudioPipeline,
+    pacer: QueuePacer,
+    watch: DeviceWatch,
+    stats: AudioStats,
+    device_running: bool,
+    native_buffer: Vec<StereoFrame>,
+    output_buffer: Vec<StereoFrame>,
+    interleaved_buffer: Vec<f32>,
+    is_playing: bool,
+    next_wake: Instant,
+}
+
+impl AudioSession {
+    fn new(rate: u32) -> Self {
+        Self {
+            pipeline: AudioPipeline::new(rate),
+            pacer: QueuePacer::new(rate),
+            watch: DeviceWatch::new(Instant::now()),
+            stats: AudioStats::new(),
+            device_running: false,
+            native_buffer: Vec::new(),
+            output_buffer: Vec::new(),
+            interleaved_buffer: Vec::new(),
+            is_playing: true,
+            next_wake: Instant::now(),
+        }
+    }
+
+    fn produce_audio(&mut self, system: &mut System, stream: &AudioStream, frames: u32) {
+        self.native_buffer.clear();
+        self.output_buffer.clear();
+        self.interleaved_buffer.clear();
+
+        system.drain_audio_frames(&mut self.native_buffer);
+
+        if !self.is_playing {
+            return;
+        }
+
+        if self.native_buffer.len() < (frames * MCYCLES_PER_FRAME) as usize {
+            self.native_buffer
+                .resize((frames * MCYCLES_PER_FRAME) as usize, StereoFrame::zero());
+        }
+
+        self.pipeline.process(
+            &self.native_buffer,
+            gain(MAX_VOLUME, false),
+            &mut self.output_buffer,
+        );
+        interleave(&self.output_buffer, &mut self.interleaved_buffer);
+
+        let _ = stream.put_data_f32(&self.interleaved_buffer);
+
+        let queued = stream.queued_bytes().unwrap_or(0) as usize / 8;
+        self.stats.pushed();
+        self.watch.pushed(queued);
+
+        if !self.device_running {
+            let _ = stream.resume();
+            self.device_running = true;
+        }
+
+        self.next_wake = Instant::now() + self.pacer.wake_after(queued);
+    }
+}
+
 pub struct Session {
     name: String,
     system: System,
-    pacer: Pacer,
+    timed_pacer: TimedPacer,
     last_frame: u64,
     paused: bool,
     stopwatch: Stopwatch,
@@ -67,10 +137,11 @@ pub struct Session {
     save_file: Option<SaveFile>,
     notice: Option<(String, Instant)>,
     clock_sync: Option<ClockSync>,
+    audio: Option<AudioSession>,
 }
 
 impl Session {
-    pub fn new(mut cartridge: Cartridge, rom_path: &Path) -> Self {
+    pub fn new(mut cartridge: Cartridge, rom_path: &Path, rate: Option<u32>) -> Self {
         // On an error there is no SaveFile, so the file is never overwritten.
         let (save_file, notice) = match SaveFile::open(rom_path, &mut cartridge) {
             Ok(save_file) => (save_file, None),
@@ -91,8 +162,11 @@ impl Session {
         let name = window_title(cartridge.header().title.as_deref(), &stem);
 
         let system = System::new(cartridge);
-        let pacer = Pacer::new(Instant::now());
         let last_frame = u64::MAX;
+
+        let timed_pacer = TimedPacer::new(Instant::now());
+
+        let audio = rate.map(AudioSession::new);
 
         let stopwatch = Stopwatch {
             total: Duration::ZERO,
@@ -102,7 +176,7 @@ impl Session {
         Session {
             name,
             system,
-            pacer,
+            timed_pacer,
             last_frame,
             paused: false,
             stopwatch,
@@ -110,6 +184,7 @@ impl Session {
             frame_count: 0,
             notice,
             clock_sync,
+            audio,
         }
     }
 
@@ -126,7 +201,7 @@ impl Session {
         if self.paused {
             self.paused = false;
             self.stopwatch.start(Instant::now());
-            self.pacer = Pacer::new(Instant::now());
+            self.timed_pacer = TimedPacer::new(Instant::now());
         }
     }
 
@@ -164,11 +239,49 @@ impl Session {
         }
     }
 
-    pub fn update(&mut self) -> Result<(), Box<dyn Error>> {
+    pub fn update(&mut self, audio_stream: Option<&AudioStream>) -> Result<(), Box<dyn Error>> {
         self.sync_clock();
 
+        if let (Some(stream), Some(audio)) = (audio_stream, self.audio.as_mut()) {
+            if self.paused && audio.device_running {
+                if audio.is_playing {
+                    let _ = stream.clear();
+                    let _ = stream.pause();
+                    audio.stats.cleared();
+                    audio.device_running = false;
+                }
+            } else if !self.paused && !audio.device_running {
+                audio.watch.restart(Instant::now());
+            }
+        };
+
         if !self.paused {
-            let frames = self.pacer.frames_due(Instant::now());
+            let frames = match (audio_stream, self.audio.as_mut()) {
+                (Some(stream), Some(audio)) => {
+                    let mut queued = stream.queued_bytes().unwrap_or(0) as usize / 8;
+                    let playing = audio.watch.observe(Instant::now(), queued);
+                    if playing && !audio.is_playing {
+                        let _ = stream.clear();
+                        audio.watch.restart(Instant::now());
+                        audio.stats.cleared();
+                        queued = 0;
+                        // Can't use self.show_notice because we can't borrow self mutably, while
+                        // borrowing self.audio mutable
+                        self.notice = Some((String::from("audio device restored"), Instant::now()));
+                    } else if !playing && audio.is_playing {
+                        self.timed_pacer = TimedPacer::new(Instant::now());
+                        self.notice = Some((String::from("audio device lost"), Instant::now()));
+                    }
+                    audio.is_playing = playing;
+                    if playing {
+                        audio.stats.observe(queued);
+                        audio.pacer.frames_to_run(queued)
+                    } else {
+                        self.timed_pacer.frames_due(Instant::now())
+                    }
+                }
+                _ => self.timed_pacer.frames_due(Instant::now()),
+            };
 
             'frames: for _ in 0..frames {
                 for _ in 0..MCYCLES_PER_FRAME {
@@ -181,6 +294,10 @@ impl Session {
                     }
                 }
                 self.frame_count += 1;
+            }
+
+            if let (Some(stream), Some(audio)) = (audio_stream, self.audio.as_mut()) {
+                audio.produce_audio(&mut self.system, stream, frames);
             }
         }
 
@@ -219,7 +336,10 @@ impl Session {
 
     pub fn wake_at(&self) -> Option<Instant> {
         if !self.paused {
-            Some(self.pacer.next_due())
+            match self.audio {
+                Some(ref audio) if audio.is_playing => Some(audio.next_wake),
+                _ => Some(self.timed_pacer.next_due()),
+            }
         } else {
             None
         }
@@ -262,6 +382,16 @@ impl Drop for Session {
             self.frame_count,
             self.frame_count as f64 / secs
         );
+
+        #[cfg(debug_assertions)]
+        if let Some(ref audio) = self.audio {
+            eprintln!(
+                "underruns: {}, queue range: {:?}, audio frames dropped: {}",
+                audio.stats.underruns(),
+                audio.stats.queue_range(),
+                self.system.audio_frames_dropped()
+            )
+        }
     }
 }
 

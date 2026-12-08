@@ -153,3 +153,5 @@ fn the_pipeline_appends_to_what_the_caller_holds() {
     assert_eq!(out.len(), 3 + 45, "1,000 native frames give 45 at 48 kHz");
     assert_eq!(&out[..3], &[held; 3], "frames already held are untouched");
 }
+
+mod output;

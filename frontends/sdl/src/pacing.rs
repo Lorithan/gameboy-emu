@@ -1,4 +1,3 @@
-#![cfg_attr(not(test), expect(dead_code, reason = "wired up in A6 (#108)"))]
 use std::time::{Duration, Instant};
 
 use gameboy_emu::audio::NATIVE_RATE;
@@ -7,12 +6,12 @@ pub const MCYCLES_PER_FRAME: u32 = 17_556;
 pub const MAX_CATCH_UP: u32 = 3;
 pub const TARGET_FRAMES: u32 = 3;
 
-pub struct Pacer {
+pub struct TimedPacer {
     start: Instant,
     next: u64,
 }
 
-impl Pacer {
+impl TimedPacer {
     pub fn new(start: Instant) -> Self {
         Self { start, next: 0 }
     }

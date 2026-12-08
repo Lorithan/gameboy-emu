@@ -1318,6 +1318,7 @@ Only the pure parts are tested automatically. The session wiring and SDL are che
 
 **Manual checklist (the user runs; the assistant announces each run first):** each item with the `checked` profile unless it says otherwise.
 1. **Ten minutes of MaxPirate's music:** no audible gaps. At session end, 0 underruns, a queue range within about 1,600 to 3,300 frames at 48 kHz, and 59.7 frames per second (the device's crystal decides the last digits).
+   - **Amended 2026-12-08 (agreed with the user):** 0 underruns *after the first second*, and the queue never above the target (about 2,411 frames at 48 kHz). The statistics observe the queue just before each push, and the pacer wakes once the queue is below the target, so 3,300 (the level just after a push) is never seen. See the A6 result for the startup stall.
 2. **No audio device** (`SDL_AUDIO_DRIVER` set to a driver that does not exist, which makes opening fail): a notice, silent play on the timer at 59.73 frames per second.
 3. **Pause and resume** several times: no stale sound on resume, and no underrun counted for them.
 4. **Esc to the picker, and opening another ROM:** the picker is silent, and the new game starts cleanly.
@@ -1335,3 +1336,42 @@ Only the pure parts are tested automatically. The session wiring and SDL are che
   - **Statistics:** counting before a push; no underruns; a clear that does not reset the priming; a clear that resets the range; a push that never primes; a range that ignores empty observations.
   - **Device watch:** never lost; lost only strictly after the stall time; pushes counted as drains; an empty queue stalling; no recovery; a restart keeping the stall clock; a restart keeping the level; a drain needing a whole video frame; the stall clock restarting on every observation.
   - "A restart keeping the level" survived the first run. It would make a clear while lost look like a recovery, so `a_clear_while_lost_is_not_a_recovery` was added for it.
+
+## A6 result (2026-12-08, [#108](https://github.com/Lorithan/gameboy-emu/issues/108))
+
+The user's implementation:
+- **`frontends/sdl/src/lib.rs`:** `Application` keeps an `AudioOutput { stream: AudioStreamOwner, rate: u32 }`, or `None`.
+  - `init_audio` reads the device's rate (48,000 if the query fails), opens the stream paused, and returns a `Result<AudioOutput, String>`. Its error is held as `audio_notice` and shown on the first screen by `run` ("No audio: …" on the screen, in a picker or a session).
+  - `set_screen` clears and pauses the stream, so the picker is silent and the next session starts from a paused device.
+- **`frontends/sdl/src/session.rs`:** `Session` holds `audio: Option<AudioSession>`, which bundles the pipeline, the `QueuePacer`, the `DeviceWatch`, the `AudioStats`, the three reused buffers, `device_running`, `is_playing` and `next_wake`. The timer pacer (renamed `TimedPacer`) is always kept as the fallback.
+  - **Each update** reads the queue in frames (bytes ÷ 8), asks the watch, and paces on the queue while the device plays, otherwise on the timer. Loss resets the timer and shows a notice; recovery clears the stream, restarts the watch and the statistics, and shows a notice.
+  - **`produce_audio`** drains the core, pads a STOP-shortened run with silence to `frames × 17,556`, resamples, filters, applies `gain(MAX_VOLUME, false)`, interleaves, pushes, and resumes the device after its first push. While the device is lost it drains and discards.
+  - **Pause** clears and pauses the device only while it plays; while lost it changes nothing, so the watch still sees the stuck queue drain when the device returns. Unpausing restarts the watch, and the next update refills before resuming.
+  - Device errors never end the game (they are ignored, and the watch notices a dead device).
+  - **Statistics** (underruns, the queue range, the core's dropped frames) print at session end under debug assertions, with the device's rate at startup. The device's buffer size is not printed.
+- **`Cargo.toml`** (root): the `checked` profile, `release` with `debug-assertions = true`.
+- `AudioStats::underruns` returns `usize`, not the contract's `u64`; nothing depends on the difference.
+- The existing session clock tests pass `None` for the rate and the stream, so they stay on the timer path they were written for.
+
+**Bugs found in review (all fixed before the checks):**
+- the queue was read in bytes, not frames, so the pacer saw 8 times as much audio and ran about one video frame per 100 ms (about 10 frames per second);
+- the loss and recovery branches were swapped, and a lost device was still pushed to;
+- `is_playing` started false, so every game opened with an "audio device restored" notice;
+- pausing while lost cleared the stuck queue and paused the device, and unpausing then reset the watch's level, so a device that came back was never detected.
+
+**Checks:**
+- fmt and strict Clippy are clean; the workspace passes **988 with 100 ignored** in debug and release, the reference's count.
+- All nineteen fixture scripts pass (pass/fail compared; A6 changes only the frontend).
+- **The manual checklist,** run by the user on Windows 11 at a 48,000 Hz device rate:
+  1. **MaxPirate for 9.5 minutes:** 59.71 frames per second (33,985 frames in 569.2 s), a queue range of 0 to 2,410, no core frames dropped, and **1 underrun**. A throwaway instrumented build showed where: the main loop stalls for about 110 ms around 0.1-0.2 s after the window opens (with a few 33 ms gaps until 0.5 s), while Windows and SDL finish setting up the window, and the 50 ms queue runs dry once. Nothing after that in a minute's run. The user heard it as a small pop at the start of the first game only. **Passes** under the amended criterion.
+  2. **No device:** the "No audio" notice showed; 59.62 frames per second on the timer over 64 s (the startup stall's 7 frames are dropped by the catch-up limit, not made up). **Passes.**
+  3. **Pause and resume:** the music stops and resumes with no stale sound or burst. **Passes.**
+  4. **Esc and another game:** the picker is silent, and the next game starts cleanly, with no pop (its window is already set up). **Passes.**
+  5. **Changing the default device:** SDL moved the stream with no audible gap, and no lost notice appeared. **Passes.**
+  6. **Dragging the window:** silent while dragging, recovering as soon as it is released. **Passes.**
+  7. **STOP,** reviewed in code: a stopped game pads its frames with silence, so the queue fills at the normal rate and the loop does not spin. **Passes.**
+  8. **The release build** sounds the same. **Passes.**
+
+**Recorded limit:** the startup stall can empty the queue once, as a small pop at the start of the first game. The cure is audio off the main loop, larger than this slice; it is not scheduled.
+
+Next: A7, repeatable audio checks and the listening review ([#109](https://github.com/Lorithan/gameboy-emu/issues/109)).
