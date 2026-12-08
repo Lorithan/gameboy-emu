@@ -1274,3 +1274,64 @@ The user's implementation:
 - the filter discharged both capacitors at the end of every call. In the frontend that would have restarted it 60 times a second and added a 60 Hz buzz.
 
 Next: A6, SDL3 audio and the pacing switch ([#108](https://github.com/Lorithan/gameboy-emu/issues/108)).
+
+## A6 decisions (agreed 2026-12-08, [#108](https://github.com/Lorithan/gameboy-emu/issues/108))
+
+1. **Ownership.** `Application` opens the default playback device once at startup and keeps the `AudioStreamOwner` for the life of the app, or `None` with a notice. `Session` owns the per-game parts, built with the stream's rate: the `AudioPipeline`, the `QueuePacer`, the scratch buffers, the statistics and the device watch. `update` and `wake_at` are given the stream (`Option<&AudioStream>`).
+2. **The output rate is the device's own,** read from `AudioDevice::format()` before the stream is opened, falling back to 48,000. SDL then has nothing to resample.
+3. **STOP:** a video frame that STOP ends early is made up to 17,556 native frames with silence. Otherwise the queue never fills, `frames_to_run` keeps returning 3 and `wake_after` zero, and the loop spins a core until a button wakes the game. STOP returns `Stopped` without advancing the APU.
+4. **A lost device:**
+   - SDL3 moves a stream opened on the default device to whichever device becomes the default, so unplugging should usually just work.
+   - If the queue still stops draining for `STALL_TIME` (250 ms), the session paces on the timer `Pacer` and shows a notice. It stops pushing and does not clear the stream.
+   - When the queue drains again, it clears the stream, refills the target and returns to audio pacing, with a notice.
+   - **Recorded limit:** no device at startup means silent play on the timer until a restart. Reopening on SDL's device-added event would also mean rebuilding the session's pipeline for a new rate.
+5. **Pause:** clear the stream and pause the device. **Resume:** run the refill frames first, then resume the device. While the device is lost, pausing does not clear the stream (nothing plays from it).
+6. **Statistics** (underruns, the queue's range, frames per second, the device's rate and buffer size) print at session end in builds with debug assertions only. A debug build runs the core at about 77 frames per second headless (MaxPirate and Snake, 1,210 frames in 15.75 s), too close to 59.73 for trustworthy counters. So the 10-minute check uses the user's `checked` Cargo profile: `release` with `debug-assertions = true`, which keeps the console. A logging system is left for later; reconsider it at A14.
+7. **Volume:** `gain(MAX_VOLUME, false)`, the maximum, until A9.
+
+## A6 test contract (proposed 2026-12-08, [#108](https://github.com/Lorithan/gameboy-emu/issues/108))
+
+Only the pure parts are tested automatically. The session wiring and SDL are checked by hand, as #108 says.
+
+**Names (proposed), in the frontend's `audio` module:**
+- `interleave(frames: &[StereoFrame], out: &mut Vec<f32>)` appends each frame's left then right sample, the layout `put_data_f32` takes.
+- `AudioStats` with `new()`, `observe(queued: usize)`, `pushed()`, `cleared()`, `underruns() -> u64` and `queue_range() -> Option<(usize, usize)>`.
+- `DeviceWatch` with `new(now: Instant)`, `observe(now: Instant, queued: usize) -> bool` (true while the device plays), `pushed(queued: usize)` and `restart(now: Instant)`; and `STALL_TIME: Duration`.
+
+**Behaviour pinned:**
+- **`AudioStats`:**
+  - An observation counts only once something has been pushed since the start or the last `cleared()`. So the empty queue at start-up and after a pause is never an underrun.
+  - A counted observation of 0 is one underrun.
+  - The range covers every counted observation, and a clear keeps it.
+- **`DeviceWatch`:**
+  - **Draining:** the queue drains when an observation is below the last level seen, after a push or the previous observation. Any drain, even one frame, counts.
+  - **Stalled:** with something queued and no drain for `STALL_TIME` (between 100 ms and 1 s; 250 ms proposed), `observe` returns false. A push is never a drain, and an empty queue never stalls; that is an underrun, not a lost device.
+  - **Back:** the first drain after that returns true again, and the stall clock restarts from it.
+  - **`restart`** (after any clear) forgets the level and restarts the stall clock. So an emptied queue is not a drain, and a clear while lost is not a recovery.
+
+**Left open:** how `Session` holds the two pacers (an enum is natural); the notices' wording; the statistics line's format; when exactly the stream is paused or cleared on leaving a session. The checklist below judges those.
+
+**Tests (uncommitted in the working tree until the user's implementation): `frontends/sdl/src/audio/tests/output.rs`, 15:**
+- `interleave_puts_left_then_right_for_each_frame`, `interleave_appends_to_what_the_caller_holds`
+- `fresh_stats_report_nothing`, `the_empty_queue_before_the_first_push_is_not_an_underrun`, `the_range_covers_every_observation_after_a_push`, `each_empty_observation_after_a_push_is_an_underrun`, `after_a_clear_nothing_counts_until_the_next_push`
+- `the_stall_time_is_a_fraction_of_a_second`, `a_device_that_keeps_draining_keeps_playing` (ten simulated minutes), `a_queue_that_stops_draining_is_lost_after_the_stall_time`, `pushes_are_not_drains`, `an_empty_queue_never_stalls`, `a_lost_device_plays_again_at_the_first_drain`, `restart_forgets_the_level_and_restarts_the_stall_clock`, `a_clear_while_lost_is_not_a_recovery`
+
+**Manual checklist (the user runs; the assistant announces each run first):** each item with the `checked` profile unless it says otherwise.
+1. **Ten minutes of MaxPirate's music:** no audible gaps. At session end, 0 underruns, a queue range within about 1,600 to 3,300 frames at 48 kHz, and 59.7 frames per second (the device's crystal decides the last digits).
+2. **No audio device** (`SDL_AUDIO_DRIVER` set to a driver that does not exist, which makes opening fail): a notice, silent play on the timer at 59.73 frames per second.
+3. **Pause and resume** several times: no stale sound on resume, and no underrun counted for them.
+4. **Esc to the picker, and opening another ROM:** the picker is silent, and the new game starts cleanly.
+5. **Changing the default output device** in Windows' sound settings, or unplugging headphones, while playing: record what happens. Either SDL moves the stream with no notice, or the lost and back notices appear and play continues on the timer in between.
+6. **Dragging the window** for a few seconds: Windows blocks the loop, so the queue runs dry and one underrun is expected. It is recorded, not a failure. Afterwards there is no catch-up burst.
+7. **A STOP check:** reviewed in the code, since no pinned game uses STOP.
+8. **The release build:** a short listen, to check it sounds like the `checked` one.
+
+**Against the current frontend (A5):** the new tests do not compile, because the three items do not exist yet.
+
+**Validation** (a throwaway reference in a scratch worktree on `270cd35`, 2026-12-08):
+- **The reference passes all 15 tests** and every earlier one: **988 passed with 100 ignored** in debug and release (973 + 15). fmt and strict Clippy are clean.
+- **17 of 17 deliberate breaks fail at least one test:**
+  - **Interleave:** right before left; clearing `out`.
+  - **Statistics:** counting before a push; no underruns; a clear that does not reset the priming; a clear that resets the range; a push that never primes; a range that ignores empty observations.
+  - **Device watch:** never lost; lost only strictly after the stall time; pushes counted as drains; an empty queue stalling; no recovery; a restart keeping the stall clock; a restart keeping the level; a drain needing a whole video frame; the stall clock restarting on every observation.
+  - "A restart keeping the level" survived the first run. It would make a clear while lost look like a recovery, so `a_clear_while_lost_is_not_a_recovery` was added for it.
