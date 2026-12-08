@@ -1361,6 +1361,7 @@ The user's implementation:
 
 **Checks:**
 - fmt and strict Clippy are clean; the workspace passes **988 with 100 ignored** in debug and release, the reference's count.
+  - **Correction (2026-12-08):** that run was before the user's last fix (pausing while lost), which also made `AudioStats::underruns` and `queue_range` debug-only. The tests were not rerun before `9d26f68` was committed, so at that commit the frontend's tests do not compile in release (11 errors; debug passes 988). The user changed both to `#[cfg(any(debug_assertions, test))]`, and the follow-up commit passes 988 with 100 ignored in debug and release, strict Clippy clean in both. From now on, the checks are rerun after every change, however small, before a commit.
 - All nineteen fixture scripts pass (pass/fail compared; A6 changes only the frontend).
 - **The manual checklist,** run by the user on Windows 11 at a 48,000 Hz device rate:
   1. **MaxPirate for 9.5 minutes:** 59.71 frames per second (33,985 frames in 569.2 s), a queue range of 0 to 2,410, no core frames dropped, and **1 underrun**. A throwaway instrumented build showed where: the main loop stalls for about 110 ms around 0.1-0.2 s after the window opens (with a few 33 ms gaps until 0.5 s), while Windows and SDL finish setting up the window, and the 50 ms queue runs dry once. Nothing after that in a minute's run. The user heard it as a small pop at the start of the first game only. **Passes** under the amended criterion.

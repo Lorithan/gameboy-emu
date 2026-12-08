@@ -76,12 +76,12 @@ impl AudioStats {
         self.max = self.max.map(|x| x.max(queue_length)).or(Some(queue_length));
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, test))]
     pub fn underruns(&self) -> usize {
         self.underruns
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, test))]
     pub fn queue_range(&self) -> Option<(usize, usize)> {
         match (self.min, self.max) {
             (Some(min), Some(max)) => Some((min, max)),
