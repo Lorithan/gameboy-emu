@@ -1005,3 +1005,54 @@ The user's implementation (`channels/wave.rs`):
 - `power_off` kept the buffer.
 
 **Noted for A4:** the access rule needs to know whether CH3 read on the M-cycle's last tick; `tick_counter` is where that would be recorded.
+
+## A3e test contract (proposed 2026-12-07, [#121](https://github.com/Lorithan/gameboy-emu/issues/121))
+
+**Names:** none beyond what exists.
+- The new tests are Bus tests in `src/memory/tests/apu_noise.rs`, set up like `apu_envelope` and `apu_wave`: DIV written and the APU power-cycled in the same M-cycle, CH4 routed alone to both sides with NR50 = 0.
+- How `NoiseChannel` keeps its LFSR and its clock is the user's choice. CH4 joins the shared `Envelope`, the trigger delay and `next_event_clocks_envelope`, as CH1 and CH2 do (the user's plan from A3c).
+
+**Sources.** No DMG ROM tests CH4's sound. The rules come from Pan Docs (Audio Details: the noise channel; Audio Registers: NR43 and NR44) and SameBoy `Core/apu.c` (MIT).
+
+**Behaviour pinned:**
+- **A trigger sets the LFSR to 0,** loads the envelope (A3c's rules, including the extra period before a step-7 event and the look-past in the M-cycle before an event), and turns CH4 on if its DAC is on.
+- **A step** writes `1` if bits 0 and 1 are equal (else `0`) to bit 15, copies it to bit 7 in 7-bit mode, and shifts the LFSR right (Pan Docs).
+- **The output** is the envelope volume while bit 0, after the step, is 1, and digital 0 otherwise. Pan Docs' register page says "the bit shifted out" instead. Over a plain stream the two differ only by one step's phase, but a width change mid-play tells them apart. SameBoy and Pan Docs' Audio Details use bit 0 after the step, and so do the tests.
+- **The rate:** a step every `4 × divider × 2^shift` M-cycles, with divider 0 counting as 0.5 (Pan Docs' 262,144 / (divider × 2^shift) Hz). Shifts 14 and 15 never step the LFSR.
+- **The width** (NR43 bit 3) applies from the next step, also mid-play.
+- **Lock-up (Pan Docs):** switching to 7-bit mode while the low seven bits are all 1 holds them at 1, so CH4 plays its volume constantly until a retrigger.
+- **The envelope** is clocked on step-7 events while CH4 is on, as for CH1 and CH2, and the event in the M-cycle after a trigger does not count.
+- **CH4 off** (length expiry) with its DAC on plays digital 0; the DAC off contributes nothing (A3a).
+
+**Left open (not pinned):**
+- **When the first step comes after a trigger.** SameBoy derives it from a free-running counter, its alignment within the M-cycle, and a DMG start delay, with several unverified notes. Each rate test accepts any first step from 1 to `period + 32` M-cycles after the trigger, then requires every frame to match from that phase. The simplest choice, a countdown loaded with the period at the trigger, passes.
+- **A rate change (divider or shift) mid-play,** apart from shift 14 or 15, after which at most the step already counting down may come. SameBoy's NR43 write glitches vary between units.
+- Whether CH4's clock runs while it is off.
+
+**Tests (uncommitted in the working tree until the user's implementation):**
+- **`src/memory/tests/apu_noise.rs`, 14 tests.** The rate tests compare every frame with a model of Pan Docs' LFSR written in the test. The envelope tests lock the LFSR first, using a switch 282 M-cycles after a trigger at a 16-M-cycle period, which lands in the lock-up window for any first step up to 48 M-cycles. CH4 then plays its volume on every frame, so they check the volume exactly, as A3c's tests do:
+  - `the_lfsr_steps_at_the_nr43_rate` (nine NR43 values, both widths)
+  - `the_output_is_the_volume_while_bit_0_is_set`
+  - `seven_bit_mode_repeats_every_127_steps`
+  - `fifteen_bit_mode_repeats_every_32767_steps`
+  - `shifts_14_and_15_never_step_the_lfsr` (from a trigger, and written mid-play)
+  - `a_retrigger_resets_the_lfsr`
+  - `a_width_change_applies_from_the_next_step`
+  - `switching_to_7_bit_with_the_low_bits_set_locks_the_lfsr`
+  - `ch4_off_outputs_digital_0_and_its_dac_off_nothing`
+  - `ch4_envelope_steps_on_step_7_events`
+  - `ch4_a_trigger_before_a_step_7_event_waits_one_more`
+  - `ch4_a_trigger_in_the_m_cycle_before_an_event_looks_past_it`
+  - `ch4_an_event_in_the_m_cycle_after_a_trigger_does_not_count`
+  - `ch4_writing_08_after_pace_zero_increase_adds_one`
+
+**Against the current core (A3d):** all 14 fail; CH4 outputs digital 0 whenever its DAC is on.
+
+**Validation** (a throwaway reference in a scratch worktree on `90f2748`, 2026-12-07):
+- **The reference** uses a countdown loaded with the period at each trigger and step, so its first step comes one period after the trigger. It passes the 14 new tests and every earlier one: **933 passed with 99 ignored** without fixtures, in both debug and release builds (919 + 14).
+- **All nineteen fixture scripts pass,** with output identical to A3d's once host timings and paths are removed.
+- **17 of 17 deliberate breaks fail at least one test.** They covered:
+  - **the LFSR:** XOR feedback instead of XNOR, 7-bit mode not copying to bit 7, or only setting it, 15-bit mode also writing bit 7, no reset at a trigger, the width read only at a trigger;
+  - **the rate:** divider 0 counting as 1, a period one M-cycle long, shifts 14 and 15 still clocking, the first step 40 M-cycles beyond a period;
+  - **the output:** inverted, the bit shifted out instead of bit 0, the volume ignored, CH4 off still playing;
+  - **the envelope:** never clocked, no extra period before a step-7 event, no gate for the event after a trigger.
