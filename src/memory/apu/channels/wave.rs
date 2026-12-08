@@ -15,8 +15,9 @@ impl WaveRam {
         self.0[i.0 as usize] = value;
     }
 
-    /// Sample at position 0..=31.
-    fn sample(&self, position: u8) -> u8 {
+    /// The byte that holds sample `position` (0..=31). Each byte holds two
+    /// samples, upper nibble first.
+    fn byte_containing(&self, position: u8) -> u8 {
         self.0[(position as usize & 0x1F) / 2]
     }
 }
@@ -152,8 +153,8 @@ impl WaveChannel {
         self.core.tick_length();
     }
 
-    fn get_sample(&mut self) {
-        self.buffer = self.wave_ram.sample(self.position);
+    fn load_buffer(&mut self) {
+        self.buffer = self.wave_ram.byte_containing(self.position);
     }
 
     fn reset_counter(&mut self) {
@@ -168,7 +169,7 @@ impl WaveChannel {
         self.counter -= 1;
         if self.counter == 0 {
             self.position = (self.position + 1) % 32;
-            self.get_sample();
+            self.load_buffer();
             self.reset_counter();
         }
     }
