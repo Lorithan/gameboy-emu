@@ -1148,3 +1148,101 @@ The user's implementation (`channels/wave.rs`):
 - position 31 was not wrapped to byte 0, which indexed past wave RAM. My tests did not reach position 31 at first; the corruption test now covers it.
 
 **The APU is complete:** all four channels, the frame sequencer, mixing, and every Gambatte DMG sound ROM and SameSuite APU ROM we hold. Next, the frontend audio pipeline: A5 and A6.
+
+## A5 test contract (proposed 2026-12-07, [#107](https://github.com/Lorithan/gameboy-emu/issues/107))
+
+Nothing here touches the APU, `System` or any fixture. The core gains two pure types and the frontend gains the gain and the queue pacer; A6 wires them to SDL.
+
+**Names (proposed; the user may rename them before implementing, and the tests follow):**
+- **Core, public in `gameboy_emu::audio`** beside `StereoFrame` (where they are defined is the user's choice):
+  - `Resampler::new(output_rate: u32)` and `resample(&mut self, input: &[StereoFrame], out: &mut Vec<StereoFrame>)`, which appends.
+  - `HighPass::new(output_rate: u32)` and `filter(&mut self, frames: &mut [StereoFrame])`, in place.
+- **Frontend, module `audio`** (new): `MAX_VOLUME: u8`, `gain(volume: u8, muted: bool) -> f32`, and `AudioPipeline::new(output_rate: u32)` with `process(&mut self, native: &[StereoFrame], gain: f32, out: &mut Vec<StereoFrame>)`, which appends. The pipeline is what the session will call once per video frame; it is proposed here so that A6 only wires it.
+- **Frontend, module `pacing`,** beside `Pacer`: `TARGET_FRAMES: u32`, and `QueuePacer::new(output_rate: u32)` with `frames_to_run(&self, queued: usize) -> u32` and `wake_after(&self, queued: usize) -> Duration`. `queued` is the number of output frames (stereo `f32` pairs) the device still has to play; A6 gets it from SDL's queued bytes divided by 8.
+- **Wiring:** the core tests are an integration test on the public API, so they need nothing in `src`. The frontend's new `audio.rs` needs `#[cfg(test)] mod tests;`, as the other modules have. The frontend items have no caller until A6, so strict Clippy will flag them as dead code; how to quiet that until A6 is the user's choice.
+
+**Behaviour pinned.** N = 1,048,576 Hz (native) and r = the output rate.
+- **`Resampler`:**
+  - **Periods:** output k is the per-side mean of native frames ceil(k·N/r) to ceil((k+1)·N/r) − 1 (an integer accumulator that starts at 0 and adds r per input), emitted as soon as the last of them arrives. So after n inputs in total it has produced exactly floor(n·r/N) outputs, however the input was split: 48,000 per 1,048,576 inputs at 48 kHz, 803 or 804 per video frame.
+  - **Splitting** the input into calls of any size, empty ones included, gives exactly the same frames.
+  - **Precision:** each output is within 1e-5 of the exact mean, and a constant level comes out within 1e-6 of itself. Silence gives exactly 0.0.
+- **`HighPass`** is Pan Docs' DMG capacitor, one per side, starting discharged: out = in − cap, then cap = in − out·k, with k = 0.999958^(4,194,304 / r) (0.996337 at 48 kHz).
+  - So the first frame passes unchanged, and a constant input c gives c·kⁿ (within 1e-5).
+  - Any input stays within 1e-4 of the recurrence computed in `f64`.
+  - A constant input settles below one 16-bit step (2⁻¹⁵) within a second.
+  - A side that is always 0 outputs exactly 0. Splitting the input gives exactly the same frames.
+- **Gain:** `gain(0, _)` and `gain(_, true)` are exactly 0.0; every volume step raises it; `gain(MAX_VOLUME, false)` is exactly 1.0, so the loudest setting never boosts.
+- **`AudioPipeline::process`:** resample, then filter, then multiply both sides by the gain (decision 4's order), exactly as the three stages run by hand. It only appends to `out`, and leaves frames already there alone.
+- **`QueuePacer`** (decision 3), with `TARGET_FRAMES` = 3 video frames, about 50 ms:
+  - **`frames_to_run`:** zero while the queue holds at least the target. Otherwise it returns the fewest whole video frames that bring the queue up to the target, counting a video frame as 17,556 / N s of audio. So an empty queue, after a stall, a resume or a cleared stream, runs exactly 3 frames. That is never a catch-up burst.
+  - **`wake_after`:** zero exactly when frames are due. Otherwise it is the time, at r, until the queue holds **one video frame less than the target**, so that one whole frame is due on waking. It may be up to 1 µs early, never late.
+  - So the queue holds between two and three video frames of audio, and the loop wakes about once per video frame.
+
+**Proposed refinement of decision 3, for the user to confirm: when to wake.** Decision 3 says the loop "sleeps until the queue is due to fall below the target". Taken literally, against a device that pulls 10 ms blocks, the simulation wakes about six times per video frame. The loop also presents a frame on every pass, so that is about 350 presents a second. Waking when a whole frame is due gives one wake per frame and lets the queue dip to two frames before each top-up. That is why the target must be 3, not 2: at 2, a 1,024-frame device pull empties the queue (the "target of 2" break below).
+
+**Proposed deviation from #107's evidence: the resampler's "simulated hours".** The pacer simulation runs a full hour. The resampler's drift test checks the exact count after every call for 60 s per rate, not hours, because an hour takes 47 s in a debug build. The longer run adds no evidence:
+- An integer accumulator cannot drift.
+- A float period drifts within seconds: the `f32` break below fails within the 60 s.
+- An `f64` period of N/r would not drift visibly in an hour either.
+
+**Left open:**
+- The gain curve between 0 and 1 (perceived loudness is roughly logarithmic, so a squared or cubed curve sounds more even than a straight line), and `MAX_VOLUME` (at least 1; A9 settles the steps).
+- `f32` or `f64` state inside both types. An `f32` capacitor stalls about 7.5e-6 short of zero from a full-scale step, because each step's change falls below half an `f32` step near 1.0. It is inaudible, and the settle test allows it.
+- Output beyond ±1.0: the filter can overshoot (a step from −1 to +1 gives up to 2), and nothing clamps. Full scale needs all four channels at full volume, and the listening review judges it.
+- Rates of 0 or above N, and volumes above `MAX_VOLUME`.
+- What the pipeline does on pause, resume or a new ROM (A6).
+
+**Tests (uncommitted in the working tree until the user's implementation), 35:**
+- **`tests/audio_filters.rs`, 16 (core):**
+  - **Resampler:**
+    - `each_output_rate_gets_exactly_that_many_frames_per_1_048_576_inputs` (8 to 96 kHz)
+    - `the_output_count_never_drifts_over_simulated_time`
+    - `an_output_appears_as_soon_as_the_last_input_of_its_period_arrives`
+    - `each_output_is_the_mean_of_the_inputs_in_its_period`
+    - `a_constant_input_comes_out_at_the_same_level`
+    - `resampler_silence_in_gives_exact_silence_out`
+    - `resampling_in_pieces_matches_resampling_at_once`
+    - `resample_appends_to_what_the_caller_holds`
+  - **HighPass:**
+    - `the_charge_factor_is_pan_docs_dmg_value_at_the_output_rate`
+    - `a_constant_input_decays_by_the_charge_factor_each_frame`
+    - `a_constant_input_settles_to_zero_within_a_second`
+    - `the_filter_follows_pan_docs_recurrence_on_any_input`
+    - `a_wave_on_a_constant_offset_loses_the_offset_and_keeps_its_swing`
+    - `high_pass_silence_in_gives_exact_silence_out`
+    - `each_side_has_its_own_capacitor`
+    - `filtering_in_pieces_matches_filtering_at_once`
+- **`frontends/sdl/src/audio/tests.rs`, 10:**
+  - `there_is_at_least_one_volume_step_above_zero`
+  - `volume_zero_gives_a_gain_of_exactly_zero`
+  - `mute_gives_a_gain_of_exactly_zero_at_every_volume`
+  - `the_gain_rises_with_every_volume_step`
+  - `full_volume_is_a_gain_of_exactly_one`
+  - `the_pipeline_resamples_then_filters_then_applies_the_gain`
+  - `the_pipeline_gives_the_output_rate_exactly`
+  - `the_pipeline_turns_silence_into_exact_silence`
+  - `volume_zero_and_mute_give_exact_silence_from_loud_input`
+  - `the_pipeline_appends_to_what_the_caller_holds`
+- **`frontends/sdl/src/pacing/tests/queue.rs`, 9:**
+  - `the_target_is_three_video_frames`
+  - `an_empty_queue_runs_exactly_the_target_s_worth`
+  - `frames_to_run_brings_the_queue_up_to_the_target`
+  - `a_queue_at_or_above_the_target_runs_nothing`
+  - `the_wake_time_is_zero_exactly_when_frames_are_due`
+  - `the_wake_time_is_when_one_whole_frame_falls_due`
+  - `waking_on_time_with_a_steady_drain_runs_one_frame`
+  - `an_hour_of_steady_playback_never_runs_dry_and_keeps_emulated_time`: a simulated device drains continuously at r against a loop that asks the pacer, runs frames, pushes floor(M-cycles·r/N) outputs and sleeps. It checks that the queue never runs dry, that frames run match emulated time within 4, that the queue never exceeds the target plus one frame, and that there is at most one wake per frame.
+  - `a_device_pulling_in_blocks_never_runs_dry`: the same for 10 minutes against 480-frame and 441-frame pulls every 10 ms and 1,024-frame pulls every 21.3 ms, with at most 1.1 wakes per frame.
+
+**Against the current core (A4):** none of the new tests compile, because the types do not exist yet.
+
+**Validation** (a throwaway reference in a scratch worktree on `f6cb016`, 2026-12-07):
+- **The reference passes all 35 new tests** and every earlier one: **973 passed with 100 ignored** without fixtures, in both debug and release builds (938 + 35). fmt and strict Clippy are clean. No core behaviour changed, so no fixture output can change; A5's review reruns the scripts anyway.
+- **The tests found two things in the reference, both now in the contract:**
+  - the `f32` capacitor's residue, so the settle test allows below one 16-bit step;
+  - the many wakes against block pulls, which led to the wake proposal above.
+- **39 of 39 deliberate breaks fail at least one test:**
+  - **Resampler (11):** an `f32` fractional period; emitting only when the accumulator passes N; centred periods; dividing by the nominal period instead of the count; resetting the accumulator instead of subtracting; sides swapped; keeping only the last input; dropping the partial period at each call; clearing `out`; mono; emitting one input late.
+  - **HighPass (9):** the factor not raised to the rate; the MGB factor; the exponent inverted; the exponent taken per M-cycle; no factor; one capacitor for both sides; the capacitor starting charged; the capacitor updated before the output; state reset per call.
+  - **Gain and pipeline (9):** mute ignored; volume 0 not silent; full volume boosting; a flat step; filtering before resampling; the gain before the filter; no filter; filtering frames already held; clearing `out`.
+  - **Queue pacer (10):** a target of 2; rounding down; running at the target; always refilling the whole target; waking as soon as the queue dips below the target; waking a frame late; the wake rounded up; the wake assuming 48 kHz; sleeping while frames are due; a video frame taken as 1/60 s.
