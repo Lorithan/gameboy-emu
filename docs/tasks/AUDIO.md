@@ -1246,3 +1246,31 @@ Nothing here touches the APU, `System` or any fixture. The core gains two pure t
   - **HighPass (9):** the factor not raised to the rate; the MGB factor; the exponent inverted; the exponent taken per M-cycle; no factor; one capacitor for both sides; the capacitor starting charged; the capacitor updated before the output; state reset per call.
   - **Gain and pipeline (9):** mute ignored; volume 0 not silent; full volume boosting; a flat step; filtering before resampling; the gain before the filter; no filter; filtering frames already held; clearing `out`.
   - **Queue pacer (10):** a target of 2; rounding down; running at the target; always refilling the whole target; waking as soon as the queue dips below the target; waking a frame late; the wake rounded up; the wake assuming 48 kHz; sleeping while frames are due; a video frame taken as 1/60 s.
+
+## A5 result (2026-12-08, [#107](https://github.com/Lorithan/gameboy-emu/issues/107))
+
+**Decisions:**
+- **The wake rule:** the user implemented the proposed refinement of decision 3. The loop wakes when a whole video frame is due, the target is exactly 3 video frames, and the queue holds two to three frames of audio. It is now agreed and pinned.
+- **Volume (the user's choice):** `MAX_VOLUME` is 100. A9's hotkeys will step it by 5, and the settings will allow finer values. A8 and A9 start from this.
+
+The user's implementation:
+- **`src/audio.rs`** (core): `NATIVE_RATE` (1,048,576) is public. `StereoFrame` gains `new`, `zero`, and `Add`, `AddAssign`, `Div<usize>` and `Mul<f32>`.
+  - **`Resampler`** keeps a `u32` accumulator, the running sum and its count in the struct, so a period can span calls. It divides by the real count.
+  - **`HighPass`** stores `k` and both capacitors as `f64`, computed once in `new`. So the `f32` residue the contract allowed for does not arise.
+- **`frontends/sdl/src/audio.rs`:**
+  - `gain` is the squared fraction of the volume, with the volume clamped to `MAX_VOLUME`. A settings file asking for more than 100 can therefore never boost.
+  - `AudioPipeline::process` resamples, then filters and applies the gain only to the frames it appended.
+- **`frontends/sdl/src/pacing.rs`:** `QueuePacer` holds only the rate. Both methods measure from one integer shortfall in `i128`. The frame count rounds up (`u128::div_ceil`) and the wake time rounds down.
+- **Until A6,** the new frontend items have no caller outside the tests. Both modules carry `#![cfg_attr(not(test), expect(dead_code, reason = "wired up in A6 (#108)"))]`, which fails strict Clippy as soon as A6 uses them, so it cannot be left behind.
+
+**Checks on the implementation:**
+- fmt and strict Clippy are clean.
+- The workspace passes **973 with 100 ignored** in both debug and release builds, the reference's count (938 + 35).
+- All nineteen fixture scripts pass, including all 139 Gambatte DMG sound ROMs and both SameSuite ROMs. Their pass/fail results were compared, not their full output; A5 adds types and changes no emulator path.
+
+**Bugs the tests caught during implementation (all fixed):**
+- the resampler's running sum was not cleared after each output;
+- its accumulator was reset at the end of every call, and its sum and count were local variables, so a period spanning two calls lost its first part. Only `resampling_in_pieces_matches_resampling_at_once` caught that last part, because the output count depends on the accumulator alone;
+- the filter discharged both capacitors at the end of every call. In the frontend that would have restarted it 60 times a second and added a 60 Hz buzz.
+
+Next: A6, SDL3 audio and the pacing switch ([#108](https://github.com/Lorithan/gameboy-emu/issues/108)).

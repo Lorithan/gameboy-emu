@@ -108,3 +108,5 @@ fn a_longer_stall_runs_the_cap_and_resynchronises_one_frame_later() {
         assert_eq!(pacer.next_due(), now + deadline(2), "stall {stall:?}");
     }
 }
+
+mod queue;
