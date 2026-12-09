@@ -82,11 +82,12 @@ fn parsed(text: &str) -> Settings {
 const OUT_OF_RANGE: [i64; 7] = [-1, 101, 150, 255, 256, i64::MIN, i64::MAX];
 
 /// Text that is not valid settings, one per error class.
-const INVALID: [&str; 6] = [
+const INVALID: [&str; 7] = [
     "volume = 1.5",
     "volume = \"loud\"",
     "muted = 1",
     "muted = \"yes\"",
+    "fullscreen = 1",
     "volume = 80\nvolume = 90",
     "volume = = 80",
 ];
@@ -94,10 +95,11 @@ const INVALID: [&str; 6] = [
 // --- Defaults and parsing ---
 
 #[test]
-fn the_defaults_are_full_volume_and_not_muted() {
+fn the_defaults_are_full_volume_not_muted_and_windowed() {
     let defaults = Settings::default();
     assert_eq!(defaults.volume, MAX_VOLUME);
     assert!(!defaults.muted);
+    assert!(!defaults.fullscreen);
 }
 
 #[test]
@@ -308,4 +310,105 @@ fn saving_into_a_missing_folder_fails_and_creates_nothing() {
     let path = dir.0.join("missing").join("settings.toml");
     assert!(save(path, &Settings::default()).is_err());
     assert!(dir.entries().is_empty());
+}
+
+// --- Fullscreen (A9, persisted by the user's choice) ---
+
+#[test]
+fn fullscreen_is_read_and_round_trips() {
+    let read = parsed("fullscreen = true");
+    assert!(read.fullscreen);
+    assert_eq!((read.volume, read.muted), (MAX_VOLUME, false));
+    for fullscreen in [false, true] {
+        let original = Settings {
+            fullscreen,
+            ..settings(35, true)
+        };
+        let table: toml::Table = original.to_text().parse().unwrap();
+        assert_eq!(table["fullscreen"].as_bool(), Some(fullscreen));
+        assert_eq!(parsed(&original.to_text()), original);
+    }
+}
+
+#[test]
+fn an_out_of_range_volume_keeps_fullscreen() {
+    let (read, notice) = Settings::parse("volume = 150\nfullscreen = true").unwrap();
+    assert!(read.fullscreen);
+    assert!(notice.is_some());
+}
+
+// --- #111 A9: the settings hotkeys (amended 2026-12-09) ---
+// `step_volume(up)` steps the volume (through `hotkeys::step_volume`),
+// unmutes and names the new volume; `toggle_mute()` names the new state.
+
+#[test]
+fn a_volume_step_moves_the_volume_and_names_it() {
+    let mut s = settings(47, false);
+    let notice = s.step_volume(true);
+    assert_eq!(s.volume, 50);
+    assert!(notice.contains("50%"), "{notice}");
+    let notice = s.step_volume(false);
+    assert_eq!(s.volume, 45);
+    assert!(notice.contains("45%"), "{notice}");
+}
+
+#[test]
+fn a_volume_step_unmutes() {
+    for up in [true, false] {
+        let mut s = settings(40, true);
+        s.step_volume(up);
+        assert!(!s.muted, "up: {up}");
+    }
+    // Even at a limit, where the volume cannot move.
+    let mut s = settings(MAX_VOLUME, true);
+    s.step_volume(true);
+    assert!(!s.muted);
+    assert_eq!(s.volume, MAX_VOLUME);
+    let mut s = settings(0, true);
+    s.step_volume(false);
+    assert!(!s.muted);
+    assert_eq!(s.volume, 0);
+}
+
+#[test]
+fn mute_toggles_and_keeps_the_volume() {
+    let mut s = settings(40, false);
+    let muted = s.toggle_mute();
+    assert!(s.muted);
+    assert_eq!(s.volume, 40);
+    let unmuted = s.toggle_mute();
+    assert!(!s.muted);
+    assert_eq!(s.volume, 40);
+    assert!(!muted.is_empty() && !unmuted.is_empty());
+    assert_ne!(muted, unmuted);
+}
+
+#[test]
+fn volume_zero_is_not_mute() {
+    let mut s = settings(5, false);
+    s.step_volume(false);
+    assert_eq!(s.volume, 0);
+    assert!(!s.muted);
+}
+
+#[test]
+fn volume_and_mute_leave_fullscreen_alone() {
+    let mut s = settings(50, false);
+    s.fullscreen = true;
+    s.step_volume(true);
+    s.step_volume(false);
+    s.toggle_mute();
+    assert!(s.fullscreen);
+}
+
+#[test]
+fn the_gain_follows_the_volume_step_and_mute() {
+    let mut s = settings(50, false);
+    let before = s.gain();
+    s.step_volume(true);
+    assert!(s.gain() > before);
+    s.toggle_mute();
+    assert_eq!(s.gain(), 0.0);
+    s.toggle_mute();
+    assert!(s.gain() > before);
 }

@@ -10,13 +10,10 @@ use gameboy_emu::{
     memory::{Button, Cartridge},
     system::{MachineStep, System},
 };
-use sdl3::{
-    audio::AudioStream,
-    event::Event as Sdl3Event,
-    keyboard::{Mod, Scancode},
-};
+use sdl3::{audio::AudioStream, event::Event as Sdl3Event, keyboard::Scancode};
 
 use crate::{
+    Notice,
     audio::{AudioPipeline, AudioStats, DeviceWatch, interleave},
     clock_sync::ClockSync,
     display::{RGBA_LEN, write_rgba32},
@@ -55,9 +52,6 @@ impl Stopwatch {
         }
     }
 }
-
-/// How long a save notice stays on screen.
-const NOTICE_TIME: Duration = Duration::from_secs(5);
 
 struct AudioSession {
     pipeline: AudioPipeline,
@@ -132,7 +126,7 @@ pub struct Session {
     stopwatch: Stopwatch,
     frame_count: u64,
     save_file: Option<SaveFile>,
-    notice: Option<(String, Instant)>,
+    notice: Option<(Notice, Instant)>,
     clock_sync: Option<ClockSync>,
     audio: Option<AudioSession>,
 }
@@ -142,7 +136,10 @@ impl Session {
         // On an error there is no SaveFile, so the file is never overwritten.
         let (save_file, notice) = match SaveFile::open(rom_path, &mut cartridge) {
             Ok(save_file) => (save_file, None),
-            Err(e) => (None, Some((format!("{e}"), Instant::now()))),
+            Err(e) => (
+                None,
+                Some((Notice::new_error(format!("{e}")), Instant::now())),
+            ),
         };
 
         let clock_sync = cartridge.clock().map(|_| {
@@ -209,18 +206,6 @@ impl Session {
     pub fn handle_input(&mut self, event: &Sdl3Event, input: &mut Input<Scancode>) {
         match event {
             Sdl3Event::KeyDown {
-                scancode: Some(Scancode::P),
-                keymod,
-                repeat: false,
-                ..
-            } if keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD) => {
-                if self.paused {
-                    self.unpause();
-                } else {
-                    self.pause();
-                }
-            }
-            Sdl3Event::KeyDown {
                 scancode: Some(key),
                 ..
             } => {
@@ -264,10 +249,16 @@ impl Session {
                         queued = 0;
                         // Can't use self.show_notice because we can't borrow self mutably, while
                         // borrowing self.audio mutable
-                        self.notice = Some((String::from("audio device restored"), Instant::now()));
+                        self.notice = Some((
+                            Notice::new_info(String::from("audio device restored")),
+                            Instant::now(),
+                        ));
                     } else if !playing && audio.is_playing {
                         self.timed_pacer = TimedPacer::new(Instant::now());
-                        self.notice = Some((String::from("audio device lost"), Instant::now()));
+                        self.notice = Some((
+                            Notice::new_error(String::from("audio device lost")),
+                            Instant::now(),
+                        ));
                     }
                     audio.is_playing = playing;
                     if playing {
@@ -309,7 +300,7 @@ impl Session {
                 .unwrap_or_default()
                 .to_string_lossy();
             let message = format!("{file} not written: {e}");
-            self.show_notice(message);
+            self.show_notice(Notice::new_error(message));
         }
 
         Ok(())
@@ -342,16 +333,16 @@ impl Session {
         }
     }
 
-    pub fn show_notice(&mut self, message: String) {
-        self.notice = Some((message, Instant::now()));
+    pub fn show_notice(&mut self, notice: Notice) {
+        self.notice = Some((notice, Instant::now()));
     }
 
-    /// The current notice, for `NOTICE_TIME` after it was set.
+    /// The current notice, for its kind's duration after it was set.
     pub fn notice(&self) -> Option<&str> {
         self.notice
             .as_ref()
-            .filter(|(_, since)| since.elapsed() < NOTICE_TIME)
-            .map(|(message, _)| message.as_str())
+            .filter(|(notice, since)| since.elapsed() < notice.duration())
+            .map(|(notice, _)| notice.message.as_str())
     }
 
     pub fn flush(&mut self) -> io::Result<()> {

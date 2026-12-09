@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     audio::{MAX_VOLUME, gain},
+    hotkeys::step_volume,
     saves::write_save,
 };
 
@@ -46,6 +47,7 @@ impl From<toml::de::Error> for ParseError {
 struct RawSettings {
     volume: i64,
     muted: bool,
+    fullscreen: bool,
 
     #[serde(flatten)]
     unknown_keys: toml::Table,
@@ -56,6 +58,7 @@ impl Default for RawSettings {
         Self {
             volume: i64::from(MAX_VOLUME),
             muted: false,
+            fullscreen: false,
             unknown_keys: Default::default(),
         }
     }
@@ -66,6 +69,7 @@ impl Default for RawSettings {
 pub struct Settings {
     pub volume: u8,
     pub muted: bool,
+    pub fullscreen: bool,
 
     #[serde(flatten)]
     unknown_keys: toml::Table,
@@ -76,6 +80,7 @@ impl Default for Settings {
         Self {
             volume: MAX_VOLUME, // FULL VOLUME BABY
             muted: false,
+            fullscreen: false,
             unknown_keys: Default::default(),
         }
     }
@@ -86,6 +91,7 @@ impl From<RawSettings> for Settings {
         Self {
             volume: value.volume as u8,
             muted: value.muted,
+            fullscreen: value.fullscreen,
             unknown_keys: value.unknown_keys,
         }
     }
@@ -109,16 +115,29 @@ impl Settings {
         Ok((Settings::from(settings), None))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by A9's volume hotkeys (#111)")
-    )]
     fn to_text(&self) -> String {
         toml::to_string(self).unwrap()
     }
 
     pub fn gain(&self) -> f32 {
         gain(self.volume, self.muted)
+    }
+
+    pub fn step_volume(&mut self, up: bool) -> String {
+        self.muted = false;
+
+        self.volume = step_volume(self.volume, up);
+
+        format!("Volume {}%", self.volume)
+    }
+
+    pub fn toggle_mute(&mut self) -> String {
+        self.muted.toggle();
+
+        match self.muted {
+            true => String::from("Muted"),
+            false => String::from("Sound on"),
+        }
     }
 }
 
@@ -140,10 +159,6 @@ pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "called by A9's volume hotkeys (#111)")
-)]
 pub fn save(path: impl AsRef<Path>, settings: &Settings) -> std::io::Result<()> {
     write_save(path.as_ref(), settings.to_text().as_bytes())
 }

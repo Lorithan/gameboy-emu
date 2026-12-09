@@ -12,15 +12,16 @@ use sdl3::{
     dialog::{DialogError, DialogFileFilter, show_open_file_dialog},
     event::WindowEvent,
     filesystem::get_pref_path,
-    keyboard::{Mod, Scancode},
+    keyboard::Scancode,
     mouse::MouseButton,
     pixels::{Color, PixelFormat},
     render::{Canvas, FRect, Texture},
-    video::Window,
+    video::{FullscreenType, Window},
 };
 
 use crate::{
     display::{RGBA_LEN, integer_viewport},
+    hotkeys::Hotkey,
     input::Input,
     layout::{Label, PickerLayout, text_scale},
     session::Session,
@@ -30,6 +31,7 @@ use crate::{
 mod audio;
 mod clock_sync;
 mod display;
+mod hotkeys;
 mod input;
 mod layout;
 mod pacing;
@@ -39,6 +41,41 @@ mod settings;
 
 pub use sdl3::event::Event as Sdl3Event;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoticeKind {
+    Info,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Notice {
+    message: String,
+    kind: NoticeKind,
+}
+
+impl Notice {
+    pub fn new_info(message: String) -> Self {
+        Self {
+            message,
+            kind: NoticeKind::Info,
+        }
+    }
+
+    pub fn new_error(message: String) -> Self {
+        Self {
+            message,
+            kind: NoticeKind::Error,
+        }
+    }
+
+    pub fn duration(&self) -> Duration {
+        match self.kind {
+            NoticeKind::Info => Duration::from_secs_f32(1.5),
+            NoticeKind::Error => Duration::from_secs(5),
+        }
+    }
+}
+
 enum Screen {
     Picker { error: Option<String> },
     Running(Box<Session>),
@@ -47,15 +84,19 @@ enum Screen {
 impl Screen {
     /// Shows `message` on this screen: after any error the picker already
     /// has (that one explains why the game stopped), or as a session notice.
-    fn report(&mut self, message: String) {
+    fn report(&mut self, notice: Notice) {
         match self {
             Screen::Picker { error } => {
+                if notice.kind != NoticeKind::Error {
+                    return;
+                }
+                let message = notice.message;
                 *error = Some(match error.take() {
                     Some(earlier) => format!("{earlier}. {message}"),
                     None => message,
                 });
             }
-            Screen::Running(session) => session.show_notice(message),
+            Screen::Running(session) => session.show_notice(notice),
         }
     }
 
@@ -153,13 +194,25 @@ pub struct Application {
     audio: Option<AudioOutput>,
     audio_notice: Option<String>,
     settings: Settings,
-    #[expect(dead_code, reason = "read by A9 to save settings (#111)")]
     settings_path: Option<PathBuf>,
     settings_notice: Option<String>,
 }
 
 impl Application {
     pub fn new() -> Result<Self, Box<dyn Error>> {
+        // Settings first, as it may contain details that'll help with building the window
+        let settings_path = match get_pref_path("", "gameboy-emu") {
+            Ok(dir) => Some(dir.join("settings.toml")),
+            Err(_) => None,
+        };
+        let (mut settings, settings_notice) = match settings_path {
+            Some(ref path) => settings::load(path),
+            None => (
+                Settings::default(),
+                Some(String::from("no path found for settings")),
+            ),
+        };
+
         let sdl_context = sdl3::init()?;
         let video_subsystem = sdl_context.video()?;
 
@@ -169,6 +222,9 @@ impl Application {
             .resizable()
             .build()?;
 
+        if window.set_fullscreen(settings.fullscreen).is_err() {
+            settings.fullscreen = window.fullscreen_state() != FullscreenType::Off;
+        }
         window.set_minimum_size(160, 144)?;
 
         let canvas = window.into_canvas();
@@ -184,18 +240,6 @@ impl Application {
         let input_handler = Input::new(crate::input::DEFAULT_BINDINGS);
 
         let (dialog_sx, dialog_rx) = mpsc::channel();
-
-        let settings_path = match get_pref_path("", "gameboy-emu") {
-            Ok(dir) => Some(dir.join("settings.toml")),
-            Err(_) => None,
-        };
-        let (settings, settings_notice) = match settings_path {
-            Some(ref path) => settings::load(path),
-            None => (
-                Settings::default(),
-                Some(String::from("no path found for settings")),
-            ),
-        };
 
         Ok(Self {
             _sdl: sdl_context,
@@ -261,11 +305,11 @@ impl Application {
 
     pub fn run(&mut self) -> Result<(), Box<dyn Error>> {
         if let Some(notice) = self.audio_notice.take() {
-            self.screen.report(notice);
+            self.screen.report(Notice::new_error(notice));
         }
 
         if let Some(notice) = self.settings_notice.take() {
-            self.screen.report(notice);
+            self.screen.report(Notice::new_error(notice));
         }
 
         let creator = self.canvas.texture_creator();
@@ -359,11 +403,13 @@ impl Application {
                 None
             }
             Sdl3Event::KeyDown {
-                scancode: Some(Scancode::O),
+                scancode: Some(scancode),
                 keymod,
-                repeat: false,
+                repeat,
                 ..
-            } if keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD) => Some(Action::OpenDialog),
+            } if let Some(hotkey) = hotkeys::hotkey(scancode, keymod, repeat) => {
+                self.handle_hotkeys(hotkey)
+            }
             other => self.screen.handle_input(
                 &other,
                 &mut self.input,
@@ -446,6 +492,58 @@ impl Application {
         }
     }
 
+    fn handle_hotkeys(&mut self, hotkey: Hotkey) -> Option<Action> {
+        match hotkey {
+            Hotkey::VolumeUp => self.step_volume(true),
+            Hotkey::VolumeDown => self.step_volume(false),
+            Hotkey::ToggleMute => {
+                if let Screen::Picker { .. } = self.screen {
+                    return None;
+                }
+
+                let message = self.settings.toggle_mute();
+                self.screen.report(Notice::new_info(message));
+                self.save_settings();
+            }
+            Hotkey::ToggleFullscreen => self.toggle_fullscreen(),
+            Hotkey::TogglePause => {
+                if let Screen::Running(session) = &mut self.screen {
+                    if session.is_paused() {
+                        session.unpause();
+                    } else {
+                        session.pause();
+                    }
+                }
+            }
+            Hotkey::OpenRom => return Some(Action::OpenDialog),
+        }
+
+        None
+    }
+
+    fn step_volume(&mut self, up: bool) {
+        if let Screen::Picker { .. } = self.screen {
+            return;
+        }
+        let message = self.settings.step_volume(up);
+        self.screen.report(Notice::new_info(message));
+        self.save_settings();
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        if let Err(e) = self
+            .canvas
+            .window_mut()
+            .set_fullscreen(!self.settings.fullscreen)
+        {
+            self.screen
+                .report(Notice::new_error(format!("error toggling fullscreen: {e}")));
+            return;
+        }
+        self.settings.fullscreen.toggle();
+        self.save_settings();
+    }
+
     fn draw(&mut self, texture: &mut Texture<'_>) -> Result<(), Box<dyn Error>> {
         match &mut self.screen {
             Screen::Picker { error } => {
@@ -516,7 +614,7 @@ impl Application {
         };
 
         if let Some(message) = save_error {
-            screen.report(message);
+            screen.report(Notice::new_error(message));
         }
         screen
     }
@@ -531,7 +629,7 @@ impl Application {
         }
 
         if let Some(message) = self.flush_session() {
-            screen.report(message);
+            screen.report(Notice::new_error(message));
         }
 
         match &screen {
@@ -573,6 +671,15 @@ impl Application {
                 .err()
                 .map(|e| format!("Save not written: {e}")),
             Screen::Picker { .. } => None,
+        }
+    }
+
+    fn save_settings(&mut self) {
+        if let Some(ref path) = self.settings_path
+            && let Err(e) = settings::save(path, &self.settings)
+        {
+            let notice = Notice::new_error(format!("could not save settings: {e}"));
+            self.screen.report(notice);
         }
     }
 

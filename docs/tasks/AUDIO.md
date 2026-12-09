@@ -1686,3 +1686,32 @@ Raised by the user in review: a hotkey is any app-level control action, not only
   - **Keys:** the keypad needing Ctrl, or keypad − missing; plain = raising the volume; volume keys not repeating; nothing filtered on repeat; right Ctrl ignored; Ctrl+Shift rejected; M or P without Ctrl; Ctrl+O missing; pause and open-ROM swapped; F11 needing Ctrl; F12 as fullscreen; Ctrl+X as a hotkey.
   - **Steps:** plain +5; no upper clamp; down staying on a multiple of 5; down always −5; steps of 10.
   - **Methods:** a step keeping mute, or unmuting only when the volume moved; a notice without `%`, or naming the old volume; mute only muting; one notice for mute and unmute; mute zeroing the volume; a step clearing fullscreen; volume 0 counted as muted.
+
+## A9 result (2026-12-09, [#111](https://github.com/Lorithan/gameboy-emu/issues/111))
+
+**A9 is complete.**
+
+- **The user's implementation:**
+  - **`hotkeys`:** `Hotkey` with all six actions; `hotkey()` matching on the scancode and repeat, with Ctrl guards; `step_volume` built on `next_multiple_of`.
+  - **`Settings`:** `fullscreen`, `step_volume` and `toggle_mute`.
+  - **`Application::handle_hotkeys`:** dispatches every action. Volume and mute are ignored in the picker. Fullscreen flips the setting only once `set_fullscreen` succeeds. Pause moved out of `Session::handle_input`.
+  - **Startup:** settings are loaded before the window is built. If startup fullscreen fails, the setting takes the window's real state in memory, and the file keeps the player's choice.
+  - **Notices:** `Notice { message, kind }` with `NoticeKind::Info` (1.5 s) and `Error` (5 s). `Screen::report` takes a `Notice`, and the picker shows only errors. "audio device restored" is info, "lost" is an error.
+- **Found in review (all fixed by the user):**
+  - the first version had no tests wired, no keypad keys, no unmute and no notices;
+  - volume and mute worked in the picker;
+  - a failed fullscreen toggle still flipped and saved the setting;
+  - the pause toggle was inverted;
+  - errors went to `settings_notice`, which is read only at startup;
+  - a failed startup fullscreen was ignored;
+  - `NoticeKind` was public.
+  - The review also prompted the amendment above.
+- **Checks:**
+  - 41 of 41 settings and hotkey tests pass;
+  - **1,030 passed with 103 ignored** in debug and release;
+  - fmt and strict Clippy (debug and release) clean;
+  - all twenty fixture scripts pass, the audio render hashes unchanged.
+- **Manual checklist, all 8 items passed** (the user, 2026-12-09).
+  - **Item 4,** holding a volume key with the `checked` profile: "frames 1165 in 19.60 s (59.44/s); underruns: 0, queue range: Some((571, 2410)), audio frames dropped: 0". Saving on every repeat causes no underruns. The queue's low point, 571 frames, is below the 959 of A7's long listening run but far from empty, so saving stays immediate (decision 6).
+  - **Item 6:** the hotkeys never reach the game. Ctrl+Z and Ctrl+X do press buttons, as intended: only hotkey combinations are withheld (A9 decision 1).
+  - **Considered and declined:** dropping every Ctrl-modified game key. It would swallow game input while Ctrl is held, and it would break Ctrl bound as a button. It is revisited in the A10 decisions, alongside rebindable hotkeys.
