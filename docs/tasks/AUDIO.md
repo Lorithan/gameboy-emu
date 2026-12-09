@@ -196,7 +196,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
       - gamepads follow SDL3's standard mapping and connect and disconnect while running;
       - by default the D-pad and left stick drive the D-pad, the east face button is A and the south one B (the Game Boy's positions, not the labels), Start is Start and Back is Select.
 
-      Details go into A10's and A11's contracts.
+      Details go into A10's and A11's contracts. **Order amended 2026-12-09:** A11 first, with a fixed layout; A10 then remaps both.
     - **Packaging (A14):**
       - a Windows x64 zip of the statically linked release build, with README, LICENSE, third-party notices (SDL3 is zlib; the Rust crates' licences come from `cargo metadata`), the compatibility report and a changelog;
       - tagged `v0.1.0`, published as a GitHub Release with the zip's SHA-256;
@@ -258,13 +258,13 @@ All 89 of Gambatte's DMG audio ROMs test CH1 and CH2. A3b gets 69: the 51 duty a
 | **A7 repeatable audio checks and listening review** [#109](https://github.com/Lorithan/gameboy-emu/issues/109) | Headless renders of the pinned games' sample streams (MaxPirate, Tobu Tobu Girl, Renegade Rush) with scripted input; the listening checklist | Each render is non-silent, below clipping and hash-pinned as a change detector (not a correctness claim); optional WAVs under `target/` for listening. **The user's listening review** (below) |
 | **A8 settings file** [#110](https://github.com/Lorithan/gameboy-emu/issues/110) | Where settings live, the format, reading and writing (decision 10) | Pure tests: round trips, defaults, unknown keys, invalid files never overwritten until a change, atomic writes as with saves |
 | **A9 volume, mute and fullscreen** [#111](https://github.com/Lorithan/gameboy-emu/issues/111) | Volume steps and mute with on-screen notices, persisted; F11 | Tests for the pure logic; a manual checklist |
-| **A10 key remapping** [#112](https://github.com/Lorithan/gameboy-emu/issues/112) | The in-window remap screen; bindings persisted; conflicts handled | Pure tests of the binding table (one key per button, reassigning moves it, defaults restore); manual checklist |
-| **A11 gamepad** [#113](https://github.com/Lorithan/gameboy-emu/issues/113) | SDL3 gamepads, connecting and disconnecting while running, default layout, remappable in A10's screen | Pure tests of the mapping; manual: the user's (or friends') controllers |
+| **A10 key remapping** [#112](https://github.com/Lorithan/gameboy-emu/issues/112) | The in-window remap screen for the keyboard and gamepads (after A11, swapped 2026-12-09); bindings persisted; conflicts handled | Pure tests of the binding table (one input per button, reassigning moves it, defaults restore); manual checklist |
+| **A11 gamepad** [#113](https://github.com/Lorithan/gameboy-emu/issues/113) | Before A10 (swapped 2026-12-09). SDL3 gamepads, connecting and disconnecting while running, a fixed default layout; made remappable by A10 | Pure tests of the mapping; manual: the user's (or friends') controllers |
 | **A12 README** [#114](https://github.com/Lorithan/gameboy-emu/issues/114) | Keys, gamepads, settings, saves, supported cartridges, limits | Review; followed on a clean machine at A14 |
 | **A13 compatibility survey and report** [#115](https://github.com/Lorithan/gameboy-emu/issues/115) | One-off runs of unpinned suites; `docs/COMPATIBILITY.md` | Every result recorded as measured, failures included; nothing fixed in M7 |
 | **A14 packaging, release and the M7 review** [#116](https://github.com/Lorithan/gameboy-emu/issues/116) | MIT `LICENSE`, notices, changelog, release zip, tag `v0.1.0`, GitHub Release; the M7 completion review | A clean release build from the tag; the zip's hash; the zip run on a clean folder; full regression; the review |
 
-Order: A1 → A2 → A2b → A3a → A3b → A3c → A3d → A3e, then A4 (kept, the user's choice 2026-12-07), A5 → A6 → A7. A5 and A6 need only A3a's interface, but the user chose (2026-12-07) to finish A3d, A3e and A4 first. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7.
+Order: A1 → A2 → A2b → A3a → A3b → A3c → A3d → A3e, then A4 (kept, the user's choice 2026-12-07), A5 → A6 → A7. A5 and A6 need only A3a's interface, but the user chose (2026-12-07) to finish A3d, A3e and A4 first. A8 → A9, A10 → A11 can run beside the audio work, and so can A13. A12 and A14 close M7. **Amended 2026-12-09 (the user):** A11 (gamepad, fixed default layout) comes before A10 (remapping), so the binding table, its stored format and the remap screen are designed once, for the keyboard and gamepads together; `Input<K>` is already generic over its key type.
 
 ## Listening review (agreed with the A7 contract, 2026-12-08)
 
