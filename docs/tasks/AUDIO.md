@@ -1715,3 +1715,90 @@ Raised by the user in review: a hotkey is any app-level control action, not only
   - **Item 4,** holding a volume key with the `checked` profile: "frames 1165 in 19.60 s (59.44/s); underruns: 0, queue range: Some((571, 2410)), audio frames dropped: 0". Saving on every repeat causes no underruns. The queue's low point, 571 frames, is below the 959 of A7's long listening run but far from empty, so saving stays immediate (decision 6).
   - **Item 6:** the hotkeys never reach the game. Ctrl+Z and Ctrl+X do press buttons, as intended: only hotkey combinations are withheld (A9 decision 1).
   - **Considered and declined:** dropping every Ctrl-modified game key. It would swallow game input while Ctrl is held, and it would break Ctrl bound as a button. It is revisited in the A10 decisions, alongside rebindable hotkeys.
+
+## A11 decisions (agreed 2026-12-09, [#113](https://github.com/Lorithan/gameboy-emu/issues/113))
+
+A11 comes before A10 (the user's choice, 2026-12-09). The user took every recommendation. Decision 5's shared-button edge has no clean answer, only compromises, and the user accepted it as it stands.
+
+1. **API:** SDL3's gamepad subsystem, with the standard mapping and SDL's built-in controller database. Devices SDL cannot map as gamepads are ignored. If the subsystem fails to start, an error notice is shown and the keyboard carries on, as with audio.
+2. **Default layout** (decision 10's proposal, by position, not label):
+   - east face button → A, south → B (the Game Boy's arrangement, A to the right of B);
+   - Start → Start, Back → Select;
+   - D-pad and left stick → D-pad;
+   - nothing else is bound (shoulders, triggers, right stick, Guide).
+3. **Left stick:** each axis on its own, so diagonals work. A direction presses at 50% of full tilt and releases below 40%, so a stick resting near the threshold cannot flicker. It is a pure function with exact tests.
+4. **The input model:** `Input`'s key type becomes one enum for every source, keyboard keys, pad buttons and stick directions. The keyboard and every pad feed the one `Input`. The D-pad and the stick are separate entries, so releasing one keeps the button held while the other holds it.
+5. **More than one pad:** every connected pad drives the one Game Boy, and pads are not told apart. **Known edge, accepted:** if two pads hold the same button and one releases it, the button is released.
+6. **Connecting and disconnecting:**
+   - a pad is opened when SDL reports it, including those already connected at startup, and closed when removed;
+   - removing a pad releases the pad inputs that were held;
+   - "Gamepad connected: <name>" and "Gamepad disconnected" are info notices, so they show in a game only;
+   - no automatic pause on disconnect; Ctrl+P is there.
+7. **Not in A11:**
+   - hotkeys from a pad (with A10's question of rebindable hotkeys);
+   - using the picker from a pad (M8's library picker, [#124](https://github.com/Lorithan/gameboy-emu/issues/124));
+   - rumble, gyro, touchpad and on-screen button labels.
+8. **Testing:** pure tests of the default layout, the stick thresholds, the keyboard and a pad sharing a button, the D-pad and the stick sharing a direction, and a disconnect releasing only pad inputs. A manual checklist covers the user's 8BitDo Ultimate (XInput; there is no Bluetooth on the user's PC, so its Switch Pro mode is not tested), plugging in and unplugging mid-game, and window focus.
+
+## A11 test contract (proposed 2026-12-09, [#113](https://github.com/Lorithan/gameboy-emu/issues/113))
+
+**Names (proposed), all in `input`:**
+- `DEFAULT_PAD_BINDINGS: [(sdl3::gamepad::Button, Button); 8]`. `DEFAULT_BINDINGS` stays the keyboard's table, unchanged.
+- `StickDirection` (`Up`, `Down`, `Left`, `Right`).
+- `Control`, an enum with `Key(Scancode)`, `Pad(gamepad::Button)` and `Stick(StickDirection)`, deriving `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` and `Hash`. `Application` holds an `Input<Control>`.
+- `default_controls() -> Vec<(Control, Button)>`: the keyboard table, then the pad table, then the four stick directions.
+- `STICK_PRESS: i16 = 16_384` and `STICK_RELEASE: i16 = 13_107`.
+- `Stick` (`Default`), with `motion(&mut self, axis: gamepad::Axis, value: i16) -> StickChange`. `StickChange { pub released: Option<StickDirection>, pub pressed: Option<StickDirection> }` derives `Debug`, `Default`, `Clone`, `Copy`, `PartialEq` and `Eq`. The release comes first when both are set.
+- `Input::release_matching(&mut self, matches: impl Fn(&K) -> bool) -> Vec<InputEvent>`, for a disconnect.
+
+**Behaviour pinned:**
+- **Layout:**
+  - the pad table is exactly: the D-pad to the directions, East → A, South → B, Start → Start, Back → Select;
+  - `default_controls()` is the 15 keys, 8 pad buttons and 4 stick directions, nothing bound twice;
+  - every Game Boy button is reachable from a pad alone.
+- **Sharing:** the D-pad and the stick hold a direction together, and so do a key and a pad button for A. Releasing one keeps the button held.
+- **Stick:**
+  - the thresholds are exactly 16,384 and 13,107 (50% and 40% of 32,767);
+  - a direction presses at `±STICK_PRESS` but not one short of it;
+  - a held direction stays held down to `STICK_RELEASE` and releases one below it;
+  - between the thresholds, nothing new is pressed;
+  - Y is Up when negative, as SDL reports it;
+  - a flick across releases one side and presses the other in one change, and a flick short of half tilt only releases;
+  - `i16::MIN` and `i16::MAX` are handled;
+  - the axes are independent, so diagonals work;
+  - repeated motion reports nothing new;
+  - the right stick and the triggers change nothing and leave the left stick's state alone.
+- **`release_matching`:**
+  - it releases only the matching keys; a button another key still holds stays held;
+  - a direction is handed back to the other source's held opposite (release Left, press Right);
+  - the released keys are forgotten, so their later key-ups do nothing and a new press starts fresh.
+
+**Left open:**
+- where each pad's `Stick` lives (one per pad, by `JoystickId`, is recommended, so two pads' sticks cannot fight) and resetting it on disconnect;
+- opening and closing pads, and their notices;
+- the event routing in `Application` and `Session`;
+- whether `Control` also replaces `Input<Scancode>` in `Session::handle_input`'s signature.
+
+**Tests (uncommitted in the working tree until the user's implementation), 17 new:**
+- **`frontends/sdl/src/input/tests.rs`, 3:** `release_matching_releases_only_the_matching_keys`, `release_matching_hands_a_direction_back_to_the_other_source` and `release_matching_forgets_the_keys_it_released`, using the existing `char` keys, plus `mod gamepad;`.
+- **`frontends/sdl/src/input/tests/gamepad.rs`, 14:**
+  - layout: `the_default_pad_table_maps_the_dpad_east_south_start_and_back`, `the_default_controls_join_the_keyboard_pad_and_stick`, `every_game_boy_button_is_reachable_from_a_pad_alone`, `the_dpad_and_the_stick_hold_a_direction_together`;
+  - stick: `the_thresholds_are_half_and_forty_percent_of_full_tilt`, `a_direction_presses_at_half_tilt`, `a_held_direction_releases_below_forty_percent`, `between_the_thresholds_nothing_new_is_pressed`, `the_y_axis_is_up_when_negative`, `a_flick_across_releases_one_side_and_presses_the_other`, `the_full_range_is_safe`, `the_axes_are_independent_so_diagonals_work`, `repeated_motion_reports_nothing_new`, `other_axes_change_nothing`.
+
+**Manual checklist (the user runs; the assistant announces each run), with the 8BitDo Ultimate in XInput mode:**
+1. The pad plays a game: the D-pad and left stick move, East is A, South is B, Start and Back work. Diagonals work on the stick.
+2. The stick near half tilt does not flicker, and letting go releases.
+3. The keyboard and the pad together: holding A on both, then releasing either, keeps A held until both are up.
+4. Plugging the pad in mid-game shows "Gamepad connected: <name>" and it works at once. A pad connected before launch works without replugging.
+5. Unplugging mid-game while holding a direction releases it (the character stops) and shows "Gamepad disconnected". The keyboard keeps working. Plugging it back in works again.
+6. Losing window focus while holding a pad button releases it.
+7. The picker is unaffected by the pad, and Esc, the hotkeys and the keyboard still work as before.
+
+**Against the current frontend:** the tests do not compile, because none of the names exist yet.
+
+**Validation** (a throwaway reference in a scratch worktree on `afea531`, with its own build folder, 2026-12-09):
+- **The reference passes all 27 input tests:** **1,047 passed with 103 ignored** in debug and release (1,030 + 17). fmt and strict Clippy are clean.
+- **19 of 19 deliberate breaks fail at least one test:**
+  - **Layout:** East and South swapped; Guide in place of Back; D-pad Up and Down swapped; no stick, or no pad, in the defaults.
+  - **Stick:** a press threshold of 16,000; no hysteresis; pressing only above half tilt; releasing at 40% rather than below it; Y not inverted; the right stick driving too; one state for both axes; full tilt left ignored; a flick across only releasing; repeated motion pressing again; a release reported on every motion.
+  - **`release_matching`:** ignoring the predicate; keeping the keys; releasing silently.
