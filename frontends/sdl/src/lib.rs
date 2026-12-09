@@ -11,6 +11,7 @@ use sdl3::{
     audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
     dialog::{DialogError, DialogFileFilter, show_open_file_dialog},
     event::WindowEvent,
+    filesystem::get_pref_path,
     keyboard::{Mod, Scancode},
     mouse::MouseButton,
     pixels::{Color, PixelFormat},
@@ -23,6 +24,7 @@ use crate::{
     input::Input,
     layout::{Label, PickerLayout, text_scale},
     session::Session,
+    settings::Settings,
 };
 
 mod audio;
@@ -33,6 +35,7 @@ mod layout;
 mod pacing;
 mod saves;
 mod session;
+mod settings;
 
 pub use sdl3::event::Event as Sdl3Event;
 
@@ -96,10 +99,10 @@ impl Screen {
         }
     }
 
-    fn update(&mut self, audio_stream: Option<&AudioStream>) -> Result<(), Box<dyn Error>> {
+    fn update(&mut self, audio: Option<(&AudioStream, f32)>) -> Result<(), Box<dyn Error>> {
         match self {
             Screen::Picker { .. } => Ok(()),
-            Screen::Running(session) => session.update(audio_stream),
+            Screen::Running(session) => session.update(audio),
         }
     }
 
@@ -149,6 +152,10 @@ pub struct Application {
     resume_after_dialog: bool,
     audio: Option<AudioOutput>,
     audio_notice: Option<String>,
+    settings: Settings,
+    #[expect(dead_code, reason = "read by A9 to save settings (#111)")]
+    settings_path: Option<PathBuf>,
+    settings_notice: Option<String>,
 }
 
 impl Application {
@@ -178,6 +185,18 @@ impl Application {
 
         let (dialog_sx, dialog_rx) = mpsc::channel();
 
+        let settings_path = match get_pref_path("", "gameboy-emu") {
+            Ok(dir) => Some(dir.join("settings.toml")),
+            Err(_) => None,
+        };
+        let (settings, settings_notice) = match settings_path {
+            Some(ref path) => settings::load(path),
+            None => (
+                Settings::default(),
+                Some(String::from("no path found for settings")),
+            ),
+        };
+
         Ok(Self {
             _sdl: sdl_context,
             canvas,
@@ -191,6 +210,9 @@ impl Application {
             resume_after_dialog: false,
             audio,
             audio_notice,
+            settings,
+            settings_path,
+            settings_notice,
         })
     }
 
@@ -242,6 +264,10 @@ impl Application {
             self.screen.report(notice);
         }
 
+        if let Some(notice) = self.settings_notice.take() {
+            self.screen.report(notice);
+        }
+
         let creator = self.canvas.texture_creator();
         let mut texture = creator.create_texture_streaming(PixelFormat::RGBA32, 160, 144)?;
         texture.set_scale_mode(sdl3::render::ScaleMode::Nearest);
@@ -284,7 +310,11 @@ impl Application {
                 self.resume_after_dialog = false;
             }
 
-            match self.screen.update(self.audio.as_ref().map(|a| &*a.stream)) {
+            match self.screen.update(
+                self.audio
+                    .as_ref()
+                    .map(|a| (&*a.stream, self.settings.gain())),
+            ) {
                 Ok(_) => {}
                 Err(e) => {
                     let error = Some(format!("{e}"));

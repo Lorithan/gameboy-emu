@@ -17,7 +17,7 @@ use sdl3::{
 };
 
 use crate::{
-    audio::{AudioPipeline, AudioStats, DeviceWatch, MAX_VOLUME, gain, interleave},
+    audio::{AudioPipeline, AudioStats, DeviceWatch, interleave},
     clock_sync::ClockSync,
     display::{RGBA_LEN, write_rgba32},
     input::Input,
@@ -88,7 +88,7 @@ impl AudioSession {
         }
     }
 
-    fn produce_audio(&mut self, system: &mut System, stream: &AudioStream, frames: u32) {
+    fn produce_audio(&mut self, system: &mut System, stream: &AudioStream, gain: f32, frames: u32) {
         self.native_buffer.clear();
         self.output_buffer.clear();
         self.interleaved_buffer.clear();
@@ -104,11 +104,8 @@ impl AudioSession {
                 .resize((frames * MCYCLES_PER_FRAME) as usize, StereoFrame::zero());
         }
 
-        self.pipeline.process(
-            &self.native_buffer,
-            gain(MAX_VOLUME, false),
-            &mut self.output_buffer,
-        );
+        self.pipeline
+            .process(&self.native_buffer, gain, &mut self.output_buffer);
         interleave(&self.output_buffer, &mut self.interleaved_buffer);
 
         let _ = stream.put_data_f32(&self.interleaved_buffer);
@@ -239,10 +236,10 @@ impl Session {
         }
     }
 
-    pub fn update(&mut self, audio_stream: Option<&AudioStream>) -> Result<(), Box<dyn Error>> {
+    pub fn update(&mut self, audio: Option<(&AudioStream, f32)>) -> Result<(), Box<dyn Error>> {
         self.sync_clock();
 
-        if let (Some(stream), Some(audio)) = (audio_stream, self.audio.as_mut()) {
+        if let (Some((stream, _)), Some(audio)) = (audio, self.audio.as_mut()) {
             if self.paused && audio.device_running {
                 if audio.is_playing {
                     let _ = stream.clear();
@@ -256,8 +253,8 @@ impl Session {
         };
 
         if !self.paused {
-            let frames = match (audio_stream, self.audio.as_mut()) {
-                (Some(stream), Some(audio)) => {
+            let frames: u32 = match (audio, self.audio.as_mut()) {
+                (Some((stream, _)), Some(audio)) => {
                     let mut queued = stream.queued_bytes().unwrap_or(0) as usize / 8;
                     let playing = audio.watch.observe(Instant::now(), queued);
                     if playing && !audio.is_playing {
@@ -296,8 +293,8 @@ impl Session {
                 self.frame_count += 1;
             }
 
-            if let (Some(stream), Some(audio)) = (audio_stream, self.audio.as_mut()) {
-                audio.produce_audio(&mut self.system, stream, frames);
+            if let (Some((stream, gain)), Some(audio)) = (audio, self.audio.as_mut()) {
+                audio.produce_audio(&mut self.system, stream, gain, frames);
             }
         }
 

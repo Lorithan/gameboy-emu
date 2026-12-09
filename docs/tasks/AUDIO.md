@@ -1472,7 +1472,7 @@ The user chose serde over the hand-written format of decision 10, and TOML on th
 6. **A8 wires up reading:** `volume` and `muted` are applied to the gain at startup, replacing the fixed `gain(MAX_VOLUME, false)`, so editing the file and relaunching is a manual check. The writer is built and tested in A8 and first called by A9's hotkeys. **Defaults:** volume 100 and `muted = false`.
 7. **Not in A8:** bindings (A10), gamepads (A11), fullscreen (A9, not persisted). Window size and position are not persisted in the first release.
 
-## A8 test contract (proposed 2026-12-08, [#110](https://github.com/Lorithan/gameboy-emu/issues/110))
+## A8 test contract (agreed 2026-12-08, [#110](https://github.com/Lorithan/gameboy-emu/issues/110))
 
 **Dependencies (the user adds them):** in `frontends/sdl/Cargo.toml`, `serde = { version = "1", features = ["derive"] }` and `toml = "1"`. The reference resolved serde 1.0.230 and toml 1.2.3 (TOML 1.1).
 
@@ -1526,3 +1526,29 @@ The user chose serde over the hand-written format of decision 10, and TOML on th
   - **Loading:** a missing file giving a notice; a missing file created; an invalid file overwritten on load; non-UTF-8 content or an unreadable file with no notice.
   - **Saving:** writing in place; never renaming; creating missing folders.
   - **Gain and errors:** a gain that ignores mute; parse errors giving the defaults; errors without a location.
+
+## A8 result (2026-12-08, [#110](https://github.com/Lorithan/gameboy-emu/issues/110))
+
+The user's implementation:
+- **Dependencies:** `serde` (with `derive`) and `toml` in `frontends/sdl/Cargo.toml`.
+- **`frontends/sdl/src/settings.rs`:**
+  - `Settings` has `#[serde(default)]` on the struct, so missing keys take `Default` (`MAX_VOLUME`, not muted), and flattens unknown keys into a private `toml::Table`.
+  - `parse` returns a private `ParseError`, with one variant wrapping `toml::de::Error` (shown as the first line of its message, which carries the line and column) and one for the range check.
+  - `load` and `save` take `impl AsRef<Path>`, so the tests pass paths without `&`. `save` reuses `saves::write_save`.
+- **`frontends/sdl/src/lib.rs`:** `Application` keeps `settings`, an `Option<PathBuf>` (`None` when SDL gives no folder, with a notice), and the load notice, shown on the first screen. Each update passes the gain with the stream, as one `Option<(&AudioStream, f32)>`, so a volume change will apply within a video frame, and the clock tests' `update(None)` calls are unchanged.
+- **Until A9:** `save` and `to_text` carry `cfg_attr(not(test), expect(dead_code, …))`, and `settings_path`, which no build reads yet, a plain `expect(dead_code, …)`.
+- **Left as is (the user's choice):** read errors and the range error do not name the file or say the defaults are in use.
+
+**Bugs found in review (all fixed):**
+- `#[serde(default)]` on the fields gave a missing volume `u8`'s default, 0 (silence), not 100;
+- a missing file showed a notice;
+- the `toml` error's location was replaced by fixed text;
+- `load` was given the preferences folder, not `settings.toml` inside it (no test can see that wiring);
+- a failed `get_pref_path` ended startup, and then gave an empty path, which Windows reports as "not found", so no notice.
+
+**Checks:**
+- fmt and strict Clippy are clean in debug and release; the workspace passes **1,011 with 103 ignored** in both, the reference's count.
+- All twenty fixture scripts pass.
+- **The manual check** (the user, 2026-12-08): no file plays at full volume and creates nothing; `volume = 50` is quieter; `muted = true` is silent; `volume = = 50` shows a notice naming line 1, plays at full volume, and is left unchanged. **All four pass.**
+
+Next: A9, volume, mute and fullscreen ([#111](https://github.com/Lorithan/gameboy-emu/issues/111)).

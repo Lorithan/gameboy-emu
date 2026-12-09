@@ -6,3 +6,5 @@ edition = "2024"
 [dependencies]
 "gameboy-emu" = { path = "../.." }
 sdl3 = { version = "=0.22.1", features = ["build-from-source-static"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
