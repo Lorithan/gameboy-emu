@@ -1462,6 +1462,7 @@ The user chose serde over the hand-written format of decision 10, and TOML on th
    - A10 and A11 add tables later, storing keys by SDL's scancode names as strings: neither `Scancode` nor the core's `Button` is serde-aware, and the core should not depend on serde for this.
 3. **A bad file:**
    - **Any error** (TOML syntax, a wrong type, an out-of-range value found by a validation step after parsing) gives **the defaults for the whole file and a notice**. Per-key fallbacks would need a custom deserialiser for every field. The notice carries `toml`'s line and column.
+     - **Amended 2026-12-08 (the user):** a whole-number `volume` outside 0 to 100 (including `-1` and `256`, which no `u8` holds) resets **only the volume** to its default, with a notice, and keeps the rest; the file is still left untouched until a change. `volume` is read as an `i64` (TOML's integer) into a private raw struct, then converted. `parse` returns the settings and an optional notice. Wrong types and syntax still discard the whole file.
    - **Missing keys** take their defaults (`#[serde(default)]`), so older files load after new settings are added.
    - **Unknown keys are kept** (flattened into a `toml::Table`) and written back, so a newer version's settings survive a run of an older one.
    - **No file:** the defaults, silently; the file is created at the first change. **An unreadable file** (any error but "not found") or **non-UTF-8 content:** the defaults and a notice.
@@ -1552,3 +1553,20 @@ The user's implementation:
 - **The manual check** (the user, 2026-12-08): no file plays at full volume and creates nothing; `volume = 50` is quieter; `muted = true` is silent; `volume = = 50` shows a notice naming line 1, plays at full volume, and is left unchanged. **All four pass.**
 
 Next: A9, volume, mute and fullscreen ([#111](https://github.com/Lorithan/gameboy-emu/issues/111)).
+
+### A8 amendment: an out-of-range volume (agreed 2026-12-08)
+
+After A8 closed, the user decided an out-of-range volume should not discard the whole file (decision 3, amended above).
+- **Names:** `Settings::parse` now returns `Result<(Settings, Option<String>), E>`: the settings, and a notice when a value was replaced.
+- **Tests (in the working tree until the user's change):** 23, up from 22.
+  - `a_volume_above_the_maximum_is_an_error` is replaced by `an_out_of_range_volume_takes_the_default_with_a_notice_and_keeps_the_rest`. For -1, 101, 150, 255, 256, `i64::MIN` and `i64::MAX`, beside `muted = true` and an unknown key, the volume takes the default, mute and the unknown key are kept, and there is a notice.
+  - New: `an_out_of_range_volume_in_a_file_keeps_the_rest_with_a_notice_and_is_left_untouched`.
+  - The three integer cases leave the invalid list, and every valid parse must give no notice.
+- **Validation** (a scratch reference on `ba295db` with a private `RawSettings` holding an `i64` volume): 23 of 23 pass; **1,012 passed with 103 ignored** in debug and release; strict Clippy clean. **7 of 7 breaks caught:**
+  - the whole file rejected, which is the committed code's behaviour;
+  - the volume read as a `u8`;
+  - clamping instead of the default;
+  - no notice;
+  - mute, or the unknown keys, dropped when the volume is replaced;
+  - a notice for a valid volume.
+- **Against the committed code:** the tests do not compile, because `parse` returns no notice yet.
