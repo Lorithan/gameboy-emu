@@ -2,10 +2,12 @@
 //! Written ahead of implementation.
 //!
 //! `Settings` holds the volume (0 to `MAX_VOLUME`), mute and any keys this
-//! version does not know. `Settings::parse` reads TOML text and fails on any
-//! error; `to_text` writes it. `load` never fails: it gives the defaults and
-//! a notice for a bad file, and never writes. `save` writes atomically
-//! through `<path>.tmp`, as saves do.
+//! version does not know. `Settings::parse` reads TOML text, giving the
+//! settings and a notice if it replaced an out-of-range volume with the
+//! default (amended 2026-12-08), and fails on any other error; `to_text`
+//! writes it. `load` never fails: it gives the defaults and a notice for a
+//! bad file, and never writes. `save` writes atomically through
+//! `<path>.tmp`, as saves do.
 
 use std::{
     fs, io,
@@ -68,11 +70,19 @@ fn settings(volume: u8, muted: bool) -> Settings {
     }
 }
 
+/// Parses text that must be valid, with nothing replaced.
+fn parsed(text: &str) -> Settings {
+    let (settings, notice) = Settings::parse(text).unwrap();
+    assert_eq!(notice, None, "{text:?}");
+    settings
+}
+
+/// Whole numbers outside 0 to `MAX_VOLUME`, including ones no `u8` holds:
+/// each resets only the volume (amended 2026-12-08).
+const OUT_OF_RANGE: [i64; 7] = [-1, 101, 150, 255, 256, i64::MIN, i64::MAX];
+
 /// Text that is not valid settings, one per error class.
-const INVALID: [&str; 9] = [
-    "volume = 101",
-    "volume = -1",
-    "volume = 256",
+const INVALID: [&str; 6] = [
     "volume = 1.5",
     "volume = \"loud\"",
     "muted = 1",
@@ -92,46 +102,45 @@ fn the_defaults_are_full_volume_and_not_muted() {
 
 #[test]
 fn an_empty_file_gives_the_defaults() {
-    assert_eq!(Settings::parse("").unwrap(), Settings::default());
+    assert_eq!(parsed(""), Settings::default());
 }
 
 #[test]
 fn missing_keys_take_their_defaults() {
-    assert_eq!(
-        Settings::parse("muted = true").unwrap(),
-        settings(MAX_VOLUME, true)
-    );
-    assert_eq!(Settings::parse("volume = 35").unwrap(), settings(35, false));
+    assert_eq!(parsed("muted = true"), settings(MAX_VOLUME, true));
+    assert_eq!(parsed("volume = 35"), settings(35, false));
 }
 
 #[test]
 fn comments_and_blank_lines_are_allowed() {
     let text = "# my settings\n\nvolume = 40 # quieter\n\nmuted = false\n";
-    assert_eq!(Settings::parse(text).unwrap(), settings(40, false));
+    assert_eq!(parsed(text), settings(40, false));
 }
 
 #[test]
 fn every_volume_from_zero_to_the_maximum_is_accepted() {
     for volume in 0..=MAX_VOLUME {
-        let parsed = Settings::parse(&format!("volume = {volume}")).unwrap();
-        assert_eq!(parsed.volume, volume);
+        assert_eq!(parsed(&format!("volume = {volume}")).volume, volume);
     }
 }
 
 #[test]
-fn a_volume_above_the_maximum_is_an_error() {
-    for volume in [u32::from(MAX_VOLUME) + 1, 150, 255] {
-        assert!(
-            Settings::parse(&format!("volume = {volume}")).is_err(),
-            "volume {volume}"
-        );
+fn an_out_of_range_volume_takes_the_default_with_a_notice_and_keeps_the_rest() {
+    for volume in OUT_OF_RANGE {
+        let text = format!("volume = {volume}\nmuted = true\nfuture = 7\n");
+        let (read, notice) = Settings::parse(&text).unwrap();
+        assert_eq!(read.volume, Settings::default().volume, "volume {volume}");
+        assert!(read.muted, "volume {volume}: mute was not kept");
+        assert!(notice.is_some(), "volume {volume}: no notice");
+        let table: toml::Table = read.to_text().parse().unwrap();
+        assert_eq!(table["future"].as_integer(), Some(7), "volume {volume}");
     }
 }
 
 #[test]
 fn every_invalid_text_is_an_error() {
-    // Out of range, a negative or too large integer, a float, a string, a
-    // non-boolean mute, a key given twice (TOML forbids it), bad syntax.
+    // A float, a string, a non-boolean mute, a key given twice (TOML
+    // forbids it), bad syntax.
     for text in INVALID {
         assert!(Settings::parse(text).is_err(), "{text:?}");
     }
@@ -150,7 +159,7 @@ fn settings_round_trip_through_text() {
     for volume in [0, 1, 35, MAX_VOLUME] {
         for muted in [false, true] {
             let original = settings(volume, muted);
-            assert_eq!(Settings::parse(&original.to_text()).unwrap(), original);
+            assert_eq!(parsed(&original.to_text()), original);
         }
     }
 }
@@ -165,12 +174,12 @@ fn the_written_text_holds_the_known_keys_as_toml() {
 #[test]
 fn unknown_keys_and_tables_survive_a_rewrite() {
     let text = "volume = 60\nfuture = \"kept\"\n\n[keyboard]\na = [\"X\", \"K\"]\n";
-    let parsed = Settings::parse(text).unwrap();
-    assert_eq!(parsed.volume, 60);
-    let rewritten = Settings::parse(&parsed.to_text()).unwrap();
-    assert_eq!(rewritten, parsed);
+    let first = parsed(text);
+    assert_eq!(first.volume, 60);
+    let rewritten = parsed(&first.to_text());
+    assert_eq!(rewritten, first);
 
-    let table: toml::Table = parsed.to_text().parse().unwrap();
+    let table: toml::Table = first.to_text().parse().unwrap();
     assert_eq!(table["future"].as_str(), Some("kept"));
     let keys = table["keyboard"]["a"].as_array().unwrap();
     assert_eq!(keys.len(), 2);
@@ -219,6 +228,18 @@ fn an_invalid_file_gives_the_defaults_and_a_notice_and_is_left_untouched() {
 }
 
 #[test]
+fn an_out_of_range_volume_in_a_file_keeps_the_rest_with_a_notice_and_is_left_untouched() {
+    let dir = ScratchDirectory::create();
+    let text = "volume = 150\nmuted = true\n";
+    fs::write(dir.settings(), text).unwrap();
+    let (loaded, notice) = load(dir.settings());
+    assert_eq!(loaded, settings(Settings::default().volume, true));
+    assert!(notice.is_some());
+    assert_eq!(fs::read_to_string(dir.settings()).unwrap(), text);
+    assert_eq!(dir.entries(), ["settings.toml"]);
+}
+
+#[test]
 fn a_file_that_is_not_utf8_gives_the_defaults_and_a_notice() {
     let dir = ScratchDirectory::create();
     let bytes = b"volume = 30\nmuted = \xFF\n";
@@ -246,7 +267,7 @@ fn an_unreadable_file_gives_the_defaults_and_a_notice() {
 #[test]
 fn saving_then_loading_gives_the_same_settings() {
     let dir = ScratchDirectory::create();
-    let mut original = Settings::parse("volume = 70\n[keyboard]\na = [\"X\"]\n").unwrap();
+    let mut original = parsed("volume = 70\n[keyboard]\na = [\"X\"]\n");
     original.muted = true;
     save(dir.settings(), &original).unwrap();
     assert_eq!(load(dir.settings()), (original, None));

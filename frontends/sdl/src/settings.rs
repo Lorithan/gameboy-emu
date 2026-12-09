@@ -10,7 +10,6 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ParseError {
     TomlError(toml::de::Error),
-    VolumeRangeError(u8),
 }
 
 impl std::fmt::Display for ParseError {
@@ -24,12 +23,6 @@ impl std::fmt::Display for ParseError {
                     error_string.lines().next().unwrap_or_default()
                 )
             }
-            ParseError::VolumeRangeError(volume) => {
-                write!(
-                    f,
-                    "volume cannot exceed bounds 0-{MAX_VOLUME}, found: {volume}"
-                )
-            }
         }
     }
 }
@@ -38,7 +31,6 @@ impl std::error::Error for ParseError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             ParseError::TomlError(error) => Some(error),
-            ParseError::VolumeRangeError(_) => None,
         }
     }
 }
@@ -46,6 +38,26 @@ impl std::error::Error for ParseError {
 impl From<toml::de::Error> for ParseError {
     fn from(value: toml::de::Error) -> Self {
         ParseError::TomlError(value)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct RawSettings {
+    volume: i64,
+    muted: bool,
+
+    #[serde(flatten)]
+    unknown_keys: toml::Table,
+}
+
+impl Default for RawSettings {
+    fn default() -> Self {
+        Self {
+            volume: i64::from(MAX_VOLUME),
+            muted: false,
+            unknown_keys: Default::default(),
+        }
     }
 }
 
@@ -69,15 +81,32 @@ impl Default for Settings {
     }
 }
 
-impl Settings {
-    fn parse(text: &str) -> Result<Settings, ParseError> {
-        let settings: Settings = toml::from_str(text)?;
+impl From<RawSettings> for Settings {
+    fn from(value: RawSettings) -> Self {
+        Self {
+            volume: value.volume as u8,
+            muted: value.muted,
+            unknown_keys: value.unknown_keys,
+        }
+    }
+}
 
-        if settings.volume > MAX_VOLUME {
-            return Err(ParseError::VolumeRangeError(settings.volume));
+impl Settings {
+    fn parse(text: &str) -> Result<(Settings, Option<String>), ParseError> {
+        let mut settings: RawSettings = toml::from_str(text)?;
+
+        if settings.volume > i64::from(MAX_VOLUME) || settings.volume < 0 {
+            let volume = settings.volume;
+            settings.volume = i64::from(Settings::default().volume);
+            return Ok((
+                Settings::from(settings),
+                Some(format!(
+                    "volume cannot exceed bounds 0-{MAX_VOLUME}, found: {volume}",
+                )),
+            ));
         }
 
-        Ok(settings)
+        Ok((Settings::from(settings), None))
     }
 
     #[cfg_attr(
@@ -106,7 +135,7 @@ pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {
     }
 
     match Settings::parse(&text) {
-        Ok(settings) => (settings, None),
+        Ok(settings) => settings,
         Err(e) => (Settings::default(), Some(format!("{e}"))),
     }
 }

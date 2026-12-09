@@ -1570,3 +1570,7 @@ After A8 closed, the user decided an out-of-range volume should not discard the 
   - mute, or the unknown keys, dropped when the volume is replaced;
   - a notice for a valid volume.
 - **Against the committed code:** the tests do not compile, because `parse` returns no notice yet.
+- **Result (2026-12-08):**
+  - **The user's implementation:** a private `RawSettings` (volume as `i64`) is read by serde. `parse` resets an out-of-range volume to the default with a notice, then converts through a `From<RawSettings>` whose `as u8` relies on that check. The user judged the unchecked `From` acceptable, since `RawSettings` is private and `parse` is its only caller.
+  - **Bug found in review (fixed):** the first version noticed the bad value but converted with `u8::try_from`, which keeps 101 to 255.
+  - **Checks:** 23 of 23 pass; **1,012 passed with 103 ignored** in debug and release; fmt and strict Clippy clean; all twenty fixture scripts pass.
