@@ -1471,7 +1471,7 @@ The user chose serde over the hand-written format of decision 10, and TOML on th
 4. **Writing:** at once on every change, atomically, as saves do: a temporary file, `sync_all`, then a rename. The user may generalise `write_save` into a shared helper.
 5. **Structure:** a pure `Settings` type (`volume`, `muted`, the unknown keys) with pure parsing and text conversion, and a thin file layer to load from and save to a path, tested against temporary folders without SDL. `Application` owns the settings and their path; sessions take the gain from them.
 6. **A8 wires up reading:** `volume` and `muted` are applied to the gain at startup, replacing the fixed `gain(MAX_VOLUME, false)`, so editing the file and relaunching is a manual check. The writer is built and tested in A8 and first called by A9's hotkeys. **Defaults:** volume 100 and `muted = false`.
-7. **Not in A8:** bindings (A10), gamepads (A11), fullscreen (A9, not persisted). Window size and position are not persisted in the first release.
+7. **Not in A8:** bindings (A10), gamepads (A11), fullscreen (A9, not persisted). Window size and position are not persisted in the first release. **Amended 2026-12-08 (the user, at A9):** fullscreen is persisted after all, as a `fullscreen` key.
 
 ## A8 test contract (agreed 2026-12-08, [#110](https://github.com/Lorithan/gameboy-emu/issues/110))
 
@@ -1574,3 +1574,85 @@ After A8 closed, the user decided an out-of-range volume should not discard the 
   - **The user's implementation:** a private `RawSettings` (volume as `i64`) is read by serde. `parse` resets an out-of-range volume to the default with a notice, then converts through a `From<RawSettings>` whose `as u8` relies on that check. The user judged the unchecked `From` acceptable, since `RawSettings` is private and `parse` is its only caller.
   - **Bug found in review (fixed):** the first version noticed the bad value but converted with `u8::try_from`, which keeps 101 to 255.
   - **Checks:** 23 of 23 pass; **1,012 passed with 103 ignored** in debug and release; fmt and strict Clippy clean; all twenty fixture scripts pass.
+
+## A9 decisions (agreed 2026-12-08, [#111](https://github.com/Lorithan/gameboy-emu/issues/111))
+
+The user took every recommendation, and chose to persist fullscreen (amending A8 decision 7). Decision 10's mute on Ctrl+M and fullscreen on F11 are confirmed.
+
+1. **Keys:**
+   - volume up: **Ctrl+=** (with or without Shift, so Ctrl++ works too) and **keypad +**;
+   - volume down: **Ctrl+-** and **keypad −**;
+   - both repeat when held;
+   - mute: **Ctrl+M**; fullscreen: **F11**; neither repeats.
+   - Ctrl keeps the app's keys apart from the plain keys A10 lets players bind, like Ctrl+P and Ctrl+O. **App hotkeys are handled first and never reach the Game Boy's input.**
+2. **Steps:** a volume key moves to the next multiple of 5 in its direction, clamped to 0-100 (47 goes up to 50 and down to 45).
+3. **Volume and mute:** a volume key unmutes. Volume 0 and mute stay separate, so unmuting restores the volume.
+4. **Where:** the volume and mute keys work in a running game, paused or not. F11 works everywhere, picker included.
+5. **Notices:** a short message ("Volume 55%", "Muted", "Sound on") that replaces the current notice and shows for about 1.5 s, against 5 s for errors. A failed save keeps the change for this run and says it was not saved. With no preferences folder, nothing is saved and nothing is repeated on each key, since startup already said so.
+6. **Saving:** at once, on every change (A8 decision 4). **Risk:** a held volume key repeats about 30 times a second, each with `sync_all`. It is checked by hand with the underrun counter; if it stutters, save on release or after a short delay.
+7. **Fullscreen:** borderless desktop fullscreen (SDL3's default), not a display-mode change. Esc keeps its meaning (to the picker), and F11 is the only way out. **Persisted** as `fullscreen` (default false), applied at startup and saved on each F11. The cursor stays visible.
+8. **Testing:** pure tests for the keys, the steps, mute and fullscreen with their notices, and the `fullscreen` setting; A8's tests cover saving. A manual checklist covers the rest, including the held key and that a hotkey never presses a Game Boy button.
+
+## A9 test contract (proposed 2026-12-08, [#111](https://github.com/Lorithan/gameboy-emu/issues/111))
+
+**Names (proposed):**
+- **A new frontend module `hotkeys`:**
+  - `Hotkey`, an enum with `VolumeUp`, `VolumeDown`, `ToggleMute` and `ToggleFullscreen`, deriving `Debug`, `Clone`, `Copy`, `PartialEq` and `Eq`;
+  - `hotkey(scancode: Scancode, keymod: Mod, repeat: bool) -> Option<Hotkey>`;
+  - `step_volume(volume: u8, up: bool) -> u8`.
+- **In `settings`:** a public `fullscreen: bool` on `Settings`, and `Settings::apply(&mut self, hotkey: Hotkey) -> Option<String>`, which changes the settings and gives the notice to show.
+
+**Behaviour pinned:**
+- **Keys:**
+  - volume up is Ctrl+= (left or right Ctrl, with or without Shift) or keypad + (with or without Ctrl), repeating;
+  - volume down is the same with - and keypad −;
+  - Ctrl+M mutes, F11 toggles fullscreen, and neither repeats;
+  - =, - and M without Ctrl (plain, with Shift, or with Alt) are not hotkeys;
+  - nor are P, O, X, Return, Up, F10 or F12, with or without Ctrl.
+- **Steps:**
+  - examples: 0→5/0, 3→5/0, 5→10/0, 47→50/45, 50→55/45, 98→100/95, 100→100/95;
+  - for every volume from 0 to 100, both directions land on a multiple of 5 within range, move unless at a limit, and move by at most 5;
+  - 20 steps cross the whole range both ways.
+- **`apply`:**
+  - a volume key steps the volume, unmutes (even at a limit), and gives a notice containing the new value and `%`;
+  - mute toggles, keeps the volume, and gives two different, non-empty notices;
+  - volume 0 is not mute;
+  - fullscreen toggles with no notice and changes nothing else, and the volume and mute keys leave fullscreen alone;
+  - the gain follows.
+- **Settings:**
+  - `fullscreen` defaults to false, is read, written and round-trips;
+  - `fullscreen = 1` is invalid;
+  - an out-of-range volume keeps it.
+
+**Left open:**
+- the notices' exact wording beyond the number;
+- the short notice duration and how it is passed;
+- how `Application` routes hotkeys before the game input (the manual check confirms that no hotkey presses a button);
+- applying fullscreen to the window at startup and on F11;
+- where the save failure notice comes from.
+
+**Tests (uncommitted in the working tree until the user's implementation), 18 new:**
+- **`frontends/sdl/src/hotkeys/tests.rs`, 16:**
+  - keys: `ctrl_equals_and_keypad_plus_raise_the_volume_and_repeat`, `ctrl_minus_and_keypad_minus_lower_the_volume_and_repeat`, `ctrl_m_toggles_mute_once_per_press`, `f11_toggles_fullscreen_once_per_press`, `the_plain_keys_are_left_to_the_game`, `other_keys_are_not_these_hotkeys`;
+  - steps: `a_step_goes_to_the_next_multiple_of_five`, `every_step_lands_on_a_multiple_of_five_within_range`, `twenty_steps_cross_the_whole_range`;
+  - `apply`: `a_volume_key_steps_the_volume_and_names_it`, `a_volume_key_unmutes`, `mute_toggles_and_keeps_the_volume`, `volume_zero_is_not_mute`, `fullscreen_toggles_without_a_notice_and_touches_nothing_else`, `volume_and_mute_keys_leave_fullscreen_alone`, `the_gain_follows_the_hotkeys`.
+- **`frontends/sdl/src/settings/tests.rs`, 2 new:** `fullscreen_is_read_and_round_trips` and `an_out_of_range_volume_keeps_fullscreen`. Also, `fullscreen = 1` joins the invalid texts, and the defaults test (renamed `the_defaults_are_full_volume_not_muted_and_windowed`) checks fullscreen.
+
+**Manual checklist (the user runs; the assistant announces each run):**
+1. Ctrl+= and Ctrl+- step by 5 with a notice, held keys repeat, and the limits hold. The keypad keys work too.
+2. Ctrl+M mutes and unmutes, and a volume key unmutes.
+3. The volume, mute and fullscreen survive a relaunch, and the file shows them.
+4. **Holding a volume key for a few seconds** with the `checked` profile: no audible stutter, and no underruns beyond the startup one.
+5. F11 in the picker and in a game, back and forth, and across Esc to the picker and another game. Fullscreen at startup when saved.
+6. No hotkey presses a Game Boy button: with = or M bound to a button (or by watching a game that reacts to every key), Ctrl+= and Ctrl+M do nothing in the game.
+7. With the settings file read-only, a change applies for the run and a notice says it was not saved.
+
+**Against the current frontend:** the tests do not compile, because the `hotkeys` module, `fullscreen` and `apply` do not exist yet.
+
+**Validation** (a throwaway reference in a scratch worktree on `3dad239`, with its own build folder, 2026-12-08):
+- **The reference passes all 41 settings and hotkey tests:** **1,030 passed with 103 ignored** in debug and release (1,012 + 18). fmt and strict Clippy are clean.
+- **21 of 21 deliberate breaks fail at least one test:**
+  - **Keys:** plain = raising the volume; the keypad needing Ctrl; right Ctrl ignored; Ctrl+Shift rejected; volume keys not repeating; mute or F11 repeating; F11 needing Ctrl; mute on any modifier.
+  - **Steps:** plain +5 steps; no upper clamp; down always −5.
+  - **`apply`:** volume keys keeping mute; mute zeroing the volume; a notice without the number; the same mute and unmute notice; fullscreen never toggling, or giving a notice; volume keys clearing fullscreen.
+  - **Settings:** fullscreen not read, or not written.
