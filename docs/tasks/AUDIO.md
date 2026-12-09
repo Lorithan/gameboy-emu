@@ -1436,3 +1436,18 @@ None of the three stops the CPU in its minute, so **STOP padding is not exercise
 - item 3's counters: "no underruns after the first second" (A6's startup stall);
 - item 4: mute moves to A9, which builds it;
 - item 5 is now judged with the headroom, so the output is 6 dB quieter than at A6. Turn the system volume up to compensate.
+
+## A7 result (2026-12-08, [#109](https://github.com/Lorithan/gameboy-emu/issues/109))
+
+- **The tests** (`7566dc0`): the two pipeline tests and the three renders, as agreed. 989 passed with 103 ignored in debug and release; strict Clippy clean in both; all twenty fixture scripts pass, including `run-audio-renders.ps1`.
+- **The user's change:** `AudioPipeline::HEADROOM = 0.5`, applied with the gain in `process`.
+- **The listening review,** by the user with the release build (item 3 with the `checked` profile), after the headroom: **all five items pass, with no problems heard.**
+  1. Pinned homebrew: MaxPirate, Tobu Tobu Girl and Renegade Rush. **Passes.**
+  2. The user's Pokémon. **Passes.**
+  3. **11 minutes of play:** 59.72 frames per second (39,617 frames in 663.4 s), **0 underruns** (this time not even the startup one), a queue range of 959 to 2,410 frames at 48 kHz, and no core frames dropped. Sound effects still landed on their events at the end. **Passes.** The low point, 959 frames (20 ms of sound), means the loop sometimes woke about 13 ms later than planned, with room to spare.
+  4. Transitions: pause and resume, another ROM, Esc to the picker, dragging the window. **Passes.**
+  5. Level, with the 6 dB headroom. **Passes.**
+
+**The audio path is complete:** the APU, the pipeline, the device and the pacing are all in place, with M7's repeatable checks (gate item 1) and the listening review done. The remaining M7 slices are usability (A8-A11), the README, the compatibility report and the release.
+
+Next: A8, the settings file ([#110](https://github.com/Lorithan/gameboy-emu/issues/110)).
