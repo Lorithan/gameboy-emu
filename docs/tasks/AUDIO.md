@@ -187,7 +187,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
     - **Not chosen:** fast-forward. It would need the M6 note on emulated time revisited.
     - **Out:** save states, CGB, link cable.
     - **Settings that persist** (bindings, volume, mute) need a file. Proposed:
-      - a hand-written `key = value` text file in SDL's per-user preferences folder (`%APPDATA%` on Windows), with no serde, as with the save footer;
+      - a hand-written `key = value` text file in SDL's per-user preferences folder (`%APPDATA%` on Windows), with no serde, as with the save footer. **Changed 2026-12-08 (the user):** a TOML file through `serde` and `toml`, which is easier to maintain; see the A8 decisions;
       - an unreadable or invalid file gives the defaults and a notice, and is not overwritten until the user changes a setting, as with saves.
 
       Details go into A8's contract.
@@ -1451,3 +1451,78 @@ None of the three stops the CPU in its minute, so **STOP padding is not exercise
 **The audio path is complete:** the APU, the pipeline, the device and the pacing are all in place, with M7's repeatable checks (gate item 1) and the listening review done. The remaining M7 slices are usability (A8-A11), the README, the compatibility report and the release.
 
 Next: A8, the settings file ([#110](https://github.com/Lorithan/gameboy-emu/issues/110)).
+
+## A8 decisions (agreed 2026-12-08, [#110](https://github.com/Lorithan/gameboy-emu/issues/110))
+
+The user chose serde over the hand-written format of decision 10, and TOML on the assistant's recommendation, and took every other recommendation.
+
+1. **Location:** `settings.toml` in SDL's `get_pref_path("", "gameboy-emu")` (`%APPDATA%\gameboy-emu\` on Windows; SDL creates the folder). An empty organisation keeps the path short and anonymous. If SDL gives no folder, the app runs on the defaults with a notice and never writes. No portable mode for now.
+2. **Format: TOML, through `serde` (with `derive`) and `toml`,** dependencies of the frontend crate only (the core stays dependency-free). Both are MIT or Apache-2.0; A14 lists them in the release notices. JSON was rejected because it allows no comments and one stray comma breaks the file.
+   - Top-level keys: `volume` (an integer, 0 to 100) and `muted` (a boolean).
+   - A10 and A11 add tables later, storing keys by SDL's scancode names as strings: neither `Scancode` nor the core's `Button` is serde-aware, and the core should not depend on serde for this.
+3. **A bad file:**
+   - **Any error** (TOML syntax, a wrong type, an out-of-range value found by a validation step after parsing) gives **the defaults for the whole file and a notice**. Per-key fallbacks would need a custom deserialiser for every field. The notice carries `toml`'s line and column.
+   - **Missing keys** take their defaults (`#[serde(default)]`), so older files load after new settings are added.
+   - **Unknown keys are kept** (flattened into a `toml::Table`) and written back, so a newer version's settings survive a run of an older one.
+   - **No file:** the defaults, silently; the file is created at the first change. **An unreadable file** (any error but "not found") or **non-UTF-8 content:** the defaults and a notice.
+   - **Never overwritten until the user changes a setting.** It is then rewritten whole; comments written by hand are lost (`toml_edit` would keep them; not worth it).
+   - Notices reach the screen, like `init_audio`'s.
+4. **Writing:** at once on every change, atomically, as saves do: a temporary file, `sync_all`, then a rename. The user may generalise `write_save` into a shared helper.
+5. **Structure:** a pure `Settings` type (`volume`, `muted`, the unknown keys) with pure parsing and text conversion, and a thin file layer to load from and save to a path, tested against temporary folders without SDL. `Application` owns the settings and their path; sessions take the gain from them.
+6. **A8 wires up reading:** `volume` and `muted` are applied to the gain at startup, replacing the fixed `gain(MAX_VOLUME, false)`, so editing the file and relaunching is a manual check. The writer is built and tested in A8 and first called by A9's hotkeys. **Defaults:** volume 100 and `muted = false`.
+7. **Not in A8:** bindings (A10), gamepads (A11), fullscreen (A9, not persisted). Window size and position are not persisted in the first release.
+
+## A8 test contract (proposed 2026-12-08, [#110](https://github.com/Lorithan/gameboy-emu/issues/110))
+
+**Dependencies (the user adds them):** in `frontends/sdl/Cargo.toml`, `serde = { version = "1", features = ["derive"] }` and `toml = "1"`. The reference resolved serde 1.0.230 and toml 1.2.3 (TOML 1.1).
+
+**Names (proposed), in a new frontend module `settings`:**
+- `Settings` with public `volume: u8` and `muted: bool`, and the unknown keys in a `toml::Table`. It derives `Debug`, `Clone`, `PartialEq`, `Serialize` and `Deserialize`, and implements `Default`.
+- `Settings::parse(text: &str) -> Result<Settings, E>`, where `E: Display`; `Settings::to_text(&self) -> String`; `Settings::gain(&self) -> f32`.
+- `load(path: &Path) -> (Settings, Option<String>)`: the settings and a notice, if any.
+- `save(path: &Path, settings: &Settings) -> io::Result<()>`, writing through `<path>.tmp`.
+
+**Behaviour pinned:**
+- **Defaults:** volume `MAX_VOLUME` (100) and not muted; an empty text and any missing key take them.
+- **Parsing:** comments and blank lines are allowed. Every volume from 0 to 100 is accepted. Anything else is an error: above 100, negative, above 255, a float, a string, a non-boolean `muted`, a key given twice (TOML forbids it), or bad syntax. A syntax error's message names its line ("line 2").
+- **Writing:** text round-trips exactly; the written text is TOML holding `volume` and `muted`; unknown keys and tables survive parsing and rewriting.
+- `gain()` equals `gain(volume, muted)`.
+- **`load`** never writes:
+  - a missing file gives the defaults, no notice, and creates nothing;
+  - a valid file loads without a notice;
+  - every invalid text, non-UTF-8 content, and an unreadable path (a folder) give the defaults and a notice, and leave the file byte-for-byte untouched.
+- **`save`:**
+  - saving and loading give back the same settings, unknown keys included;
+  - only `settings.toml` remains afterwards;
+  - it replaces an invalid file;
+  - if the write fails before the rename (a folder in the temporary file's place), the old file survives unchanged;
+  - saving into a missing folder fails and creates nothing (SDL creates the real folder).
+
+**Left open:**
+- **The notices' wording.** `toml`'s messages span several lines with a source excerpt, so the on-screen notice should probably be condensed to one line. The tests only pin that the syntax error's message names its line.
+- **The error type.**
+- **Where the atomic write lives:** a helper shared with saves, or the settings module's own.
+- **How `Application` finds the path and hands the gain to sessions.** That wiring is checked by hand: edit the file and relaunch.
+
+**Tests (uncommitted in the working tree until the user's implementation): `frontends/sdl/src/settings/tests.rs`, 22:**
+- **Defaults and parsing:** `the_defaults_are_full_volume_and_not_muted`, `an_empty_file_gives_the_defaults`, `missing_keys_take_their_defaults`, `comments_and_blank_lines_are_allowed`, `every_volume_from_zero_to_the_maximum_is_accepted`, `a_volume_above_the_maximum_is_an_error`, `every_invalid_text_is_an_error`, `a_syntax_error_names_its_line`
+- **Writing:** `settings_round_trip_through_text`, `the_written_text_holds_the_known_keys_as_toml`, `unknown_keys_and_tables_survive_a_rewrite`, `the_gain_follows_the_volume_and_mute`
+- **Loading:** `a_missing_file_gives_the_defaults_silently_and_creates_nothing`, `a_valid_file_loads_without_a_notice`, `an_invalid_file_gives_the_defaults_and_a_notice_and_is_left_untouched`, `a_file_that_is_not_utf8_gives_the_defaults_and_a_notice`, `an_unreadable_file_gives_the_defaults_and_a_notice`
+- **Saving:** `saving_then_loading_gives_the_same_settings`, `saving_leaves_only_the_settings_file`, `saving_replaces_an_invalid_file`, `a_failed_save_leaves_the_old_file_intact`, `saving_into_a_missing_folder_fails_and_creates_nothing`
+
+**Manual check after the implementation:**
+1. With no file, the game plays at full volume and no file is created.
+2. A file with `volume = 50` is quieter after a relaunch, and `muted = true` is silent.
+3. A broken file shows a notice, plays at full volume, and is left unchanged.
+
+**Against the current frontend:** the tests do not compile, because the module does not exist yet.
+
+**Validation** (a throwaway reference in a scratch worktree on `dda3b53`, with its own build folder, 2026-12-08):
+- **The reference passes all 22 tests:** **1,011 passed with 103 ignored** in debug and release (989 + 22). fmt and strict Clippy are clean in both.
+- **17 of 17 deliberate breaks fail at least one test:**
+  - **Defaults:** a default volume of 50; no `#[serde(default)]`.
+  - **Range:** no range check; a range check off by one.
+  - **Unknown keys:** not flattened; flattened but not written.
+  - **Loading:** a missing file giving a notice; a missing file created; an invalid file overwritten on load; non-UTF-8 content or an unreadable file with no notice.
+  - **Saving:** writing in place; never renaming; creating missing folders.
+  - **Gain and errors:** a gain that ignores mute; parse errors giving the defaults; errors without a location.
