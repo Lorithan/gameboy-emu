@@ -1595,6 +1595,8 @@ The user took every recommendation, and chose to persist fullscreen (amending A8
 
 ## A9 test contract (proposed 2026-12-08, [#111](https://github.com/Lorithan/gameboy-emu/issues/111))
 
+> **Amended 2026-12-09:** `Hotkey` covers every app-level action, `Settings::apply` is replaced by two methods, and notices get a kind. See "A9 amendment: app hotkeys and notice kinds" below, which takes precedence over this section where they differ.
+
 **Names (proposed):**
 - **A new frontend module `hotkeys`:**
   - `Hotkey`, an enum with `VolumeUp`, `VolumeDown`, `ToggleMute` and `ToggleFullscreen`, deriving `Debug`, `Clone`, `Copy`, `PartialEq` and `Eq`;
@@ -1656,3 +1658,31 @@ The user took every recommendation, and chose to persist fullscreen (amending A8
   - **Steps:** plain +5 steps; no upper clamp; down always −5.
   - **`apply`:** volume keys keeping mute; mute zeroing the volume; a notice without the number; the same mute and unmute notice; fullscreen never toggling, or giving a notice; volume keys clearing fullscreen.
   - **Settings:** fullscreen not read, or not written.
+
+## A9 amendment: app hotkeys and notice kinds (agreed 2026-12-09, [#111](https://github.com/Lorithan/gameboy-emu/issues/111))
+
+Raised by the user in review: a hotkey is any app-level control action, not only one that changes the settings, so pausing and opening a ROM belong with the others, and `Settings` should not need a catch-all for actions that are not about it. The user also proposed an app-owned notice queue; for A9 the agreed step is smaller, and the queue goes to the new M8 milestone.
+
+**Decisions (amending A9 decisions 1, 4 and 5):**
+1. **`Hotkey` names every app-level action:** `VolumeUp`, `VolumeDown`, `ToggleMute`, `ToggleFullscreen`, `TogglePause` (Ctrl+P) and `OpenRom` (Ctrl+O). Neither of the new two repeats. Plain P and O are not hotkeys; plain O stays the picker's own key, in `lib.rs`.
+2. **`Settings::apply` is dropped.** `Application` is the one place that dispatches a `Hotkey`:
+   - `Settings::step_volume(&mut self, up: bool) -> String` steps the volume through `hotkeys::step_volume`, unmutes, and gives the notice ("Volume 55%");
+   - `Settings::toggle_mute(&mut self) -> String` gives "Muted" or "Sound on";
+   - fullscreen stays a field flip in `Application`, made only once the window's `set_fullscreen` succeeds;
+   - pause and open-ROM change no settings.
+3. **Where:** pause works in a running game, as before, and moves out of `Session::handle_input` into the hotkey path, so `Session` keeps only `pause`, `unpause` and `is_paused`. Ctrl+O works everywhere, as before. Volume and mute stay in a running game; F11 stays everywhere.
+4. **Notices carry a kind:** for example `Info` (about 1.5 s) and `Error` (5 s), the kind giving the duration. There is still one current notice, and a new one replaces it, so a held volume key never builds a backlog. It stays in `Session`, since every short notice comes from a running game. Failures (saving, fullscreen) are shown through `Screen::report`.
+5. **Deferred to M8, GUI overhaul** ([milestone](https://github.com/Lorithan/gameboy-emu/milestone/9), after the first release): an `Application`-owned notice queue with kinds for duration, position and colour ([#122](https://github.com/Lorithan/gameboy-emu/issues/122)); a settings menu ([#123](https://github.com/Lorithan/gameboy-emu/issues/123)); a library picker ([#124](https://github.com/Lorithan/gameboy-emu/issues/124)). Whether app hotkeys are rebindable is an open question for the A10 decisions.
+
+**Test changes (still 18 new tests):**
+- **`hotkeys/tests.rs`, 10:** the six key tests and three step tests stay. P and O leave `other_keys_are_not_these_hotkeys` and join `the_plain_keys_are_left_to_the_game` (without Ctrl). New: `ctrl_p_pauses_and_ctrl_o_opens_a_rom_once_per_press` (left or right Ctrl, with or without Shift; neither repeats). The seven `apply` tests leave this file.
+- **`settings/tests.rs`, 8:** the two fullscreen tests, plus six for the methods: `a_volume_step_moves_the_volume_and_names_it`, `a_volume_step_unmutes` (at both limits too), `mute_toggles_and_keeps_the_volume`, `volume_zero_is_not_mute`, `volume_and_mute_leave_fullscreen_alone` and `the_gain_follows_the_volume_step_and_mute`. The fullscreen-toggle test is dropped, since there is no settings method for it.
+- **Left open, checked by hand:** the notice kinds' names and how a session is given one; the pause and open-ROM wiring.
+- **Manual checklist addition:** 8. Ctrl+P pauses and resumes a game and does nothing in the picker; Ctrl+O opens the dialog from both; neither is felt by the game.
+
+**Validation** (a throwaway reference in a scratch worktree on `44d9439`, with its own build folder, 2026-12-09):
+- **The reference passes all 41 settings and hotkey tests:** **1,030 passed with 103 ignored** in debug and release. fmt and strict Clippy are clean.
+- **28 of 28 deliberate breaks fail at least one test:**
+  - **Keys:** the keypad needing Ctrl, or keypad − missing; plain = raising the volume; volume keys not repeating; nothing filtered on repeat; right Ctrl ignored; Ctrl+Shift rejected; M or P without Ctrl; Ctrl+O missing; pause and open-ROM swapped; F11 needing Ctrl; F12 as fullscreen; Ctrl+X as a hotkey.
+  - **Steps:** plain +5; no upper clamp; down staying on a multiple of 5; down always −5; steps of 10.
+  - **Methods:** a step keeping mute, or unmuting only when the volume moved; a notice without `%`, or naming the old volume; mute only muting; one notice for mute and unmute; mute zeroing the volume; a step clearing fullscreen; volume 0 counted as muted.
