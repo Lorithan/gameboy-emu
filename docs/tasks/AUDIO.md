@@ -1839,3 +1839,31 @@ A11 comes before A10 (the user's choice, 2026-12-09). The user took every recomm
   - removing one pad releases every pad's held inputs (decision 5);
   - after focus loss or a screen change, a stick still tilted presses again only after returning past 40%, like having to press a key again;
   - with several startup errors, the picker shows only the last; M8's notice queue ([#122](https://github.com/Lorithan/gameboy-emu/issues/122)) covers it.
+
+## A10 decisions (agreed 2026-12-09, [#112](https://github.com/Lorithan/gameboy-emu/issues/112))
+
+The user moved the remap screen to M8's settings menu ([#123](https://github.com/Lorithan/gameboy-emu/issues/123)): A10 makes the bindings configurable in `settings.toml` only. The user took every recommendation, with decisions 5, 8 and 10 as revised in discussion.
+
+1. **Format:** a `[bindings]` table keyed by Game Boy button (`a`, `b`, `start`, `select`, `up`, `down`, `left`, `right`), each a list of control names:
+   ```toml
+   [bindings]
+   a  = ["key:X", "key:K", "pad:east"]
+   up = ["key:W", "key:Up", "pad:dpad up", "stick:up"]
+   ```
+   The prefix names the source (`key:`, `pad:`, `stick:`), so one list mixes keys, pad buttons and stick directions. Any control may be bound to any button.
+2. **Names:**
+   - **keys:** SDL's scancode names (`Scancode::name` and `from_name`), such as `Return` and `Right Shift`; case-insensitive, as SDL is;
+   - **pad buttons and the stick:** a fixed table of our own, by position (`south`, `east`, `west`, `north`, `dpad up`, `left shoulder` and so on; `up`, `down`, `left`, `right` for the stick). SDL's gamepad strings are not used: they follow the Xbox labels, where "b" is East, which this layout binds to the Game Boy's A.
+3. **Missing entries:** no table gives the default layout; a button left out keeps its default controls; an empty list leaves that button deliberately unbound.
+4. **Errors** (an unknown name, a control under two buttons, a reserved key, a value of the wrong type) give **the default layout for every button and a notice** naming the first problem. The rest of the file is kept. The table is read as a raw value and converted afterwards, as `volume` is.
+5. **Writing (revised):** the bindings are always written as the current layout, the defaults included, so the file shows the layout to edit. An invalid table is kept as it was read and written back unchanged until the user fixes it, so a typo is never silently replaced.
+6. **Reserved keys** never reach the game and cannot be bound: Escape (back to the picker), F11, Keypad + and Keypad − (hotkeys with any modifier). Binding one is an error under decision 4.
+7. **Hotkeys are not rebindable in A10.** They stay fixed and documented; rebinding them, if wanted, belongs to M8's settings menu.
+8. **Bare keys only (revised, the user):** a game button is bound to a key on its own, never to a combination; modifiers are used only by hotkeys. A modifier key on its own may be a button (Left Ctrl → B). Key presses reach the game whatever modifiers are held, unless the combination is a hotkey (A9 decision 1, unchanged).
+9. **Applied at startup only:** edit the file and relaunch; no live reload.
+10. **Structure (revised, the user's question):**
+    - **`Bindings` is the single source:** each Game Boy button to an ordered list of `Control`s, with the conflict and reserved-key checks. `Bindings::default()` is A11's layout and replaces `default_controls()`.
+    - **Serde on `Bindings`, not on `Input`:** `Input` holds runtime state. The core's `Button` stays free of serde: a raw map of names converted with `TryFrom` is one way.
+    - `Control` gets its names both ways (`Display` and `FromStr`).
+    - `Settings` holds the `Bindings`, and the stashed invalid table of decision 5. `Input::new` builds its lookup from a `Bindings`, an index derived once rather than a second copy.
+11. **Testing:** pure tests of the names, the defaults, the fallbacks, each error, and the file round trip (an invalid table preserved through a save, the defaults written when there was no table). A manual checklist: edit, relaunch and play; a typo shows a notice and the defaults; a volume change leaves the bindings alone.
