@@ -1867,3 +1867,53 @@ The user moved the remap screen to M8's settings menu ([#123](https://github.com
     - `Control` gets its names both ways (`Display` and `FromStr`).
     - `Settings` holds the `Bindings`, and the stashed invalid table of decision 5. `Input::new` builds its lookup from a `Bindings`, an index derived once rather than a second copy.
 11. **Testing:** pure tests of the names, the defaults, the fallbacks, each error, and the file round trip (an invalid table preserved through a save, the defaults written when there was no table). A manual checklist: edit, relaunch and play; a typo shows a notice and the defaults; a volume change leaves the bindings alone.
+
+## A10 test contract (proposed 2026-12-09, [#112](https://github.com/Lorithan/gameboy-emu/issues/112))
+
+**Names the tests use** (placement is the user's to change; the tests follow it):
+- **`input::Control`** implements `Display` and `FromStr` (its error implements `Debug`):
+  - `key:` and SDL's scancode name (`key:Return`, `key:Right Shift`);
+  - `pad:` and a position name: `south`, `east`, `west`, `north`, `back`, `guide`, `start`, `left stick`, `right stick`, `left shoulder`, `right shoulder`, `dpad up`, `dpad down`, `dpad left`, `dpad right`, `misc1` to `misc6`, `right paddle1`, `left paddle1`, `right paddle2`, `left paddle2`, `touchpad`;
+  - `stick:` and `up`, `down`, `left`, `right`;
+  - written in exactly these spellings; read case-insensitively. A missing prefix, an empty name or an unknown name is an error.
+- **A new `bindings` module** with `Bindings` (`Debug`, `Clone`, `PartialEq`, `Default`):
+  - `Bindings::new(impl IntoIterator<Item = (Button, Vec<Control>)>) -> Result<Bindings, E>`, where `E` implements `Display` and `Debug`. It refuses a control bound twice (under two buttons or twice under one), a button given twice, and a reserved key (Escape, F11, Keypad +, Keypad −), and its message names the control as written by `Display`. A button not given is unbound.
+  - `controls(&self, Button) -> &[Control]`, in the order given.
+  - `Bindings::default()` is A11's layout; `default_controls()` is gone. `DEFAULT_BINDINGS` and `DEFAULT_PAD_BINDINGS` stay.
+- **`Input::new(&Bindings)`** replaces `Input::new(pairs)`; the double-binding panic moves into `Bindings::new` as an error.
+- **`Settings`** gains `pub bindings: Bindings`. `Settings::parse` and `to_text` keep their signatures.
+  - The file's button names are `a`, `b`, `start`, `select`, `up`, `down`, `left`, `right`, exactly; any other key in `[bindings]` is an error.
+  - **A button left out keeps its defaults, less any control the table binds elsewhere.** This refines decision 3: without it, `a = ["key:Z"]` would clash with B's default Z, and moving one key would mean writing out two buttons.
+  - Any problem gives the default layout and **one** notice containing "bindings" and, for a bad name, a conflict or a reserved key, that name as written. With a bad volume as well, the one notice names both.
+  - `to_text` always writes a `[bindings]` table with all eight buttons, an unbound one as `[]`; after a bad table, the table as it was read.
+- **Wiring:** `mod bindings;` in `lib.rs`, `#[cfg(test)] mod tests;` in `bindings.rs`, and `Application` building `Input` from `settings.bindings`.
+
+**Tests** (29 new; 2 replaced):
+- `bindings/tests.rs` (15):
+  - names: `key_names_are_sdls_scancode_names`, `every_pad_button_has_a_position_name_both_ways`, `every_stick_direction_has_a_name_both_ways`, `every_key_sdl_names_reads_back_as_a_key_of_that_name`, `names_are_read_case_insensitively`, `unknown_names_are_errors` (including SDL's Xbox-style `pad:a` and `pad:b`);
+  - the defaults: `the_default_layout_is_a11s_keyboard_pad_and_stick`, `the_default_layout_binds_no_reserved_key`;
+  - `Bindings::new`: `new_keeps_each_buttons_controls_in_the_order_given`, `a_button_left_out_or_given_no_controls_is_unbound`, `a_control_under_two_buttons_is_refused_by_name`, `a_control_twice_under_one_button_is_refused_by_name`, `a_button_given_twice_is_refused`, `the_reserved_keys_are_refused_by_name`, `modifier_keys_on_their_own_may_be_buttons`.
+- `input/tests.rs` (1 new): `input_follows_the_bindings`. The input tests build their layouts through `Bindings::new`; `a_key_bound_twice_is_rejected` is replaced by the refusal tests above.
+- `input/tests/gamepad.rs`: `the_default_controls_join_the_keyboard_pad_and_stick` is replaced by the default-layout test above; the other two layout tests use `Bindings::default()`.
+- `settings/tests.rs` (13): `no_bindings_table_gives_the_default_layout_silently`, `a_full_table_is_read_in_its_order`, `a_button_left_out_keeps_its_defaults`, `a_button_left_out_gives_up_defaults_bound_elsewhere`, `an_empty_list_leaves_a_button_unbound`, `names_in_the_file_are_read_case_insensitively`, `every_bad_table_gives_the_default_layout_and_a_notice_naming_it_and_keeps_the_rest` (12 bad tables), `bindings_that_are_not_a_table_give_the_default_layout_and_a_notice`, `a_bad_table_is_written_back_as_it_was_read`, `the_layout_is_written_even_when_the_file_had_none`, `bindings_round_trip_through_text`, `a_bad_volume_and_bad_bindings_give_one_notice_naming_both`, `a_file_with_bad_bindings_loads_with_a_notice_and_is_left_untouched`.
+
+**Manual checklist (the user runs; the assistant announces each run):**
+1. With no `[bindings]` table, the game plays as before on the keyboard and the pad.
+2. Changing the volume once writes the default `[bindings]` table into `settings.toml`.
+3. Edited bindings (a key moved to another button, a pad button, an unbound button) apply after a relaunch.
+4. A typo (`key:Nope`) shows the notice in the picker, the default layout works, and after a volume change the typo is still in the file.
+5. Binding Escape shows the notice; Escape still returns to the picker.
+6. Left Ctrl bound to B presses B, and Ctrl+M still mutes.
+
+**Against the current frontend:** the tests do not compile, because `bindings`, `Bindings`, `Input::new(&Bindings)`, `Settings::bindings` and the `Control` names do not exist yet.
+
+**Validation** (a throwaway reference in a scratch worktree on `09a8e10`, with its own build folder, 2026-12-09):
+- **The reference passes everything:** **1,074 passed with 103 ignored** in debug and release (1,047 − 2 + 29). fmt and strict Clippy are clean.
+- **Found while validating:**
+  - **SDL names some scancodes alike** (Return2 is also "Return"), so a name reads back as the key SDL gives for it, not always the key it came from; the round-trip test checks the name.
+  - SDL names the semicolon key ";", not "Semicolon".
+- **23 of 23 deliberate breaks fail at least one test:**
+  - **Names:** East named "b"; keys named by `Debug`; a case-sensitive prefix; case-sensitive pad names; the stick's up named "north".
+  - **`Bindings`:** no reserved check; F11 not reserved; a control bound twice allowed; a button given twice allowed; controls reordered; the defaults without the stick.
+  - **The file:** a left-out button keeping defaults bound elsewhere; a left-out button unbound; an empty list meaning the defaults; an unknown button skipped; button names read case-insensitively; a non-string entry skipped; the bad table not written back; the default layout not written; only the last notice kept; bad bindings discarding the rest of the file; a notice without the bad name.
+  - **`Input`:** built from the default layout whatever it is given.
