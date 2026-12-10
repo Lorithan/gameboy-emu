@@ -1745,11 +1745,12 @@ A11 comes before A10 (the user's choice, 2026-12-09). The user took every recomm
 **Names (proposed), all in `input`:**
 - `DEFAULT_PAD_BINDINGS: [(sdl3::gamepad::Button, Button); 8]`. `DEFAULT_BINDINGS` stays the keyboard's table, unchanged.
 - `StickDirection` (`Up`, `Down`, `Left`, `Right`).
-- `Control`, an enum with `Key(Scancode)`, `Pad(gamepad::Button)` and `Stick(StickDirection)`, deriving `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` and `Hash`. `Application` holds an `Input<Control>`.
+- `Control`, an enum with `Key(Scancode)`, `Pad(gamepad::Button)` and `Stick(StickDirection)`, deriving `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` and `Hash`.
+- **`Input` is no longer generic** (the user, 2026-12-09: a type parameter with one use only clutters the API, and no second key type is foreseen; A10's remap screen captures `Control`s too). `Input::new` takes `(Control, Button)` pairs, and `Session::handle_input` takes `&mut Input`.
 - `default_controls() -> Vec<(Control, Button)>`: the keyboard table, then the pad table, then the four stick directions.
 - `STICK_PRESS: i16 = 16_384` and `STICK_RELEASE: i16 = 13_107`.
 - `Stick` (`Default`), with `motion(&mut self, axis: gamepad::Axis, value: i16) -> StickChange`. `StickChange { pub released: Option<StickDirection>, pub pressed: Option<StickDirection> }` derives `Debug`, `Default`, `Clone`, `Copy`, `PartialEq` and `Eq`. The release comes first when both are set.
-- `Input::release_matching(&mut self, matches: impl Fn(&K) -> bool) -> Vec<InputEvent>`, for a disconnect.
+- `Input::release_matching(&mut self, matches: impl Fn(&Control) -> bool) -> Vec<InputEvent>`, for a disconnect.
 
 **Behaviour pinned:**
 - **Layout:**
@@ -1777,10 +1778,10 @@ A11 comes before A10 (the user's choice, 2026-12-09). The user took every recomm
 - where each pad's `Stick` lives (one per pad, by `JoystickId`, is recommended, so two pads' sticks cannot fight) and resetting it on disconnect;
 - opening and closing pads, and their notices;
 - the event routing in `Application` and `Session`;
-- whether `Control` also replaces `Input<Scancode>` in `Session::handle_input`'s signature.
+- how `Session::handle_input` turns SDL events into `Control`s.
 
 **Tests (uncommitted in the working tree until the user's implementation), 17 new:**
-- **`frontends/sdl/src/input/tests.rs`, 3:** `release_matching_releases_only_the_matching_keys`, `release_matching_hands_a_direction_back_to_the_other_source` and `release_matching_forgets_the_keys_it_released`, using the existing `char` keys, plus `mod gamepad;`.
+- **`frontends/sdl/src/input/tests.rs`, 3:** `release_matching_releases_only_the_matching_keys`, `release_matching_hands_a_direction_back_to_the_other_source` and `release_matching_forgets_the_keys_it_released`, plus `mod gamepad;`. With `Input` concrete, the 10 F3 tests keep their one-character names, now turned into `Control`s by a `key` helper: letters and Return are keyboard keys, and `^ v < >` and `x` are pad buttons (the D-pad and East). Their checks are unchanged.
 - **`frontends/sdl/src/input/tests/gamepad.rs`, 14:**
   - layout: `the_default_pad_table_maps_the_dpad_east_south_start_and_back`, `the_default_controls_join_the_keyboard_pad_and_stick`, `every_game_boy_button_is_reachable_from_a_pad_alone`, `the_dpad_and_the_stick_hold_a_direction_together`;
   - stick: `the_thresholds_are_half_and_forty_percent_of_full_tilt`, `a_direction_presses_at_half_tilt`, `a_held_direction_releases_below_forty_percent`, `between_the_thresholds_nothing_new_is_pressed`, `the_y_axis_is_up_when_negative`, `a_flick_across_releases_one_side_and_presses_the_other`, `the_full_range_is_safe`, `the_axes_are_independent_so_diagonals_work`, `repeated_motion_reports_nothing_new`, `other_axes_change_nothing`.
@@ -1797,7 +1798,7 @@ A11 comes before A10 (the user's choice, 2026-12-09). The user took every recomm
 **Against the current frontend:** the tests do not compile, because none of the names exist yet.
 
 **Validation** (a throwaway reference in a scratch worktree on `afea531`, with its own build folder, 2026-12-09):
-- **The reference passes all 27 input tests:** **1,047 passed with 103 ignored** in debug and release (1,030 + 17). fmt and strict Clippy are clean.
+- **The reference passes all 27 input tests:** **1,047 passed with 103 ignored** in debug and release (1,030 + 17). fmt and strict Clippy are clean. Rerun on 2026-12-09 with `Input` made concrete (the user's amendment): the same counts, and the same 19 of 19 breaks caught.
 - **19 of 19 deliberate breaks fail at least one test:**
   - **Layout:** East and South swapped; Guide in place of Back; D-pad Up and Down swapped; no stick, or no pad, in the defaults.
   - **Stick:** a press threshold of 16,000; no hysteresis; pressing only above half tilt; releasing at 40% rather than below it; Y not inverted; the right stick driving too; one state for both axes; full tilt left ignored; a flick across only releasing; repeated motion pressing again; a release reported on every motion.
