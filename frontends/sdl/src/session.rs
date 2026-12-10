@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     error::Error,
     io,
     path::Path,
@@ -10,14 +11,14 @@ use gameboy_emu::{
     memory::{Button, Cartridge},
     system::{MachineStep, System},
 };
-use sdl3::{audio::AudioStream, event::Event as Sdl3Event, keyboard::Scancode};
+use sdl3::{audio::AudioStream, event::Event as Sdl3Event, gamepad::Gamepad, joystick::JoystickId};
 
 use crate::{
     Notice,
     audio::{AudioPipeline, AudioStats, DeviceWatch, interleave},
     clock_sync::ClockSync,
     display::{RGBA_LEN, write_rgba32},
-    input::Input,
+    input::{Control, Input, Stick},
     pacing::{MCYCLES_PER_FRAME, QueuePacer, TimedPacer},
     saves::SaveFile,
 };
@@ -203,19 +204,60 @@ impl Session {
         self.paused
     }
 
-    pub fn handle_input(&mut self, event: &Sdl3Event, input: &mut Input<Scancode>) {
+    pub fn handle_input(
+        &mut self,
+        event: &Sdl3Event,
+        input: &mut Input,
+        gamepads: &mut HashMap<JoystickId, (Gamepad, Stick)>,
+    ) {
         match event {
             Sdl3Event::KeyDown {
                 scancode: Some(key),
                 ..
             } => {
-                input.key_down(*key).apply(&mut self.system);
+                input.key_down(Control::Key(*key)).apply(&mut self.system);
             }
             Sdl3Event::KeyUp {
                 scancode: Some(key),
                 ..
             } => {
-                input.key_up(*key).apply(&mut self.system);
+                input.key_up(Control::Key(*key)).apply(&mut self.system);
+            }
+            Sdl3Event::GamepadButtonDown { button, .. } => {
+                input
+                    .key_down(Control::Pad(*button))
+                    .apply(&mut self.system);
+            }
+            Sdl3Event::GamepadButtonUp { button, .. } => {
+                input.key_up(Control::Pad(*button)).apply(&mut self.system);
+            }
+            Sdl3Event::GamepadAxisMotion {
+                axis, value, which, ..
+            } => {
+                let (_, stick) = match gamepads.get_mut(which) {
+                    Some(stick) => stick,
+                    None => return,
+                };
+                let stick_event = stick.motion(*axis, *value);
+
+                if let Some(stick_direction) = stick_event.released {
+                    input
+                        .key_up(Control::Stick(stick_direction))
+                        .apply(&mut self.system);
+                }
+                if let Some(stick_direction) = stick_event.pressed {
+                    input
+                        .key_down(Control::Stick(stick_direction))
+                        .apply(&mut self.system);
+                }
+            }
+            Sdl3Event::GamepadRemoved { .. } => {
+                input
+                    .release_matching(|control| {
+                        matches!(control, Control::Pad(_) | Control::Stick(_))
+                    })
+                    .iter()
+                    .for_each(|event| event.apply(&mut self.system));
             }
             _ => {}
         }

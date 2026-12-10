@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     error::Error,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
@@ -7,11 +8,13 @@ use std::{
 
 use gameboy_emu::{memory::Cartridge, video::Frame};
 use sdl3::{
-    EventPump, Sdl,
+    EventPump, GamepadSubsystem, Sdl,
     audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
     dialog::{DialogError, DialogFileFilter, show_open_file_dialog},
     event::WindowEvent,
     filesystem::get_pref_path,
+    gamepad::Gamepad,
+    joystick::JoystickId,
     keyboard::Scancode,
     mouse::MouseButton,
     pixels::{Color, PixelFormat},
@@ -22,7 +25,7 @@ use sdl3::{
 use crate::{
     display::{RGBA_LEN, integer_viewport},
     hotkeys::Hotkey,
-    input::Input,
+    input::{Input, Stick},
     layout::{Label, PickerLayout, text_scale},
     session::Session,
     settings::Settings,
@@ -103,7 +106,8 @@ impl Screen {
     fn handle_input(
         &mut self,
         event: &sdl3::event::Event,
-        input: &mut Input<Scancode>,
+        input: &mut Input,
+        gamepads: &mut HashMap<JoystickId, (Gamepad, Stick)>,
         size: (u32, u32),
     ) -> Option<Action> {
         match self {
@@ -133,7 +137,7 @@ impl Screen {
                     ..
                 } => Some(Action::ToPicker),
                 event => {
-                    session.handle_input(event, input);
+                    session.handle_input(event, input, gamepads);
                     None
                 }
             },
@@ -184,7 +188,8 @@ pub struct Application {
     _sdl: Sdl,
     canvas: Canvas<Window>,
     event_pump: EventPump,
-    input: Input<Scancode>,
+    gamepad_system: Option<GamepadSubsystem>,
+    input: Input,
     rgba: [u8; RGBA_LEN],
     screen: Screen,
     dialog_sx: Sender<DialogOutcome>,
@@ -196,6 +201,8 @@ pub struct Application {
     settings: Settings,
     settings_path: Option<PathBuf>,
     settings_notice: Option<String>,
+    gamepads: HashMap<JoystickId, (Gamepad, Stick)>,
+    gamepad_notice: Option<Notice>,
 }
 
 impl Application {
@@ -215,6 +222,15 @@ impl Application {
 
         let sdl_context = sdl3::init()?;
         let video_subsystem = sdl_context.video()?;
+        let (gamepad_system, gamepad_notice) = match sdl_context.gamepad() {
+            Ok(gamepad) => (Some(gamepad), None),
+            Err(e) => (
+                None,
+                Some(Notice::new_error(format!(
+                    "Could not initialize gamepad system: {e}"
+                ))),
+            ),
+        };
 
         let mut window = video_subsystem
             .window("gameboy-emu", 640, 576)
@@ -237,7 +253,7 @@ impl Application {
         let rgba = [0xFFu8; RGBA_LEN];
 
         let event_pump = sdl_context.event_pump()?;
-        let input_handler = Input::new(crate::input::DEFAULT_BINDINGS);
+        let input_handler = Input::new(input::default_controls());
 
         let (dialog_sx, dialog_rx) = mpsc::channel();
 
@@ -245,6 +261,8 @@ impl Application {
             _sdl: sdl_context,
             canvas,
             event_pump,
+            gamepad_system,
+            gamepad_notice,
             input: input_handler,
             rgba,
             screen: Screen::Picker { error: None },
@@ -257,6 +275,7 @@ impl Application {
             settings,
             settings_path,
             settings_notice,
+            gamepads: HashMap::new(),
         })
     }
 
@@ -310,6 +329,10 @@ impl Application {
 
         if let Some(notice) = self.settings_notice.take() {
             self.screen.report(Notice::new_error(notice));
+        }
+
+        if let Some(notice) = self.gamepad_notice.take() {
+            self.screen.report(notice);
         }
 
         let creator = self.canvas.texture_creator();
@@ -410,9 +433,45 @@ impl Application {
             } if let Some(hotkey) = hotkeys::hotkey(scancode, keymod, repeat) => {
                 self.handle_hotkeys(hotkey)
             }
+            Sdl3Event::GamepadAdded { which, .. } => {
+                if let Some(ref gamepad_system) = self.gamepad_system {
+                    let gamepad = match gamepad_system.open(which) {
+                        Ok(gamepad) => gamepad,
+                        Err(e) => {
+                            self.screen.report(Notice::new_error(format!(
+                                "could not open gamepad ({which}): {e}"
+                            )));
+                            return ControlFlow::Continue;
+                        }
+                    };
+
+                    self.screen.report(Notice::new_info(format!(
+                        "Gamepad connected: {}",
+                        gamepad.name().unwrap_or(String::from("unknown"))
+                    )));
+                    self.gamepads.insert(which, (gamepad, Stick::default()));
+                }
+
+                None
+            }
+            Sdl3Event::GamepadRemoved { which, .. } => {
+                if self.gamepads.remove(&which).is_some() {
+                    self.screen
+                        .report(Notice::new_info(String::from("Gamepad disconnected")));
+                    self.screen.handle_input(
+                        &event,
+                        &mut self.input,
+                        &mut self.gamepads,
+                        self.canvas.output_size().unwrap_or((0, 0)),
+                    )
+                } else {
+                    None
+                }
+            }
             other => self.screen.handle_input(
                 &other,
                 &mut self.input,
+                &mut self.gamepads,
                 self.canvas.output_size().unwrap_or((0, 0)),
             ),
         };

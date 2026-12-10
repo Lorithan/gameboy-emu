@@ -1,9 +1,12 @@
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
 
 use gameboy_emu::memory::Button;
 use gameboy_emu::system::System;
+use sdl3::gamepad;
 use sdl3::keyboard::Scancode;
+
+const STICK_PRESS: i16 = 16_384;
+const STICK_RELEASE: i16 = 13_107;
 
 const ALL_BUTTONS: [Button; 8] = [
     Button::Right,
@@ -34,10 +37,140 @@ pub const DEFAULT_BINDINGS: [(Scancode, Button); 15] = [
     (Scancode::Backspace, Button::Select),
 ];
 
+pub const DEFAULT_PAD_BINDINGS: [(gamepad::Button, Button); 8] = [
+    (gamepad::Button::DPadDown, Button::Down),
+    (gamepad::Button::DPadUp, Button::Up),
+    (gamepad::Button::DPadLeft, Button::Left),
+    (gamepad::Button::DPadRight, Button::Right),
+    (gamepad::Button::Back, Button::Select),
+    (gamepad::Button::Start, Button::Start),
+    (gamepad::Button::South, Button::B),
+    (gamepad::Button::East, Button::A),
+];
+
+pub fn default_controls() -> Vec<(Control, Button)> {
+    let mut bindings = Vec::with_capacity(DEFAULT_BINDINGS.len() + DEFAULT_PAD_BINDINGS.len() + 4);
+    let key_bindings = DEFAULT_BINDINGS.map(|(key, button)| (Control::Key(key), button));
+    let pad_bindings = DEFAULT_PAD_BINDINGS.map(|(pad, button)| (Control::Pad(pad), button));
+    let stick_bindings = [
+        (Control::Stick(StickDirection::Down), Button::Down),
+        (Control::Stick(StickDirection::Up), Button::Up),
+        (Control::Stick(StickDirection::Right), Button::Right),
+        (Control::Stick(StickDirection::Left), Button::Left),
+    ];
+
+    bindings.extend_from_slice(&key_bindings);
+    bindings.extend_from_slice(&pad_bindings);
+    bindings.extend_from_slice(&stick_bindings);
+
+    bindings
+}
+
+#[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
+pub enum StickDirection {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl StickDirection {
+    fn positive(&self) -> bool {
+        match self {
+            Self::Down | Self::Right => true,
+            Self::Up | Self::Left => false,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StickChange {
+    pub released: Option<StickDirection>,
+    pub pressed: Option<StickDirection>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Stick {
+    horizontal: Option<StickDirection>,
+    vertical: Option<StickDirection>,
+}
+
+impl Stick {
+    pub fn motion(&mut self, axis: gamepad::Axis, value: i16) -> StickChange {
+        let (old_input, new_input) = match axis {
+            gamepad::Axis::LeftX => {
+                let old = self.horizontal;
+                let new = if value >= STICK_PRESS {
+                    Some(StickDirection::Right)
+                } else if value <= -STICK_PRESS {
+                    Some(StickDirection::Left)
+                } else {
+                    None
+                };
+                (old, new)
+            }
+            gamepad::Axis::LeftY => {
+                let old = self.vertical;
+                let new = if value >= STICK_PRESS {
+                    Some(StickDirection::Down)
+                } else if value <= -STICK_PRESS {
+                    Some(StickDirection::Up)
+                } else {
+                    None
+                };
+                (old, new)
+            }
+            _ => return StickChange::default(),
+        };
+
+        if old_input == new_input {
+            return StickChange::default();
+        }
+
+        let released = match old_input {
+            Some(direction) => {
+                if (direction.positive() && value < STICK_RELEASE)
+                    || (!direction.positive() && value > -STICK_RELEASE)
+                {
+                    old_input
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+
+        // Calculate whether to store the new input
+        if released.is_some() || old_input.is_none() {
+            match axis {
+                gamepad::Axis::LeftX => {
+                    self.horizontal = new_input;
+                }
+                gamepad::Axis::LeftY => {
+                    self.vertical = new_input;
+                }
+                _ => {}
+            }
+        }
+
+        StickChange {
+            released,
+            pressed: new_input,
+        }
+    }
+}
+
+#[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Key(Scancode),
+    Pad(gamepad::Button),
+    Stick(StickDirection),
+}
+
 #[derive(Debug, Clone)]
-pub struct Input<K> {
-    bindings: HashMap<K, Button>,
-    held_keys: HashSet<K>,
+pub struct Input {
+    bindings: HashMap<Control, Button>,
+    held_keys: HashSet<Control>,
     last_horizontal: Option<Button>, // Left or Right: whichever was pressed most recently
     last_vertical: Option<Button>,   // Up or Down
 }
@@ -59,9 +192,9 @@ impl InputEvent {
     }
 }
 
-impl<K: Copy + Eq + Hash> Input<K> {
-    pub fn new(initial_bindings: impl IntoIterator<Item = (K, Button)>) -> Self {
-        let mut bindings: HashMap<K, Button> = HashMap::new();
+impl Input {
+    pub fn new(initial_bindings: impl IntoIterator<Item = (Control, Button)>) -> Self {
+        let mut bindings: HashMap<Control, Button> = HashMap::new();
         for (key, button) in initial_bindings {
             if let Some(old) = bindings.insert(key, button) {
                 panic!("double binding, buttons {button:?} and {old:?} were bound to the same key")
@@ -77,7 +210,7 @@ impl<K: Copy + Eq + Hash> Input<K> {
         }
     }
 
-    pub fn key_down(&mut self, key: K) -> InputEvent {
+    pub fn key_down(&mut self, key: Control) -> InputEvent {
         match self.bindings.get(&key) {
             Some(&button) => {
                 let before = self.effective();
@@ -101,7 +234,7 @@ impl<K: Copy + Eq + Hash> Input<K> {
         }
     }
 
-    pub fn key_up(&mut self, key: K) -> InputEvent {
+    pub fn key_up(&mut self, key: Control) -> InputEvent {
         let before = self.effective();
         if !self.held_keys.remove(&key) {
             return InputEvent::default();
@@ -114,6 +247,23 @@ impl<K: Copy + Eq + Hash> Input<K> {
         let buttons = self.effective();
         self.held_keys.clear();
         buttons_from_mask(buttons)
+    }
+
+    pub fn release_matching(&mut self, matching: impl Fn(&Control) -> bool) -> Vec<InputEvent> {
+        let mut events = Vec::new();
+
+        let released = self.bindings.keys().filter(|control| matching(control));
+
+        for release in released {
+            let before = self.effective();
+            if !self.held_keys.remove(release) {
+                continue;
+            }
+            let event = Self::event(before, self.effective());
+            events.push(event);
+        }
+
+        events
     }
 
     fn physical(&self) -> u8 {
@@ -148,6 +298,16 @@ impl<K: Copy + Eq + Hash> Input<K> {
         let pressed = button_of(changed & after);
 
         InputEvent { pressed, released }
+    }
+}
+
+impl IntoIterator for Input {
+    type Item = (Control, Button);
+
+    type IntoIter = std::collections::hash_map::IntoIter<Control, Button>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.bindings.into_iter()
     }
 }
 

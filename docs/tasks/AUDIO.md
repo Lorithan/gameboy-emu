@@ -1740,7 +1740,7 @@ A11 comes before A10 (the user's choice, 2026-12-09). The user took every recomm
    - rumble, gyro, touchpad and on-screen button labels.
 8. **Testing:** pure tests of the default layout, the stick thresholds, the keyboard and a pad sharing a button, the D-pad and the stick sharing a direction, and a disconnect releasing only pad inputs. A manual checklist covers the user's 8BitDo Ultimate (XInput; there is no Bluetooth on the user's PC, so its Switch Pro mode is not tested), plugging in and unplugging mid-game, and window focus.
 
-## A11 test contract (proposed 2026-12-09, [#113](https://github.com/Lorithan/gameboy-emu/issues/113))
+## A11 test contract (agreed 2026-12-09, [#113](https://github.com/Lorithan/gameboy-emu/issues/113))
 
 **Names (proposed), all in `input`:**
 - `DEFAULT_PAD_BINDINGS: [(sdl3::gamepad::Button, Button); 8]`. `DEFAULT_BINDINGS` stays the keyboard's table, unchanged.
@@ -1803,3 +1803,39 @@ A11 comes before A10 (the user's choice, 2026-12-09). The user took every recomm
   - **Layout:** East and South swapped; Guide in place of Back; D-pad Up and Down swapped; no stick, or no pad, in the defaults.
   - **Stick:** a press threshold of 16,000; no hysteresis; pressing only above half tilt; releasing at 40% rather than below it; Y not inverted; the right stick driving too; one state for both axes; full tilt left ignored; a flick across only releasing; repeated motion pressing again; a release reported on every motion.
   - **`release_matching`:** ignoring the predicate; keeping the keys; releasing silently.
+
+## A11 result (2026-12-09, [#113](https://github.com/Lorithan/gameboy-emu/issues/113))
+
+**A11 is complete.** The contract above was agreed as proposed, with the user's amendment that `Input` is concrete.
+
+- **The user's implementation:**
+  - **`input`:**
+    - `Control` (`Key`, `Pad`, `Stick`) is the key of one concrete `Input`;
+    - `DEFAULT_PAD_BINDINGS`, and `default_controls()` returning the joined `Vec`;
+    - `Stick` keeps the held direction of each axis, not the raw value;
+    - `Input::release_matching`.
+  - **`Application`:**
+    - an `Option<GamepadSubsystem>`, where a failure becomes an error notice and the keyboard carries on;
+    - opened pads in a map from `JoystickId` to the `Gamepad` and its own `Stick`;
+    - "Gamepad connected: <name>" and "Gamepad disconnected" info notices;
+    - a removal drops the pad and its stick, then releases every pad and stick input (decision 5).
+  - **`Session::handle_input`:** feeds pad buttons and stick changes to `Input`, the release before the press.
+- **Found in review (all fixed by the user):**
+  - `Input` had grown `len`, `contains`, `iter` and `IntoIterator` to satisfy tests that expected `default_controls()` to return a `Vec`;
+  - the stick compared the threshold against the last raw value, so a held direction that drifted into the 40-50% band never released, and it never stored its state;
+  - the press thresholds were exclusive;
+  - no pad was ever opened, so SDL sent no gamepad events;
+  - there were no connect or disconnect notices;
+  - one `Stick` was shared by every pad;
+  - a gamepad subsystem failure aborted startup;
+  - the connect notice named the id, not the pad.
+- **Checks:**
+  - all 27 input tests pass;
+  - **1,047 passed with 103 ignored** in debug and release;
+  - fmt and strict Clippy (debug and release) clean;
+  - all twenty fixture scripts pass.
+- **Manual checklist, all 7 items passed** (the user, 2026-12-09, 8BitDo Ultimate in XInput mode).
+- **Known and accepted:**
+  - removing one pad releases every pad's held inputs (decision 5);
+  - after focus loss or a screen change, a stick still tilted presses again only after returning past 40%, like having to press a key again;
+  - with several startup errors, the picker shows only the last; M8's notice queue ([#122](https://github.com/Lorithan/gameboy-emu/issues/122)) covers it.

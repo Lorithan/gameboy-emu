@@ -1,11 +1,12 @@
 //! #87 F3: keyboard bindings, held keys and last-press-wins D-pad
 //! (docs/tasks/FRONTEND.md). Written ahead of implementation. The rules are
-//! tested with `char` keys; the default table with SDL scancodes.
+//! tested with one-character names for controls (see `key`); the default
+//! table with SDL scancodes. Amended for #113 A11: `Input` holds `Control`s.
 
 use gameboy_emu::memory::Button;
-use sdl3::keyboard::Scancode;
+use sdl3::{gamepad::Button as PadButton, keyboard::Scancode};
 
-use super::{DEFAULT_BINDINGS, Input, InputEvent};
+use super::{Control, DEFAULT_BINDINGS, Input, InputEvent};
 
 const ALL: [Button; 8] = [
     Button::Right,
@@ -18,7 +19,7 @@ const ALL: [Button; 8] = [
     Button::Select,
 ];
 
-/// Two keys for every direction and for A, one for the others.
+/// Two controls for every direction and for A, one for the others.
 const BINDINGS: [(char, Button); 12] = [
     ('w', Button::Up),
     ('^', Button::Up),
@@ -34,8 +35,30 @@ const BINDINGS: [(char, Button); 12] = [
     ('\n', Button::Start),
 ];
 
-fn input() -> Input<char> {
-    Input::new(BINDINGS)
+/// The control a test character names: letters and Return are keyboard
+/// keys; the arrows `^ v < >` and `x` are pad buttons (the D-pad and East).
+fn key(name: char) -> Control {
+    match name {
+        '^' => Control::Pad(PadButton::DPadUp),
+        'v' => Control::Pad(PadButton::DPadDown),
+        '<' => Control::Pad(PadButton::DPadLeft),
+        '>' => Control::Pad(PadButton::DPadRight),
+        'x' => Control::Pad(PadButton::East),
+        'w' => Control::Key(Scancode::W),
+        's' => Control::Key(Scancode::S),
+        'a' => Control::Key(Scancode::A),
+        'd' => Control::Key(Scancode::D),
+        'k' => Control::Key(Scancode::K),
+        'j' => Control::Key(Scancode::J),
+        'q' => Control::Key(Scancode::Q),
+        'r' => Control::Key(Scancode::R),
+        '\n' => Control::Key(Scancode::Return),
+        other => panic!("no control named {other:?}"),
+    }
+}
+
+fn input() -> Input {
+    Input::new(BINDINGS.map(|(name, button)| (key(name), button)))
 }
 
 /// The changes in one event in the order the loop applies them: the release,
@@ -49,12 +72,12 @@ fn changes(event: InputEvent) -> Vec<(Button, bool)> {
         .collect()
 }
 
-fn down(input: &mut Input<char>, key: char) -> Vec<(Button, bool)> {
-    changes(input.key_down(key))
+fn down(input: &mut Input, name: char) -> Vec<(Button, bool)> {
+    changes(input.key_down(key(name)))
 }
 
-fn up(input: &mut Input<char>, key: char) -> Vec<(Button, bool)> {
-    changes(input.key_up(key))
+fn up(input: &mut Input, name: char) -> Vec<(Button, bool)> {
+    changes(input.key_up(key(name)))
 }
 
 fn press(button: Button) -> (Button, bool) {
@@ -104,13 +127,13 @@ fn the_default_table_maps_wasd_arrows_and_the_action_keys() {
             .all(|&(key, _)| key != Scancode::Escape)
     );
     // The default table is accepted by `new`.
-    let _ = Input::new(DEFAULT_BINDINGS);
+    let _ = Input::new(DEFAULT_BINDINGS.map(|(scancode, button)| (Control::Key(scancode), button)));
 }
 
 #[test]
 #[should_panic]
 fn a_key_bound_twice_is_rejected() {
-    let _ = Input::new([('k', Button::A), ('k', Button::B)]);
+    let _ = Input::new([(key('k'), Button::A), (key('k'), Button::B)]);
 }
 
 #[test]
@@ -357,3 +380,68 @@ fn random_key_sequences_report_exactly_the_effective_changes() {
         }
     }
 }
+
+// --- #113 A11: releasing one source's controls (docs/tasks/AUDIO.md, "A11 test
+// contract"). `release_matching` releases every held key the predicate
+// matches, as if each got its key-up, and gives the events in order. ---
+
+fn all_changes(events: Vec<InputEvent>) -> Vec<(Button, bool)> {
+    events.into_iter().flat_map(changes).collect()
+}
+
+#[test]
+fn release_matching_releases_only_the_matching_keys() {
+    // '^' and 'x' are pad buttons, the others keyboard keys.
+    let mut input = input();
+    down(&mut input, 'k'); // A from the keyboard
+    down(&mut input, 'x'); // A from the pad too
+    down(&mut input, '^'); // Up from the pad only
+    down(&mut input, 'j'); // B from the keyboard only
+    let mut released =
+        all_changes(input.release_matching(|control| matches!(control, Control::Pad(_))));
+    released.sort_by_key(|&(button, _)| Model::index(button));
+    assert_eq!(released, [release(Button::Up)], "A and B stay held");
+    // The keyboard's keys are still held and still release normally.
+    assert_eq!(up(&mut input, 'k'), [release(Button::A)]);
+    assert_eq!(up(&mut input, 'j'), [release(Button::B)]);
+}
+
+#[test]
+fn release_matching_hands_a_direction_back_to_the_other_source() {
+    let mut input = input();
+    assert_eq!(down(&mut input, 'd'), [press(Button::Right)]);
+    // The pad's Left is newer, so it wins the axis.
+    assert_eq!(
+        down(&mut input, '<'),
+        [release(Button::Right), press(Button::Left)]
+    );
+    assert_eq!(
+        all_changes(input.release_matching(|&control| control == key('<'))),
+        [release(Button::Left), press(Button::Right)]
+    );
+    assert_eq!(up(&mut input, 'd'), [release(Button::Right)]);
+}
+
+#[test]
+fn release_matching_forgets_the_keys_it_released() {
+    let mut input = input();
+    assert!(
+        all_changes(input.release_matching(|_| true)).is_empty(),
+        "nothing held"
+    );
+    down(&mut input, '^');
+    down(&mut input, 'x');
+    let mut released =
+        all_changes(input.release_matching(|control| matches!(control, Control::Pad(_))));
+    released.sort_by_key(|&(button, _)| Model::index(button));
+    assert_eq!(released, [release(Button::Up), release(Button::A)]);
+    assert!(up(&mut input, '^').is_empty(), "'^' was forgotten");
+    assert!(up(&mut input, 'x').is_empty(), "'x' was forgotten");
+    assert!(
+        all_changes(input.release_matching(|_| true)).is_empty(),
+        "nothing left to release"
+    );
+    assert_eq!(down(&mut input, '^'), [press(Button::Up)], "fresh start");
+}
+
+mod gamepad;
