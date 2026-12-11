@@ -1979,3 +1979,35 @@ The user moved the remap screen to M8's settings menu ([#123](https://github.com
 - **Known and accepted:**
   - the bindings table is written in alphabetical order, not the README's; `toml`'s `preserve_order` feature would keep the written order;
   - Ctrl+M does nothing on the picker.
+
+## A13 decisions (agreed 2026-12-10, [#115](https://github.com/Lorithan/gameboy-emu/issues/115))
+
+**The user agreed all eight as proposed.** Each suite's licence was checked on GitHub on 2026-12-10. Every ROM comes from the already pinned c-sp v7.0 collection (`game-boy-test-roms-v7.0.zip`) or the pinned Mooneye archive (`mts-20260714-0944-31510e1`).
+
+1. **The suites surveyed** (the DMG-applicable ROMs not already run by a gate script):
+
+   | Suite | Licence | ROMs |
+   | --- | --- | --- |
+   | Mooneye acceptance | MIT | 20: 14 instruction-timing ROMs, `instr/daa`, `bits/mem_oam`, `bits/unused_hwio-GS`, `boot_div-dmgABCmgb`, `boot_hwio-dmgABCmgb`, `boot_regs-dmgABC` |
+   | Gambatte | GPL-2.0 | the `dmg08` ROMs outside `sound/` (about 1,600) |
+   | GBMicrotest | MIT | all 513 |
+   | Mooneye, wilbertpol fork | GPL-3.0 | the applicable ROMs not in Gekkio's suite (about 40, mostly PPU) |
+   | Mealybug Tearoom | MIT | the 24 PPU ROMs with DMG reference images |
+   | AGE | MIT | the applicable ROMs (about 13) |
+   | Bully, scribbltests, strikethrough | MIT | 10 |
+   | little-things-gb | zlib (per folder) | `firstwhite`, `tellinglys` |
+
+   **Excluded:** Blargg (decision 8); MBC3 Tester and TurtleTests (no licence, the same rule); cgb-acid2 and cgb-acid-hell (Colour only).
+2. **Which ROMs apply.** The emulator is a DMG (revisions A-C) with the boot ROM skipped. A ROM runs if it is untagged or tagged for a group that includes that model (`G`, `GS`, `dmgABC`, `dmgABCmgb`, `dmgC`, `dmg08`, a `dmg_blob` reference). Others (DMG0, MGB, SGB, CGB, AGB) are counted as not applicable and not run.
+3. **Reading results:**
+   - Mooneye's register signature (`LD B,B` with B, C, D, E, H, L = 3, 5, 8, 13, 21, 34): Mooneye, wilbertpol, AGE, Bully;
+   - Gambatte's on-screen digits, as the A2 runner reads them;
+   - GBMicrotest's result byte at FF82 (01 pass, FF fail);
+   - the screen against the suite's DMG reference PNG: Mealybug, scribbltests, strikethrough, little-things-gb.
+
+   Each ROM has a cycle cap; no result by the cap is a timeout, counted as a failure.
+4. **The harness is committed but does not gate:** one ignored test file and `tests/scripts/run-survey.ps1`, which writes a results file. A ROM failing does not fail the script; only a harness error does (a hash mismatch, a missing file). It is outside the twenty gate scripts and can be rerun for later releases.
+5. **Validation before any result is recorded:** the harness reads every already pinned ROM it can as the gates do, and in a scratch copy each reader's deliberate break flips its results.
+6. **Where results go:** `docs/COMPATIBILITY.md` (shipped in the zip) with a pass/total table per suite, the pinned gates and software, the user's commercial checks (titles only) and the known limits from every review; the per-ROM results in `docs/testing/SURVEY.md`.
+7. **Failures become issues grouped by area**, not one per ROM, in a new post-release milestone, M9 Accuracy. Nothing is fixed in M7.
+8. **The user's commercial checks** are listed by title only: Pokémon Red/Blue, Yellow and Gold so far; the user adds any others before the report is written.
