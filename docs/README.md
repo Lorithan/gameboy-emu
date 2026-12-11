@@ -14,6 +14,7 @@ Start with the [project plan](PROJECT_PLAN.md). M3 is complete within its [revie
 | [Opcode coverage](OPCODE_COVERAGE.md) | Encoding counts and their limits |
 | [M2 decision](M2_COMPLETION_REVIEW.md) | Completed milestone gate and follow-ups |
 | [M3 decision](M3_COMPLETION_REVIEW.md) | Timer/interrupt gate, evidence and remaining limits |
+| [M7 decision](M7_COMPLETION_REVIEW.md) | Audio and the first release (0.1.0): gate evidence and remaining limits |
 | [reg_f evidence](testing/MOONEYE_REG_F.md) | Artifact/build/license audit and measured result |
 | [CPU subset evidence](testing/MOONEYE_CPU_SUBSET.md) | Four additional fixture audits/results |
 | [Timer ROM evidence](testing/MOONEYE_TIMER.md) | Thirteen audited fixtures pass after the fetch-boundary correction |

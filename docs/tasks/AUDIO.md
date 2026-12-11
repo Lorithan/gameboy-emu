@@ -2134,3 +2134,16 @@ How [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) was made (decision 4)
     - stb_image v2.30 through `SDL_stb.c`, MIT or public domain; MIT is used;
     - the graphics headers: Khronos OpenGL and GLES (MIT), `khrplatform.h` (MIT-style), Khronos EGL and Vulkan (Apache-2.0), the Mesa part of `SDL_opengl.h` (MIT) and Microsoft's `d3d12.h` (MIT), which `SDL_d3d12.h` includes from SDL's own copy.
   - **Left out:** `imKStoUCS.c` is in the build, but its whole body is behind `SDL_VIDEO_DRIVER_X11 || SDL_VIDEO_DRIVER_WAYLAND`. HIDAPI's libusb backend and `SDL_test_md5.c` (RSA) are not compiled. Platform folders for other systems are not built.
+
+## A14 result (2026-12-10, [#116](https://github.com/Lorithan/gameboy-emu/issues/116))
+
+**A14 is complete, and 0.1.0 is released:** [gameboy-emu 0.1.0](https://github.com/Lorithan/gameboy-emu/releases/tag/v0.1.0), published on the user's go-ahead.
+
+- **The user's build changes** (`34778b5`, decisions 1 and 2): `.cargo/config.toml` with `+crt-static` and the CMake toolchain variable, `cmake/static-crt.cmake`, and the `gameboy-emu` binary. The config first went in the root `Cargo.toml`, where Cargo ignores `[target]` and `[env]`; it was moved.
+- **The documents** (`837a96a`): [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) from the [audit](#a14-third-party-audit-2026-12-10-116), [CHANGELOG.md](../../CHANGELOG.md), the README's licence section, and GitHub links at the tag for documents outside the zip.
+- **The packaging script,** [scripts/package-release.ps1](../../scripts/package-release.ps1): built the tag in a fresh worktree (a full build, SDL included) and found only Windows system DLLs imported. The zip is `gameboy-emu-0.1.0-windows-x64.zip`, 1,667,591 bytes, SHA-256 `E0301A0CCB70CB4BC6CE35041161EC7FFB81C91DE1F0EC88D4786B93C8F1BDF4`; GitHub's digest of the uploaded asset matches.
+- **The regression at `837a96a`:** fmt and strict Clippy clean in debug and release; 1,074 passed, 0 failed, 104 ignored in debug and release; all twenty fixture scripts pass; the survey gives exactly A13's results.
+- **The clean-machine check** (decision 8): passed on the user's friends' and family's PCs.
+- **The release** (decision 9): tag `v0.1.0` pushed and verified, the draft created with the changelog, the SHA-256, the SmartScreen note and the untested-platforms note, and published on 2026-12-10.
+
+The [M7 completion review](../M7_COMPLETION_REVIEW.md) closes M7.
