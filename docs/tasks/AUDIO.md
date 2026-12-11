@@ -2011,3 +2011,36 @@ The user moved the remap screen to M8's settings menu ([#123](https://github.com
 6. **Where results go:** `docs/COMPATIBILITY.md` (shipped in the zip) with a pass/total table per suite, the pinned gates and software, the user's commercial checks (titles only) and the known limits from every review; the per-ROM results in `docs/testing/SURVEY.md`.
 7. **Failures become issues grouped by area**, not one per ROM, in a new post-release milestone, M9 Accuracy. Nothing is fixed in M7.
 8. **The user's commercial checks** are listed by title only: Pokémon Red/Blue, Yellow and Gold so far; the user adds any others before the report is written.
+
+## A13 harness (2026-12-10, [#115](https://github.com/Lorithan/gameboy-emu/issues/115))
+
+The survey is test code, so its contract is the harness and its validation; no production code changes.
+
+- **Files:**
+  - `tests/survey.rs`: one ignored test, `survey`, which runs every applicable ROM on all cores and writes `target/survey/results.csv` (suite, ROM, check, gated, result, detail). It fails only on a harness error: a missing ROM, or a gated ROM that does not pass.
+  - `tests/support/screen_roms.rs`: the `LD B,B` breakpoint and Gambatte's digit reader, moved out of `tests/apu_roms.rs` unchanged; both gate scripts that use them still pass.
+  - `tests/scripts/run-survey.ps1`: verifies both archives' SHA-256, extracts them afresh under `target/test-roms/survey`, converts every 160x144 reference PNG that uses only the four DMG greys to a shade file, and runs the test. Not one of the gate scripts.
+  - `tests/fixtures/survey.json`: the archives, each suite's source and licence, the exclusions and the reference rule.
+- **Readers, with three corrections to decision 3 from the suites' own how-to files:**
+  - Gekkio's Mooneye: the gates' runner (the FF01 packet and the registers);
+  - the wilbertpol fork ends on the undefined opcode ED, not `LD B,B`: the registers are read when the CPU faults on ED;
+  - AGE: the registers at the first `LD B,B`, or the screen there for the three ROMs with a `-dmgC.png` reference;
+  - Gambatte: the digits after 16 frames as in A2, or the screen against `<rom>_dmg08.png`;
+  - GBMicrotest: the last value written to FF82. A ROM that never writes it and has no direct store to FF82 (29 benches and manual ROMs) is recorded as not read;
+  - Mealybug: the screen at the first `LD B,B` against `_dmg_blob.png`;
+  - Bully is screenshot-based, not a register test; it, strikethrough and firstwhite are read after 30 frames, scribbltests after 10 (statcount-auto 270), each against its DMG reference;
+  - tellinglys needs every button pressed: each is held 6 frames and released 6, then the screen is read after 300 frames.
+- **Gated ROMs, run to validate the readers:** Gekkio's 71 pinned Mooneye ROMs, the 50 Gambatte sound screen ROMs, SameSuite's two DMG ROMs and dmg-acid2 (124). hblank_ly_scx_timing-GS and intr_2_mode0_timing_sprites are pinned only as calibration probes that accept a reported failure (docs/tasks/PPU_CALIBRATION.md), so they are survey results, not gated.
+- **Limits:** a 10,000,000 M-cycle cap (Mooneye's MBC2 bits_ramg needs about 6.24 million) and 60 s of wall time per ROM. A full run takes under 30 s in release.
+- **Validation (2026-12-10):**
+  - all 124 gated ROMs pass;
+  - 7 of 8 deliberate breaks change results, in a scratch worktree with its own build folder:
+    - the LCD's two greys swapped: 4 screenshot passes fail, dmg-acid2 among them (a gated failure);
+    - the timer counting twice as fast: 89 microtest, 43 Gambatte and 20 Mooneye results change, 36 of them gated;
+    - the breakpoint taken on any read of 40: 4 register and 2 screenshot results fail, 3 gated;
+    - the wilbertpol reader waiting for DD instead of ED: all 9 of its passes fail;
+    - the screenshot suites read after 1 frame: 4 passes fail;
+    - Gambatte read after 2 frames: 504 passes fail, 38 gated;
+    - **the survivor:** reading the first FF82 write instead of the last changes nothing, so no ROM writes FF82 twice with different values; equivalent.
+- **Excluded from the survey:** `manual-only` and `madness` ROMs, `utils`, and Mealybug's `mbc3_rtc` (gated by its own script).
+- **The emulator refuses 326 Gambatte ROMs** whose header marks them Colour-only (CGB flag C0) but which also record a DMG result: a DMG ignores that byte, and Gambatte's runner forces DMG mode. They are recorded as refused.

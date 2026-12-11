@@ -4,17 +4,20 @@
 //! ignored tests here. A missing ROM fails; it is never a skipped pass. Run
 //! directly, the tests read the default cache paths without checking hashes.
 
+#[path = "support/screen_roms.rs"]
+mod screen_roms;
+
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 use gameboy_emu::{
-    cpu::CycleOutcome,
     memory::Cartridge,
     system::{MachineStep, System},
-    video::{Frame, Shade},
+    video::Shade,
 };
+use screen_roms::{expected_digits, glyphs, read_digits};
 
 const PASS: [u8; 6] = [3, 5, 8, 13, 21, 34];
 const FAIL: [u8; 6] = [0x42; 6];
@@ -31,14 +34,9 @@ enum Breakpoint {
 }
 
 /// Runs until the CPU executes `LD B,B` (40) with either signature in place.
-/// This core reads an opcode in the first M-cycle of its instruction, and
-/// LD B,B takes one M-cycle: so it is a read of 40 that completes an
-/// instruction in the M-cycle right after another instruction completed.
-/// An operand of 40 (as in LD A,40) completes an instruction too, but never
-/// right after another one.
 fn run_to_breakpoint(system: &mut System, cap: u64, wall: Duration) -> Breakpoint {
     let started = Instant::now();
-    let mut after_instruction = true;
+    let mut watch = screen_roms::Breakpoint::new();
     for mcycles in 1..=cap {
         if mcycles % 65_536 == 0 && started.elapsed() > wall {
             return Breakpoint::WallTime;
@@ -47,14 +45,7 @@ fn run_to_breakpoint(system: &mut System, cap: u64, wall: Duration) -> Breakpoin
             Ok(MachineStep::Cycle(trace)) => trace,
             _ => return Breakpoint::Stopped,
         };
-        let completes = matches!(trace.outcome, CycleOutcome::InstructionComplete);
-        let fetched_ld_b_b =
-            after_instruction && completes && trace.record.read_value == Some(0x40);
-        after_instruction = matches!(
-            trace.outcome,
-            CycleOutcome::InstructionComplete | CycleOutcome::InterruptEntryComplete { .. }
-        );
-        if !fetched_ld_b_b {
+        if !watch.hit(&trace) {
             continue;
         }
         let snapshot = system.cpu_snapshot();
@@ -70,26 +61,6 @@ fn run_to_breakpoint(system: &mut System, cap: u64, wall: Duration) -> Breakpoin
         }
     }
     Breakpoint::CycleCap
-}
-
-/// The digits a Gambatte test expects on DMG, from its file name: the hex
-/// digits after `dmg08_out`, or after `dmg08_cgb04c_out` when both models
-/// expect the same. `None` for audio tests and tests with no DMG result.
-fn expected_digits(name: &str) -> Option<String> {
-    let start = ["dmg08_out", "dmg08_cgb04c_out"]
-        .iter()
-        .find_map(|marker| name.find(marker).map(|at| at + marker.len()))?;
-    if name[start..].starts_with("audio") {
-        return None;
-    }
-    let digits: String = name[start..]
-        .chars()
-        .take_while(char::is_ascii_hexdigit)
-        .collect();
-    if digits.is_empty() {
-        return None;
-    }
-    Some(digits.to_ascii_uppercase())
 }
 
 /// Whether a Gambatte audio test expects sound on DMG, from its file name:
@@ -110,47 +81,6 @@ fn expected_audio(name: &str) -> Option<bool> {
 /// equals the first.
 fn all_identical<T: PartialEq>(samples: &[T]) -> bool {
     samples.iter().all(|sample| *sample == samples[0])
-}
-
-/// The sixteen 8x8 digit glyphs (0-F) each Gambatte sound ROM copies to VRAM
-/// from 7A00, as 2bpp tiles whose two planes are equal. They are read from
-/// the ROM under test, so no glyph data is held here. An all-zero glyph (some
-/// ROMs carry only 0-7) never matches.
-fn glyphs(rom: &[u8]) -> [[u8; 8]; 16] {
-    let mut glyphs = [[0; 8]; 16];
-    for (digit, glyph) in glyphs.iter_mut().enumerate() {
-        for (row, bits) in glyph.iter_mut().enumerate() {
-            *bits = rom[0x7A00 + digit * 16 + row * 2];
-        }
-    }
-    glyphs
-}
-
-/// Reads hex digits from the top-left of the frame, one per 8x8 cell, until a
-/// cell matches no glyph. A set bit must be black and a clear bit white, as in
-/// Gambatte's own runner; any grey pixel makes a cell match nothing.
-fn read_digits(pixel: impl Fn(usize, usize) -> Shade, glyphs: &[[u8; 8]; 16]) -> String {
-    let mut digits = String::new();
-    for cell in 0..Frame::WIDTH / 8 {
-        let found = glyphs.iter().position(|glyph| {
-            glyph.iter().any(|&row| row != 0)
-                && (0..8).all(|y| {
-                    (0..8).all(|x| {
-                        let want = if glyph[y] & (0x80 >> x) != 0 {
-                            Shade::Black
-                        } else {
-                            Shade::White
-                        };
-                        pixel(cell * 8 + x, y) == want
-                    })
-                })
-        });
-        match found {
-            Some(digit) => digits.push_str(&format!("{digit:X}")),
-            None => break,
-        }
-    }
-    digits
 }
 
 /// Gambatte's runner shows a ROM 15 frames (plus the one in progress) from

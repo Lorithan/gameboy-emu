@@ -1,0 +1,36 @@
+{
+  "purpose": "#115 A13: the one-off, rerunnable compatibility survey (docs/tasks/AUDIO.md, A13 decisions). It records results and gates on nothing but its own readers: every ROM a gate script pins must pass here too.",
+  "archives": [
+    {
+      "name": "c-sp/game-boy-test-roms v7.0",
+      "file": "c-sp-v7.0/game-boy-test-roms-v7.0.zip",
+      "sha256": "B9A9D7A1075AA35A3D07C07C34974048672D8520DCA9E07A50178F5860C3832C",
+      "pinned_by": "gambatte-sound.json",
+      "extract_to": "survey/c-sp"
+    },
+    {
+      "name": "Gekkio/mooneye-test-suite mts-20260714-0944-31510e1",
+      "file": "mts-20260714-0944-31510e1.zip",
+      "sha256": "18AA29462DFE1FCD32A2CB3621733ABDC72410074918B9245AA99A6920F7D3F2",
+      "pinned_by": "mooneye-reg-f.json",
+      "extract_to": "survey/mooneye"
+    }
+  ],
+  "suites": [
+    { "suite": "mooneye", "source": "Gekkio/mooneye-test-suite at 31510e12eea6286d36eea060a6adde755e1067aa", "license": "MIT" },
+    { "suite": "mooneye-wilbertpol", "source": "wilbertpol/mooneye-gb, as built in c-sp v7.0", "license": "GPL-3.0" },
+    { "suite": "gambatte", "source": "pokemon-speedrunning/gambatte-core at d819bad196942db6bc31fd4196b911584c415594, as built in c-sp v7.0", "license": "GPL-2.0" },
+    { "suite": "gbmicrotest", "source": "aappleby/GBMicrotest, as built in c-sp v7.0", "license": "MIT" },
+    { "suite": "mealybug", "source": "mattcurrie/mealybug-tearoom-tests, as built in c-sp v7.0", "license": "MIT" },
+    { "suite": "age", "source": "c-sp/age-test-roms, as built in c-sp v7.0", "license": "MIT" },
+    { "suite": "bully", "source": "Hacktix/BullyGB, as built in c-sp v7.0", "license": "MIT" },
+    { "suite": "scribbltests", "source": "Hacktix/scribbltests, as built in c-sp v7.0", "license": "MIT" },
+    { "suite": "strikethrough", "source": "Hacktix/strikethrough.gb, as built in c-sp v7.0", "license": "MIT" },
+    { "suite": "little-things-gb", "source": "pinobatch/little-things-gb (firstwhite, tellinglys), as built in c-sp v7.0", "license": "zlib (per folder)" },
+    { "suite": "same-suite", "source": "LIJI32/SameSuite, as built in c-sp v7.0; validation only", "license": "X11" },
+    { "suite": "dmg-acid2", "source": "mattcurrie/dmg-acid2, as built in c-sp v7.0; validation only", "license": "MIT" }
+  ],
+  "excluded": "Blargg (no licence, decision 8); MBC3 Tester and TurtleTests (no licence); cgb-acid2 and cgb-acid-hell (Colour only); ROMs for other models (DMG0, MGB, SGB, CGB, AGB).",
+  "references": "Reference PNGs are converted to shade files (144 lines of 160 digits, 0 White to 3 Black) by run-survey.ps1. A PNG with any colour other than #FFFFFF, #AAAAAA, #555555 and #000000 gets no shade file, and its ROMs are recorded as not read.",
+  "distribution": "Nothing is redistributed: the archives and their extraction stay under the ignored target/test-roms."
+}
