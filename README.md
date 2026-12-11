@@ -1,0 +1,199 @@
+# gameboy-emu
+
+An emulator for the original Game Boy (DMG), written in Rust. It runs on
+the desktop through SDL3, with sound, gamepads and battery saves.
+
+- [Opening a game](#opening-a-game)
+- [Controls](#controls)
+- [Saves and the clock](#saves-and-the-clock)
+- [Settings](#settings)
+- [Supported cartridges](#supported-cartridges)
+- [Limits](#limits)
+- [Building from source](#building-from-source)
+
+## Opening a game
+
+Run `gameboy-sdl.exe`. The window starts on a picker. To open a game, do
+one of these:
+
+- click **Open ROM**, or press **Enter** or **O**, and choose a `.gb` file;
+- drag the file onto the window;
+- pass its path on the command line: `gameboy-sdl.exe path\to\game.gb`.
+
+**Esc** stops the game and returns to the picker; the game's save is
+written first. **Ctrl+O** opens another game at any time.
+
+No game files are included. Use games you own, or free homebrew.
+
+## Controls
+
+### Keyboard
+
+| Game Boy | Keys |
+| --- | --- |
+| D-pad | W A S D, or the arrow keys |
+| A | K or X |
+| B | J or Z |
+| Start | Enter |
+| Select | Right Shift or Backspace |
+
+These can be changed; see [Changing the controls](#changing-the-controls).
+
+### Gamepads
+
+Any gamepad SDL3 recognises works, and can be plugged in or out while a
+game runs. Every connected pad controls the game.
+
+| Game Boy | Gamepad |
+| --- | --- |
+| D-pad | The D-pad, or the left stick |
+| A | The right face button |
+| B | The bottom face button |
+| Start | Start (Menu) |
+| Select | Back (View, Select, Share) |
+
+Face buttons go by **position**, as on a Game Boy, where A is on the right
+and B below it. So on an Xbox pad, A is the **B** button and B is the
+**A** button; on a Nintendo pad the labels match.
+
+### Window and sound
+
+These always work and cannot be changed.
+
+| Action | Keys |
+| --- | --- |
+| Back to the picker | Esc |
+| Open a game | Ctrl+O |
+| Pause or resume | Ctrl+P |
+| Volume up or down (steps of 5%) | Ctrl+= and Ctrl+-, or Keypad + and Keypad - |
+| Mute or unmute | Ctrl+M |
+| Fullscreen | F11 |
+
+## Saves and the clock
+
+A game with a battery keeps its save in a `.sav` file next to the ROM, with
+the same name: `Tetris.gb` saves to `Tetris.sav`. The file is written a
+couple of seconds after the game saves (at most ten seconds later), and
+again when you close the game or the window.
+
+Games with a clock (MBC3 with a timer, such as Pokémon Gold and Silver)
+keep time while the emulator is closed. The clock's state is stored at the
+end of the `.sav` file in the 48-byte format that BGB and VBA-M also
+write.
+
+If a save can't be read (the wrong size, for example), the game starts
+without it and shows a notice, and the file is left untouched.
+
+## Settings
+
+Volume, mute, fullscreen and the controls are remembered in
+`settings.toml`, in your per-user settings folder:
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\gameboy-emu\` |
+| Linux | `~/.local/share/gameboy-emu/` |
+| macOS | `~/Library/Application Support/gameboy-emu/` |
+
+The file is created the first time you change a setting. A file the
+emulator can't read gives the defaults and a notice, and is left alone
+until you change a setting.
+
+```toml
+volume = 50          # 0 to 100
+muted = false
+fullscreen = false
+
+[bindings]
+a = ["key:K", "key:X", "pad:east"]
+b = ["key:J", "key:Z", "pad:south"]
+start = ["key:Return", "pad:start"]
+select = ["key:Right Shift", "key:Backspace", "pad:back"]
+up = ["key:W", "key:Up", "pad:dpad up", "stick:up"]
+down = ["key:S", "key:Down", "pad:dpad down", "stick:down"]
+left = ["key:A", "key:Left", "pad:dpad left", "stick:left"]
+right = ["key:D", "key:Right", "pad:dpad right", "stick:right"]
+```
+
+### Changing the controls
+
+Edit the `[bindings]` table with the emulator closed. Changes apply the
+next time it starts.
+
+- Each Game Boy button (`a`, `b`, `start`, `select`, `up`, `down`, `left`,
+  `right`) lists the controls that press it.
+- A button left out keeps its default controls. An empty list, `[]`,
+  leaves it unbound.
+- **Keys** are `key:` and SDL's name for the key: letters and digits as
+  they are (`key:Q`, `key:7`), and names such as `key:Space`, `key:Tab`,
+  `key:Left Ctrl`, `key:Right Alt`, `key:Keypad 8`, `key:F5`, `key:;`.
+  The full list is SDL's [scancode names][sdl-keys].
+- **Gamepad buttons** are `pad:` and a position: `south`, `east`, `west`,
+  `north`, `back`, `guide`, `start`, `left stick`, `right stick`,
+  `left shoulder`, `right shoulder`, `dpad up`, `dpad down`, `dpad left`,
+  `dpad right`, `misc1` to `misc6`, `left paddle1`, `left paddle2`,
+  `right paddle1`, `right paddle2`, `touchpad`.
+- **The left stick** is `stick:up`, `stick:down`, `stick:left` and
+  `stick:right`.
+- Names are not case-sensitive.
+- A control may press only one button. Esc, F11, Keypad + and Keypad -
+  are kept for the window and can't be bound. Modifier keys such as Ctrl
+  can be bound on their own; Ctrl+M and the other shortcuts still work.
+
+If the table has a mistake, the emulator uses the default controls and
+shows a notice naming it. Your table is kept as you wrote it, for you to
+fix.
+
+[sdl-keys]: https://wiki.libsdl.org/SDL3/SDL_Scancode
+
+## Supported cartridges
+
+| Cartridge | Header types |
+| --- | --- |
+| No mapper (32 KiB) | `00` |
+| MBC1, with RAM and battery | `01`-`03` |
+| MBC2, with battery | `05`, `06` |
+| MBC3, with RAM, battery and clock | `0F`-`13` |
+| MBC5, with RAM and battery | `19`-`1B` |
+
+Game Boy Color games that also run on the original Game Boy play in
+original Game Boy mode. Colour-only games are refused with a notice. MBC5
+cartridges with rumble (`1C`-`1E`), and every other type, are refused.
+
+What has been tested, and how, is in the
+[compatibility report](docs/COMPATIBILITY.md).
+
+## Limits
+
+- Original Game Boy only: no colour, Super Game Boy borders or link cable.
+- No save states or fast-forward.
+- The boot logo is skipped; games start as the boot ROM leaves the
+  console.
+- The controls are changed in `settings.toml`; a settings screen is
+  planned.
+- Known accuracy problems are listed in the
+  [compatibility report](docs/COMPATIBILITY.md) and the
+  [issue tracker](https://github.com/Lorithan/gameboy-emu/issues).
+
+## Building from source
+
+The release is built and tested on Windows x64. Other systems should build
+from source but are untested.
+
+You need:
+- Rust (tested with 1.100.0);
+- CMake and a C compiler (on Windows, Visual Studio's C++ tools), because
+  SDL3 is built from source and linked into the executable.
+
+```sh
+cargo build --release -p gameboy-sdl
+```
+
+The executable is `target/release/gameboy-sdl` (`.exe` on Windows). The
+first build takes a few minutes while SDL3 compiles. Developer
+documentation, including how the tests are run, starts at
+[docs/README.md](docs/README.md).
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).

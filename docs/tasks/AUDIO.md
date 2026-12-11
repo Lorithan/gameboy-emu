@@ -1955,3 +1955,27 @@ The user moved the remap screen to M8's settings menu ([#123](https://github.com
   - `Settings` still derives `Deserialize` with `#[serde(default)]`, though only `RawSettings` is deserialized;
   - SDL shares some scancode names (Return2 reads back as Return);
   - bindings apply at startup only; M8's settings menu ([#123](https://github.com/Lorithan/gameboy-emu/issues/123)) adds remapping in the window.
+
+## A12 result (2026-12-10, [#114](https://github.com/Lorithan/gameboy-emu/issues/114))
+
+**A12 is complete by review.** The user reviewed the draft and agreed it with two changes: the build section gives the build command rather than `cargo run`, and the MIT `LICENSE` is added now rather than at A14.
+
+- **Decisions (the user, 2026-12-10, as recommended):**
+  - a player-facing `README.md` at the repository root; `docs/README.md` stays the developer index, linked from it;
+  - the link to `docs/COMPATIBILITY.md` stays, and A13 creates the file; every link is checked when the README is followed on a clean machine at A14;
+  - the executable is described as `gameboy-sdl.exe`, the package's name; a rename (a `[[bin]]` name, the user's to make) would update the README;
+  - game names are kept as examples (Tetris for a save's name, Pokémon Gold and Silver for the clock).
+- **`LICENSE`:** GitHub's MIT text (`gh api licenses/mit`), "Copyright (c) 2026 Hunter Marshall", the name from the repository's git author. `license = "MIT"` in both crates' `Cargo.toml` is still the user's to add (decision 10).
+- **Checked against the code:**
+  - the default keys and pad layout (the `[bindings]` example is the table the build wrote in A10's manual check 2, put in Game Boy order);
+  - the hotkeys and the reserved keys;
+  - the picker's "Open ROM" button, Enter and O, drag and drop, and the command-line path;
+  - the `.sav` next to the ROM, written 2 s after the game's last write and at most 10 s after the first; flushed on Esc, on opening another game and on quit;
+  - a save that can't be read leaves the game without one and is kept;
+  - the accepted cartridge types and that colour-only games are refused.
+- **Not checked:**
+  - the Linux and macOS settings folders are SDL's documented paths, and the README says only Windows is tested;
+  - saves are not tried with files from BGB or VBA-M, so the README says only that the footer is the format they write.
+- **Known and accepted:**
+  - the bindings table is written in alphabetical order, not the README's; `toml`'s `preserve_order` feature would keep the written order;
+  - Ctrl+M does nothing on the picker.
