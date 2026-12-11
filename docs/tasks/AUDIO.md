@@ -2044,3 +2044,38 @@ The survey is test code, so its contract is the harness and its validation; no p
     - **the survivor:** reading the first FF82 write instead of the last changes nothing, so no ROM writes FF82 twice with different values; equivalent.
 - **Excluded from the survey:** `manual-only` and `madness` ROMs, `utils`, and Mealybug's `mbc3_rtc` (gated by its own script).
 - **The emulator refuses 326 Gambatte ROMs** whose header marks them Colour-only (CGB flag C0) but which also record a DMG result: a DMG ignores that byte, and Gambatte's runner forces DMG mode. They are recorded as refused.
+
+## A13 result (2026-12-10, [#115](https://github.com/Lorithan/gameboy-emu/issues/115))
+
+**A13 is complete.** The survey ran on 2026-12-10 (harness `a7aa8ad`, the emulator unchanged since `c27ea03`, release build) and every result is recorded as measured.
+
+- **[docs/COMPATIBILITY.md](../COMPATIBILITY.md)**, shipped in the zip:
+  - the user's commercial checks (decision 8): Pokémon Red/Blue, Yellow and Gold run and save, and Gold's clock keeps time;
+  - the six pinned homebrew games;
+  - the gates;
+  - the survey summary;
+  - the failures by area;
+  - the known limits from the M3-M6 reviews and A1-A12.
+- **[docs/testing/SURVEY.md](../testing/SURVEY.md)**: all 2,366 survey ROMs, generated from `target/survey/results.csv`, each failure with its area's issue.
+- **The survey:**
+  - 1,094 pass, 909 fail, 327 refused and 36 not read;
+  - all 124 gated ROMs pass.
+- **Failures as issues** (decision 7), grouped by area in the new milestone [M9 - Accuracy](https://github.com/Lorithan/gameboy-emu/milestone/10). Each lists its ROMs with the reading.
+
+  | Area | Failures | Issue |
+  | --- | ---: | --- |
+  | mode-3 length and mid-line changes | 307 | [#125](https://github.com/Lorithan/gameboy-emu/issues/125) |
+  | STAT, LYC and LCD interrupt timing | 248 | [#126](https://github.com/Lorithan/gameboy-emu/issues/126) |
+  | state at power-on and LCD enable | 27 | [#127](https://github.com/Lorithan/gameboy-emu/issues/127) |
+  | OAM DMA | 257 | [#128](https://github.com/Lorithan/gameboy-emu/issues/128) |
+  | HALT, interrupt and timer edge cases | 37 | [#129](https://github.com/Lorithan/gameboy-emu/issues/129) |
+  | VRAM and OAM access | 17 | [#130](https://github.com/Lorithan/gameboy-emu/issues/130) |
+  | undefined opcodes | 10 | [#131](https://github.com/Lorithan/gameboy-emu/issues/131) |
+  | serial | 4 | [#132](https://github.com/Lorithan/gameboy-emu/issues/132) |
+
+  The other two failures get no issue: Mooneye's MBC1 multicart ROM (out of scope, M5 decision 1), and BullyGB, which its notes say a DMG-CPU C also fails. Grouping is by suite folder and name, so some issues may share a cause (#125 and #126 most likely).
+- **Nothing was fixed in M7.**
+- **The issues went out early.** They were created by a script meant as a dry run, before this report was written: its flag was read after the arguments were reset. Creating them was the next agreed step and their content was then checked, so nothing unintended was published.
+- **Also found:**
+  - Mooneye's `instr/daa`, the ROM [#52](https://github.com/Lorithan/gameboy-emu/issues/52) asks for, passes; noted on the issue, which stays open because it asks for a pinned gate;
+  - 326 Gambatte ROMs record a DMG result but carry the Colour-only flag, which the emulator refuses (recorded, not an issue).

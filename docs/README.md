@@ -9,6 +9,8 @@ Start with the [project plan](PROJECT_PLAN.md). M3 is complete within its [revie
 | [Devices/startup](DEVICES.md) | Memory, cartridge, DIV phase, JOYP and STOP limits |
 | [Timer](TIMER.md) | Implemented registers, falling edges, reload/write phases and clock/interrupt integration |
 | [Testing](TESTING.md) | Commands, runner, fixture requirements and current evidence |
+| [Compatibility](COMPATIBILITY.md) | What runs, the gates, the A13 survey and known limits (shipped with the release) |
+| [Survey results](testing/SURVEY.md) | Every survey ROM's result, with its M9 issue |
 | [Opcode coverage](OPCODE_COVERAGE.md) | Encoding counts and their limits |
 | [M2 decision](M2_COMPLETION_REVIEW.md) | Completed milestone gate and follow-ups |
 | [M3 decision](M3_COMPLETION_REVIEW.md) | Timer/interrupt gate, evidence and remaining limits |
