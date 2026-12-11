@@ -2079,3 +2079,37 @@ The survey is test code, so its contract is the harness and its validation; no p
 - **Also found:**
   - Mooneye's `instr/daa`, the ROM [#52](https://github.com/Lorithan/gameboy-emu/issues/52) asks for, passes; noted on the issue, which stays open because it asks for a pinned gate;
   - 326 Gambatte ROMs record a DMG result but carry the Colour-only flag, which the emulator refuses (recorded, not an issue).
+
+## A14 decisions (agreed 2026-12-10, [#116](https://github.com/Lorithan/gameboy-emu/issues/116))
+
+**The user agreed all eleven as proposed.** They refine decision 10's packaging.
+
+1. **The C runtime is linked statically.** The release imported `VCRUNTIME140.dll` and the `api-ms-win-crt` sets, which a clean Windows install need not have.
+   - `+crt-static` alone fails to link: sdl3-sys builds SDL through CMake, whose policy CMP0091 picks the runtime from `CMAKE_MSVC_RUNTIME_LIBRARY` (the DLL runtime by default) rather than from the `/MT` flag the `cmake` crate passes.
+   - **The fix:** `.cargo/config.toml` sets `+crt-static` for `x86_64-pc-windows-msvc` and `CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc` to a toolchain file, `cmake/static-crt.cmake`, that sets `CMAKE_MSVC_RUNTIME_LIBRARY` to `MultiThreaded` in every profile (Rust's static runtime is the release one in debug builds too).
+   - **The cmake crate does not notice the variable changing,** so an existing SDL build has to be removed once (`cargo clean -p sdl3-sys`, both profiles).
+   - **Checked in a scratch worktree (2026-12-10):** debug and release link with no warnings (`LNK4098` is gone too); the release imports only Windows system DLLs; 1,074 tests pass with 104 ignored.
+   - The build configuration is the user's to add.
+2. **The executable is `gameboy-emu.exe`:** a `[[bin]]` named `gameboy-emu` in the frontend's `Cargo.toml` (the user's); the README follows.
+3. **The zip:**
+   - `gameboy-emu-0.1.0-windows-x64.zip`, with one folder holding the executable, `README.md`, `LICENSE`, `CHANGELOG.md`, `THIRD-PARTY-NOTICES.md` and `docs/COMPATIBILITY.md`;
+   - links from those files to documents not in the zip point to GitHub at the tag.
+4. **`THIRD-PARTY-NOTICES.md`, with full licence texts:**
+   - the Rust crates linked into the executable, from `cargo metadata`, and Rust's standard library;
+   - SDL 3.4.20 (zlib) and every component SDL bundles into the Windows build with its own notice, from an audit of SDL's source that is recorded with the result.
+5. **`CHANGELOG.md`** in Keep a Changelog style, one 0.1.0 entry.
+6. **`scripts/package-release.ps1`** (assistant-owned tooling): builds `--release --locked` in a clean worktree at the tag, checks the executable imports no C runtime DLL, assembles the zip and prints its SHA-256.
+7. **The order:**
+   1. the full regression (fmt, strict Clippy, tests in debug and release, the twenty gate scripts and the survey);
+   2. commit, and tag `v0.1.0` locally;
+   3. package from the tag;
+   4. the clean-machine check;
+   5. push the tag and publish.
+
+   A failed check moves the local tag; nothing public is undone.
+8. **The clean-machine check is done by the user on other PCs** (friends and family) with no Rust or Visual Studio: unzip to a fresh folder and follow the README (open a game, keyboard and gamepad, save and relaunch, settings).
+9. **The GitHub Release is created as a draft:**
+   - its notes: the changelog entry, the zip's SHA-256, the unsigned build (SmartScreen may warn), and that other platforms build from source, untested;
+   - it is published only on the user's go-ahead.
+10. **No code signing;** the README says how to get past SmartScreen.
+11. **The M7 completion review,** `docs/M7_COMPLETION_REVIEW.md`, in M6's form, then M7 is closed.
