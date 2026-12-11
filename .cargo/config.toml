@@ -1,0 +1,8 @@
+
+# Link the C runtime statically, so the release needs no VCRUNTIME140.dll.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# SDL3's CMake build must use the same static runtime.
+[env]
+CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc = { value = "cmake/static-crt.cmake", relative = true }

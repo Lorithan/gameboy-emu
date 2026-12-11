@@ -13,17 +13,21 @@ the desktop through SDL3, with sound, gamepads and battery saves.
 
 ## Opening a game
 
-Run `gameboy-sdl.exe`. The window starts on a picker. To open a game, do
+Unzip the release anywhere and run `gameboy-emu.exe`; nothing needs
+installing. The window starts on a picker. To open a game, do
 one of these:
 
 - click **Open ROM**, or press **Enter** or **O**, and choose a `.gb` file;
 - drag the file onto the window;
-- pass its path on the command line: `gameboy-sdl.exe path\to\game.gb`.
+- pass its path on the command line: `gameboy-emu.exe path\to\game.gb`.
 
 **Esc** stops the game and returns to the picker; the game's save is
 written first. **Ctrl+O** opens another game at any time.
 
 No game files are included. Use games you own, or free homebrew.
+
+The release isn't signed, so the first time you run it Windows may say it
+"protected your PC". Choose **More info**, then **Run anyway**.
 
 ## Controls
 
@@ -189,7 +193,7 @@ You need:
 cargo build --release -p gameboy-sdl
 ```
 
-The executable is `target/release/gameboy-sdl` (`.exe` on Windows). The
+The executable is `target/release/gameboy-emu` (`.exe` on Windows). The
 first build takes a few minutes while SDL3 compiles. Developer
 documentation, including how the tests are run, starts at
 [docs/README.md](docs/README.md).
