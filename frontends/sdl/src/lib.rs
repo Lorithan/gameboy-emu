@@ -32,6 +32,7 @@ use crate::{
 };
 
 mod audio;
+mod bindings;
 mod clock_sync;
 mod display;
 mod hotkeys;
@@ -253,7 +254,7 @@ impl Application {
         let rgba = [0xFFu8; RGBA_LEN];
 
         let event_pump = sdl_context.event_pump()?;
-        let input_handler = Input::new(input::default_controls());
+        let input_handler = Input::new(&settings.bindings);
 
         let (dialog_sx, dialog_rx) = mpsc::channel();
 

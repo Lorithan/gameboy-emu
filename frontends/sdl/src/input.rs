@@ -1,9 +1,15 @@
-use std::collections::{HashMap, HashSet};
+use core::fmt;
+use std::{
+    collections::{HashMap, HashSet},
+    str::FromStr,
+};
 
 use gameboy_emu::memory::Button;
 use gameboy_emu::system::System;
 use sdl3::gamepad;
 use sdl3::keyboard::Scancode;
+
+use crate::bindings::Bindings;
 
 const STICK_PRESS: i16 = 16_384;
 const STICK_RELEASE: i16 = 13_107;
@@ -48,23 +54,49 @@ pub const DEFAULT_PAD_BINDINGS: [(gamepad::Button, Button); 8] = [
     (gamepad::Button::East, Button::A),
 ];
 
-pub fn default_controls() -> Vec<(Control, Button)> {
-    let mut bindings = Vec::with_capacity(DEFAULT_BINDINGS.len() + DEFAULT_PAD_BINDINGS.len() + 4);
-    let key_bindings = DEFAULT_BINDINGS.map(|(key, button)| (Control::Key(key), button));
-    let pad_bindings = DEFAULT_PAD_BINDINGS.map(|(pad, button)| (Control::Pad(pad), button));
-    let stick_bindings = [
-        (Control::Stick(StickDirection::Down), Button::Down),
-        (Control::Stick(StickDirection::Up), Button::Up),
-        (Control::Stick(StickDirection::Right), Button::Right),
-        (Control::Stick(StickDirection::Left), Button::Left),
-    ];
+pub const DEFAULT_STICK_BINDINGS: [(StickDirection, Button); 4] = [
+    (StickDirection::Down, Button::Down),
+    (StickDirection::Left, Button::Left),
+    (StickDirection::Right, Button::Right),
+    (StickDirection::Up, Button::Up),
+];
 
-    bindings.extend_from_slice(&key_bindings);
-    bindings.extend_from_slice(&pad_bindings);
-    bindings.extend_from_slice(&stick_bindings);
+/// The position names for pad buttons, as written in settings.toml.
+const PAD_NAMES: [(gamepad::Button, &str); 26] = [
+    (gamepad::Button::South, "south"),
+    (gamepad::Button::East, "east"),
+    (gamepad::Button::West, "west"),
+    (gamepad::Button::North, "north"),
+    (gamepad::Button::Back, "back"),
+    (gamepad::Button::Guide, "guide"),
+    (gamepad::Button::Start, "start"),
+    (gamepad::Button::LeftStick, "left stick"),
+    (gamepad::Button::RightStick, "right stick"),
+    (gamepad::Button::LeftShoulder, "left shoulder"),
+    (gamepad::Button::RightShoulder, "right shoulder"),
+    (gamepad::Button::DPadUp, "dpad up"),
+    (gamepad::Button::DPadDown, "dpad down"),
+    (gamepad::Button::DPadLeft, "dpad left"),
+    (gamepad::Button::DPadRight, "dpad right"),
+    (gamepad::Button::Misc1, "misc1"),
+    (gamepad::Button::Misc2, "misc2"),
+    (gamepad::Button::Misc3, "misc3"),
+    (gamepad::Button::Misc4, "misc4"),
+    (gamepad::Button::Misc5, "misc5"),
+    (gamepad::Button::Misc6, "misc6"),
+    (gamepad::Button::RightPaddle1, "right paddle1"),
+    (gamepad::Button::LeftPaddle1, "left paddle1"),
+    (gamepad::Button::RightPaddle2, "right paddle2"),
+    (gamepad::Button::LeftPaddle2, "left paddle2"),
+    (gamepad::Button::Touchpad, "touchpad"),
+];
 
-    bindings
-}
+const STICK_NAMES: [(StickDirection, &str); 4] = [
+    (StickDirection::Up, "up"),
+    (StickDirection::Down, "down"),
+    (StickDirection::Left, "left"),
+    (StickDirection::Right, "right"),
+];
 
 #[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
 pub enum StickDirection {
@@ -160,11 +192,65 @@ impl Stick {
     }
 }
 
+/// A control name that isn't a key, pad button or stick direction,
+/// holding the name as it was written.
+#[derive(Debug, Clone)]
+pub struct ControlParseError(String);
+
+impl std::fmt::Display for ControlParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown control: \"{}\"", self.0)
+    }
+}
+
 #[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Key(Scancode),
     Pad(gamepad::Button),
     Stick(StickDirection),
+}
+
+impl FromStr for Control {
+    type Err = ControlParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let unknown = || ControlParseError(s.to_string()); // original text, not lowercased
+        let lower = s.to_lowercase();
+        let (kind, name) = lower.split_once(':').ok_or_else(unknown)?;
+
+        let control = match kind {
+            "key" => Scancode::from_name(name).map(Control::Key),
+            "pad" => find_by_name(&PAD_NAMES, name).map(Control::Pad),
+            "stick" => find_by_name(&STICK_NAMES, name).map(Control::Stick),
+            _ => None,
+        };
+        control.ok_or_else(unknown)
+    }
+}
+
+impl fmt::Display for Control {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Control::Key(key) => write!(f, "key:{key}"),
+            Control::Pad(pad) => write!(f, "pad:{}", find_name(&PAD_NAMES, pad)),
+            Control::Stick(direction) => write!(f, "stick:{}", find_name(&STICK_NAMES, direction)),
+        }
+    }
+}
+
+fn find_by_name<T: Copy>(table: &[(T, &str)], name: &str) -> Option<T> {
+    table
+        .iter()
+        .find(|(_, n)| *n == name)
+        .map(|(value, _)| *value)
+}
+
+fn find_name<T: PartialEq>(table: &[(T, &'static str)], value: &T) -> &'static str {
+    table
+        .iter()
+        .find(|(v, _)| v == value)
+        .map(|(_, name)| *name)
+        .expect("every value has a name")
 }
 
 #[derive(Debug, Clone)]
@@ -193,11 +279,11 @@ impl InputEvent {
 }
 
 impl Input {
-    pub fn new(initial_bindings: impl IntoIterator<Item = (Control, Button)>) -> Self {
+    pub fn new(initial_bindings: &Bindings) -> Self {
         let mut bindings: HashMap<Control, Button> = HashMap::new();
-        for (key, button) in initial_bindings {
-            if let Some(old) = bindings.insert(key, button) {
-                panic!("double binding, buttons {button:?} and {old:?} were bound to the same key")
+        for button in ALL_BUTTONS {
+            for control in initial_bindings.controls(button) {
+                bindings.insert(*control, button);
             }
         }
         let held_keys = HashSet::with_capacity(bindings.len());

@@ -2,11 +2,14 @@
 //! (docs/tasks/FRONTEND.md). Written ahead of implementation. The rules are
 //! tested with one-character names for controls (see `key`); the default
 //! table with SDL scancodes. Amended for #113 A11: `Input` holds `Control`s.
+//! Amended for #112 A10: `Input::new` takes a `&Bindings`, which now refuses
+//! a control bound twice.
 
 use gameboy_emu::memory::Button;
 use sdl3::{gamepad::Button as PadButton, keyboard::Scancode};
 
 use super::{Control, DEFAULT_BINDINGS, Input, InputEvent};
+use crate::bindings::Bindings;
 
 const ALL: [Button; 8] = [
     Button::Right,
@@ -57,8 +60,21 @@ fn key(name: char) -> Control {
     }
 }
 
+/// The bindings from `(name, button)` pairs, grouped by button.
+fn layout(pairs: &[(char, Button)]) -> Bindings {
+    let entries = ALL.map(|button| {
+        let bound = pairs
+            .iter()
+            .filter(|&&(_, b)| b == button)
+            .map(|&(name, _)| key(name))
+            .collect();
+        (button, bound)
+    });
+    Bindings::new(entries).unwrap()
+}
+
 fn input() -> Input {
-    Input::new(BINDINGS.map(|(name, button)| (key(name), button)))
+    Input::new(&layout(&BINDINGS))
 }
 
 /// The changes in one event in the order the loop applies them: the release,
@@ -126,14 +142,27 @@ fn the_default_table_maps_wasd_arrows_and_the_action_keys() {
             .iter()
             .all(|&(key, _)| key != Scancode::Escape)
     );
-    // The default table is accepted by `new`.
-    let _ = Input::new(DEFAULT_BINDINGS.map(|(scancode, button)| (Control::Key(scancode), button)));
 }
 
 #[test]
-#[should_panic]
-fn a_key_bound_twice_is_rejected() {
-    let _ = Input::new([(key('k'), Button::A), (key('k'), Button::B)]);
+fn input_follows_the_bindings() {
+    // A layout of its own: Q and the pad's D-pad up are A, W is Up.
+    let mut input = Input::new(&layout(&[
+        ('q', Button::A),
+        ('^', Button::A),
+        ('w', Button::Up),
+    ]));
+    assert_eq!(down(&mut input, 'q'), [press(Button::A)]);
+    assert!(down(&mut input, '^').is_empty(), "A is already held");
+    assert!(up(&mut input, 'q').is_empty(), "the D-pad still holds A");
+    assert_eq!(up(&mut input, '^'), [release(Button::A)]);
+    assert_eq!(down(&mut input, 'w'), [press(Button::Up)]);
+    // Controls the layout leaves out do nothing, even default ones.
+    assert!(down(&mut input, 'k').is_empty(), "K is not bound here");
+    assert!(
+        down(&mut input, '\n').is_empty(),
+        "Return is not bound here"
+    );
 }
 
 #[test]

@@ -2,8 +2,9 @@
 //! ahead of implementation.
 //!
 //! `DEFAULT_PAD_BINDINGS` is the pad's fixed layout, by position. `Control`
-//! names every input source, and `default_controls()` joins the keyboard,
-//! pad and stick tables. A `Stick` turns one stick's axis motion into
+//! names every input source, and `Bindings::default()` joins the keyboard,
+//! pad and stick tables (amended for #112 A10, which replaced
+//! `default_controls()`; the layout itself is tested with `Bindings`). A `Stick` turns one stick's axis motion into
 //! direction presses and releases: a direction presses at `STICK_PRESS`
 //! (half tilt) and releases below `STICK_RELEASE` (40%).
 
@@ -12,10 +13,11 @@ use sdl3::gamepad::{Axis, Button as PadButton};
 use sdl3::keyboard::Scancode;
 
 use super::super::{
-    Control, DEFAULT_BINDINGS, DEFAULT_PAD_BINDINGS, Input, STICK_PRESS, STICK_RELEASE, Stick,
-    StickChange, StickDirection, default_controls,
+    Control, DEFAULT_PAD_BINDINGS, Input, STICK_PRESS, STICK_RELEASE, Stick, StickChange,
+    StickDirection,
 };
 use super::{ALL, changes, press, release};
+use crate::bindings::Bindings;
 
 fn moved(stick: &mut Stick, axis: Axis, value: i16) -> StickChange {
     stick.motion(axis, value)
@@ -61,39 +63,14 @@ fn the_default_pad_table_maps_the_dpad_east_south_start_and_back() {
 }
 
 #[test]
-fn the_default_controls_join_the_keyboard_pad_and_stick() {
-    let controls = default_controls();
-    let mut expected: Vec<(Control, Button)> = DEFAULT_BINDINGS
-        .iter()
-        .map(|&(key, button)| (Control::Key(key), button))
-        .chain(
-            DEFAULT_PAD_BINDINGS
-                .iter()
-                .map(|&(pad, button)| (Control::Pad(pad), button)),
-        )
-        .collect();
-    expected.extend([
-        (Control::Stick(StickDirection::Up), Button::Up),
-        (Control::Stick(StickDirection::Down), Button::Down),
-        (Control::Stick(StickDirection::Left), Button::Left),
-        (Control::Stick(StickDirection::Right), Button::Right),
-    ]);
-    assert_eq!(controls.len(), expected.len(), "15 keys, 8 pad, 4 stick");
-    for binding in expected {
-        assert!(controls.contains(&binding), "{binding:?}");
-    }
-    // Accepted by `new`, so nothing is bound twice.
-    let _ = Input::new(controls);
-}
-
-#[test]
 fn every_game_boy_button_is_reachable_from_a_pad_alone() {
-    let controls = default_controls();
+    let defaults = Bindings::default();
     for button in ALL {
         assert!(
-            controls
+            defaults
+                .controls(button)
                 .iter()
-                .any(|&(control, b)| b == button && matches!(control, Control::Pad(_))),
+                .any(|control| matches!(control, Control::Pad(_))),
             "{button:?}"
         );
     }
@@ -101,7 +78,7 @@ fn every_game_boy_button_is_reachable_from_a_pad_alone() {
 
 #[test]
 fn the_dpad_and_the_stick_hold_a_direction_together() {
-    let mut input = Input::new(default_controls());
+    let mut input = Input::new(&Bindings::default());
     let dpad = Control::Pad(PadButton::DPadLeft);
     let stick = Control::Stick(StickDirection::Left);
     assert_eq!(changes(input.key_down(dpad)), [press(Button::Left)]);

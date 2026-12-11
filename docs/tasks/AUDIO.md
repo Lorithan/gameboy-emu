@@ -1868,7 +1868,7 @@ The user moved the remap screen to M8's settings menu ([#123](https://github.com
     - `Settings` holds the `Bindings`, and the stashed invalid table of decision 5. `Input::new` builds its lookup from a `Bindings`, an index derived once rather than a second copy.
 11. **Testing:** pure tests of the names, the defaults, the fallbacks, each error, and the file round trip (an invalid table preserved through a save, the defaults written when there was no table). A manual checklist: edit, relaunch and play; a typo shows a notice and the defaults; a volume change leaves the bindings alone.
 
-## A10 test contract (proposed 2026-12-09, [#112](https://github.com/Lorithan/gameboy-emu/issues/112))
+## A10 test contract (agreed 2026-12-10, [#112](https://github.com/Lorithan/gameboy-emu/issues/112))
 
 **Names the tests use** (placement is the user's to change; the tests follow it):
 - **`input::Control`** implements `Display` and `FromStr` (its error implements `Debug`):
@@ -1917,3 +1917,41 @@ The user moved the remap screen to M8's settings menu ([#123](https://github.com
   - **`Bindings`:** no reserved check; F11 not reserved; a control bound twice allowed; a button given twice allowed; controls reordered; the defaults without the stick.
   - **The file:** a left-out button keeping defaults bound elsewhere; a left-out button unbound; an empty list meaning the defaults; an unknown button skipped; button names read case-insensitively; a non-string entry skipped; the bad table not written back; the default layout not written; only the last notice kept; bad bindings discarding the rest of the file; a notice without the bad name.
   - **`Input`:** built from the default layout whatever it is given.
+
+## A10 result (2026-12-10, [#112](https://github.com/Lorithan/gameboy-emu/issues/112))
+
+**A10 is complete.** The contract above was agreed as proposed. Decision 10 changed in one detail: `Bindings` has no serde. `settings` reads and writes the `[bindings]` table by hand through name tables, because a refused table must be kept as it was read and every button written in a fixed order.
+
+- **The implementation** (the user wrote the first version; after review the user asked for the remaining fixes as code, which the user applied):
+  - **`input`:**
+    - `Control` implements `FromStr` (case-insensitive, its error naming the text as written) and `Display`, both driven by `PAD_NAMES` (26 position names) and `STICK_NAMES`;
+    - `DEFAULT_STICK_BINDINGS` joins the key and pad tables, and `default_controls()` is removed;
+    - `Input::new(&Bindings)`.
+  - **`bindings`:**
+    - `Bindings::new` refuses a reserved key, a control bound twice and a button given twice;
+    - only non-empty lists are stored, so an unbound button compares the same however it was given;
+    - `Default` is built from the three default tables.
+  - **`settings`:**
+    - `RawSettings.bindings` is an `Option<toml::Value>`;
+    - `read_bindings` maps `BUTTON_NAMES`, parses each control, and gives a left-out button its defaults minus controls bound elsewhere, then validates through `Bindings::new`;
+    - a refused table becomes the default layout, a notice starting "bindings:", and `invalid_bindings`, which `to_text` writes back unchanged; otherwise `write_bindings` writes all eight buttons;
+    - notices are collected, so a bad volume and bad bindings give one notice naming both.
+- **Found in review (all fixed):**
+  - the notice was returned only when there were none;
+  - a control repeated in one list and a button given twice were not refused;
+  - pad names came from SDL's Xbox-style labels;
+  - button names were capitalised;
+  - a left-out button was unbound rather than keeping its defaults;
+  - error text showed the name lowercased;
+  - a missing table gave a notice;
+  - `to_text` wrote the bindings in `HashMap` order, left out unbound buttons and discarded a refused table;
+  - an empty list and a left-out button compared unequal, breaking the round trip.
+- **Checks:**
+  - **1,074 passed with 103 ignored** in debug and release;
+  - fmt and strict Clippy (debug and release) clean;
+  - all twenty fixture scripts pass.
+- **Manual checklist, all 6 items passed** (the user, 2026-12-10).
+- **Known and accepted:**
+  - `Settings` still derives `Deserialize` with `#[serde(default)]`, though only `RawSettings` is deserialized;
+  - SDL shares some scancode names (Return2 reads back as Return);
+  - bindings apply at startup only; M8's settings menu ([#123](https://github.com/Lorithan/gameboy-emu/issues/123)) adds remapping in the window.

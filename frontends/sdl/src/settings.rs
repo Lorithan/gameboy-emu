@@ -1,12 +1,33 @@
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::Read,
+    path::Path,
+};
 
+use gameboy_emu::memory::Button;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     audio::{MAX_VOLUME, gain},
+    bindings::Bindings,
     hotkeys::step_volume,
+    input::Control,
     saves::write_save,
 };
+
+/// The names of the Game Boy's buttons in the `[bindings]` table, in the
+/// order they are written.
+const BUTTON_NAMES: [(Button, &str); 8] = [
+    (Button::A, "a"),
+    (Button::B, "b"),
+    (Button::Start, "start"),
+    (Button::Select, "select"),
+    (Button::Up, "up"),
+    (Button::Down, "down"),
+    (Button::Left, "left"),
+    (Button::Right, "right"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ParseError {
@@ -49,6 +70,8 @@ struct RawSettings {
     muted: bool,
     fullscreen: bool,
 
+    bindings: Option<toml::Value>,
+
     #[serde(flatten)]
     unknown_keys: toml::Table,
 }
@@ -59,6 +82,7 @@ impl Default for RawSettings {
             volume: i64::from(MAX_VOLUME),
             muted: false,
             fullscreen: false,
+            bindings: Default::default(),
             unknown_keys: Default::default(),
         }
     }
@@ -71,6 +95,13 @@ pub struct Settings {
     pub muted: bool,
     pub fullscreen: bool,
 
+    /// Written by hand in `to_text`, with the invalid table if there is one.
+    #[serde(skip)]
+    pub bindings: Bindings,
+    /// A `[bindings]` table that was refused, kept to be written back as it was.
+    #[serde(skip)]
+    invalid_bindings: Option<toml::Value>,
+
     #[serde(flatten)]
     unknown_keys: toml::Table,
 }
@@ -81,42 +112,66 @@ impl Default for Settings {
             volume: MAX_VOLUME, // FULL VOLUME BABY
             muted: false,
             fullscreen: false,
+            bindings: Default::default(),
+            invalid_bindings: None,
             unknown_keys: Default::default(),
-        }
-    }
-}
-
-impl From<RawSettings> for Settings {
-    fn from(value: RawSettings) -> Self {
-        Self {
-            volume: value.volume as u8,
-            muted: value.muted,
-            fullscreen: value.fullscreen,
-            unknown_keys: value.unknown_keys,
         }
     }
 }
 
 impl Settings {
     fn parse(text: &str) -> Result<(Settings, Option<String>), ParseError> {
+        let mut notices = Vec::new();
         let mut settings: RawSettings = toml::from_str(text)?;
 
         if settings.volume > i64::from(MAX_VOLUME) || settings.volume < 0 {
             let volume = settings.volume;
             settings.volume = i64::from(Settings::default().volume);
-            return Ok((
-                Settings::from(settings),
-                Some(format!(
-                    "volume cannot exceed bounds 0-{MAX_VOLUME}, found: {volume}",
-                )),
+
+            notices.push(format!(
+                "volume cannot exceed bounds 0-{MAX_VOLUME}, found: {volume}",
             ));
         }
 
-        Ok((Settings::from(settings), None))
+        let mut invalid_bindings = None;
+        let bindings = match settings.bindings {
+            None => Bindings::default(),
+            Some(value) => match read_bindings(&value) {
+                Ok(bindings) => bindings,
+                Err(e) => {
+                    notices.push(format!("bindings: {e}; using the default layout"));
+                    invalid_bindings = Some(value);
+                    Bindings::default()
+                }
+            },
+        };
+
+        let setting = Settings {
+            volume: settings.volume as u8,
+            muted: settings.muted,
+            fullscreen: settings.fullscreen,
+            bindings,
+            invalid_bindings,
+            unknown_keys: settings.unknown_keys,
+        };
+
+        let notice = if notices.is_empty() {
+            None
+        } else {
+            Some(notices.join("\n"))
+        };
+
+        Ok((setting, notice))
     }
 
     fn to_text(&self) -> String {
-        toml::to_string(self).unwrap()
+        let mut table = toml::Table::try_from(self).expect("settings are a table");
+        let bindings = match &self.invalid_bindings {
+            Some(invalid) => invalid.clone(),
+            None => write_bindings(&self.bindings),
+        };
+        table.insert(String::from("bindings"), bindings);
+        toml::to_string(&table).expect("a table always serializes")
     }
 
     pub fn gain(&self) -> f32 {
@@ -161,6 +216,64 @@ pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {
 
 pub fn save(path: impl AsRef<Path>, settings: &Settings) -> std::io::Result<()> {
     write_save(path.as_ref(), settings.to_text().as_bytes())
+}
+
+/// Reads a `[bindings]` table. A button left out keeps its default controls,
+/// except any the table binds elsewhere.
+fn read_bindings(value: &toml::Value) -> Result<Bindings, String> {
+    let table: HashMap<String, Vec<String>> =
+        value.clone().try_into().map_err(|e| e.to_string())?;
+
+    let mut given = Vec::new();
+    for (name, names) in table {
+        let button = BUTTON_NAMES
+            .iter()
+            .find(|(_, n)| *n == name)
+            .map(|(button, _)| *button)
+            .ok_or_else(|| format!("unknown button \"{name}\""))?;
+        let controls = names
+            .iter()
+            .map(|name| name.parse::<Control>())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        given.push((button, controls));
+    }
+
+    let used: HashSet<Control> = given
+        .iter()
+        .flat_map(|(_, controls)| controls.iter().copied())
+        .collect();
+    let defaults = Bindings::default();
+    for (button, _) in BUTTON_NAMES {
+        if !given.iter().any(|(b, _)| *b == button) {
+            let kept = defaults
+                .controls(button)
+                .iter()
+                .copied()
+                .filter(|control| !used.contains(control))
+                .collect();
+            given.push((button, kept));
+        }
+    }
+
+    Bindings::new(given).map_err(|e| e.to_string())
+}
+
+/// The `[bindings]` table for a layout: all eight buttons, each with its
+/// controls by name.
+fn write_bindings(bindings: &Bindings) -> toml::Value {
+    let table: toml::Table = BUTTON_NAMES
+        .iter()
+        .map(|&(button, name)| {
+            let controls = bindings
+                .controls(button)
+                .iter()
+                .map(|control| toml::Value::String(control.to_string()))
+                .collect();
+            (name.to_string(), toml::Value::Array(controls))
+        })
+        .collect();
+    toml::Value::Table(table)
 }
 
 #[cfg(test)]

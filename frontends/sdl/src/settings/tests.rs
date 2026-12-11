@@ -8,6 +8,14 @@
 //! writes it. `load` never fails: it gives the defaults and a notice for a
 //! bad file, and never writes. `save` writes atomically through
 //! `<path>.tmp`, as saves do.
+//!
+//! Amended for #112 A10 ("A10 test contract"): `Settings` holds the
+//! `bindings`, read from and written to a `[bindings]` table keyed by Game
+//! Boy button. A button left out keeps its defaults, less any control the
+//! table binds elsewhere. Any problem in the table gives the default layout
+//! and a notice that says "bindings" and names the problem, keeps the rest
+//! of the file, and writes the table back as it was read. With a bad volume
+//! as well, the one notice names both.
 
 use std::{
     fs, io,
@@ -17,6 +25,9 @@ use std::{
 
 use super::{Settings, load, save};
 use crate::audio::{MAX_VOLUME, gain};
+use crate::bindings::Bindings;
+use crate::input::Control;
+use gameboy_emu::memory::Button;
 
 struct ScratchDirectory(PathBuf);
 
@@ -411,4 +422,235 @@ fn the_gain_follows_the_volume_step_and_mute() {
     assert_eq!(s.gain(), 0.0);
     s.toggle_mute();
     assert!(s.gain() > before);
+}
+
+// --- Bindings (#112 A10) ---
+
+/// Settings text with a volume, mute and the given `[bindings]` lines.
+fn with_bindings(lines: &str) -> String {
+    format!("volume = 40\nmuted = true\nfuture = 7\n\n[bindings]\n{lines}\n")
+}
+
+/// The names bound to a button, as written.
+fn names(settings: &Settings, button: Button) -> Vec<String> {
+    settings
+        .bindings
+        .controls(button)
+        .iter()
+        .map(Control::to_string)
+        .collect()
+}
+
+fn layout(entries: &[(Button, &[&str])]) -> Bindings {
+    Bindings::new(entries.iter().map(|&(button, names)| {
+        (
+            button,
+            names
+                .iter()
+                .map(|name| name.parse::<Control>().unwrap())
+                .collect(),
+        )
+    }))
+    .unwrap()
+}
+
+const BUTTONS: [(Button, &str); 8] = [
+    (Button::A, "a"),
+    (Button::B, "b"),
+    (Button::Start, "start"),
+    (Button::Select, "select"),
+    (Button::Up, "up"),
+    (Button::Down, "down"),
+    (Button::Left, "left"),
+    (Button::Right, "right"),
+];
+
+/// Bad tables, each with a piece of text its notice must contain.
+const BAD_BINDINGS: [(&str, &str); 12] = [
+    ("a = [\"key:Nope\"]", "key:Nope"),
+    ("a = [\"pad:b\"]", "pad:b"),
+    ("a = [\"X\"]", "X"),
+    ("turbo = [\"key:Q\"]", "turbo"),
+    ("Start = [\"key:Q\"]", "Start"),
+    ("a = [\"key:Q\"]\nb = [\"key:Q\"]", "key:Q"),
+    ("a = [\"key:Escape\"]", "key:Escape"),
+    ("start = [\"key:F11\"]", "key:F11"),
+    ("a = \"key:X\"", "bindings"),
+    ("a = [1]", "bindings"),
+    ("a = [[\"key:X\"]]", "bindings"),
+    ("a = 5", "bindings"),
+];
+
+#[test]
+fn no_bindings_table_gives_the_default_layout_silently() {
+    assert_eq!(parsed("volume = 40").bindings, Bindings::default());
+    assert_eq!(Settings::default().bindings, Bindings::default());
+}
+
+#[test]
+fn a_full_table_is_read_in_its_order() {
+    let text = with_bindings(
+        "a = [\"pad:east\", \"key:L\"]\nb = [\"key:P\"]\nstart = [\"key:Space\"]\n\
+         select = [\"key:Tab\"]\nup = [\"key:I\", \"stick:up\"]\ndown = [\"key:K\"]\n\
+         left = [\"key:J\"]\nright = [\"pad:dpad right\"]",
+    );
+    let read = parsed(&text);
+    assert_eq!(
+        read.bindings,
+        layout(&[
+            (Button::A, &["pad:east", "key:L"]),
+            (Button::B, &["key:P"]),
+            (Button::Start, &["key:Space"]),
+            (Button::Select, &["key:Tab"]),
+            (Button::Up, &["key:I", "stick:up"]),
+            (Button::Down, &["key:K"]),
+            (Button::Left, &["key:J"]),
+            (Button::Right, &["pad:dpad right"]),
+        ])
+    );
+    assert_eq!((read.volume, read.muted), (40, true), "the rest is kept");
+}
+
+#[test]
+fn a_button_left_out_keeps_its_defaults() {
+    let read = parsed(&with_bindings("a = [\"key:Q\"]"));
+    assert_eq!(names(&read, Button::A), ["key:Q"]);
+    let defaults = Bindings::default();
+    for (button, _) in BUTTONS {
+        if button != Button::A {
+            assert_eq!(
+                read.bindings.controls(button),
+                defaults.controls(button),
+                "{button:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_button_left_out_gives_up_defaults_bound_elsewhere() {
+    // Z and the pad's south button are B's by default; binding them to A
+    // alone moves them, with no conflict.
+    let read = parsed(&with_bindings("a = [\"key:Z\", \"pad:south\"]"));
+    assert_eq!(names(&read, Button::A), ["key:Z", "pad:south"]);
+    assert_eq!(names(&read, Button::B), ["key:J"]);
+    // K is A's by default; giving it to B while A keeps its own list is
+    // fine too, because A is listed.
+    let read = parsed(&with_bindings("a = [\"key:X\"]\nb = [\"key:K\"]"));
+    assert_eq!(names(&read, Button::A), ["key:X"]);
+    assert_eq!(names(&read, Button::B), ["key:K"]);
+}
+
+#[test]
+fn an_empty_list_leaves_a_button_unbound() {
+    let read = parsed(&with_bindings("select = []"));
+    assert!(read.bindings.controls(Button::Select).is_empty());
+    assert_eq!(
+        read.bindings.controls(Button::Start),
+        Bindings::default().controls(Button::Start)
+    );
+}
+
+#[test]
+fn names_in_the_file_are_read_case_insensitively() {
+    let read = parsed(&with_bindings("a = [\"KEY:x\", \"Pad:East\"]"));
+    assert_eq!(names(&read, Button::A), ["key:X", "pad:east"]);
+}
+
+#[test]
+fn every_bad_table_gives_the_default_layout_and_a_notice_naming_it_and_keeps_the_rest() {
+    for (lines, named) in BAD_BINDINGS {
+        let text = with_bindings(lines);
+        let (read, notice) = Settings::parse(&text).unwrap();
+        assert_eq!(read.bindings, Bindings::default(), "{lines}");
+        let notice = notice.unwrap_or_else(|| panic!("{lines}: no notice"));
+        assert!(notice.contains("bindings"), "{lines}: {notice}");
+        assert!(notice.contains(named), "{lines}: {notice}");
+        assert_eq!((read.volume, read.muted), (40, true), "{lines}");
+        let table: toml::Table = read.to_text().parse().unwrap();
+        assert_eq!(table["future"].as_integer(), Some(7), "{lines}");
+    }
+}
+
+#[test]
+fn bindings_that_are_not_a_table_give_the_default_layout_and_a_notice() {
+    let (read, notice) = Settings::parse("volume = 40\nbindings = 5\n").unwrap();
+    assert_eq!(read.bindings, Bindings::default());
+    assert_eq!(read.volume, 40);
+    assert!(notice.unwrap().contains("bindings"));
+}
+
+#[test]
+fn a_bad_table_is_written_back_as_it_was_read() {
+    for (lines, _) in BAD_BINDINGS {
+        let text = with_bindings(lines);
+        let original: toml::Table = text.parse().unwrap();
+        let (mut read, _) = Settings::parse(&text).unwrap();
+        // A volume step, as a hotkey would make before saving.
+        read.step_volume(true);
+        let written: toml::Table = read.to_text().parse().unwrap();
+        assert_eq!(written["bindings"], original["bindings"], "{lines}");
+        assert_eq!(written["volume"].as_integer(), Some(45), "{lines}");
+        // Read again, it is still refused, with a notice.
+        let (again, notice) = Settings::parse(&read.to_text()).unwrap();
+        assert_eq!(again.bindings, Bindings::default(), "{lines}");
+        assert!(notice.is_some(), "{lines}");
+    }
+}
+
+#[test]
+fn the_layout_is_written_even_when_the_file_had_none() {
+    let table: toml::Table = parsed("volume = 40").to_text().parse().unwrap();
+    let written = table["bindings"].as_table().expect("a [bindings] table");
+    assert_eq!(written.len(), 8, "{written:?}");
+    let defaults = Settings::default();
+    for (button, name) in BUTTONS {
+        let list: Vec<&str> = written[name]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect();
+        assert_eq!(list, names(&defaults, button), "{name}");
+    }
+}
+
+#[test]
+fn bindings_round_trip_through_text() {
+    let mut original = settings(35, false);
+    original.bindings = layout(&[
+        (Button::A, &["key:Left Ctrl", "pad:east", "stick:right"]),
+        (Button::B, &["key:Right Shift"]),
+        (Button::Start, &["key:Return"]),
+        (Button::Up, &["key:Keypad 8"]),
+    ]);
+    let text = original.to_text();
+    let read = parsed(&text);
+    assert_eq!(read, original);
+    // Buttons with no controls are written as empty lists and stay unbound.
+    assert!(read.bindings.controls(Button::Select).is_empty(), "{text}");
+    assert!(read.bindings.controls(Button::Down).is_empty(), "{text}");
+}
+
+#[test]
+fn a_bad_volume_and_bad_bindings_give_one_notice_naming_both() {
+    let text = "volume = 300\n\n[bindings]\na = [\"key:Nope\"]\n";
+    let (read, notice) = Settings::parse(text).unwrap();
+    assert_eq!(read.volume, Settings::default().volume);
+    assert_eq!(read.bindings, Bindings::default());
+    let notice = notice.unwrap();
+    assert!(notice.contains("300"), "{notice}");
+    assert!(notice.contains("key:Nope"), "{notice}");
+}
+
+#[test]
+fn a_file_with_bad_bindings_loads_with_a_notice_and_is_left_untouched() {
+    let dir = ScratchDirectory::create();
+    let text = with_bindings("a = [\"key:Nope\"]");
+    fs::write(dir.settings(), &text).unwrap();
+    let (loaded, notice) = load(dir.settings());
+    assert_eq!(loaded.bindings, Bindings::default());
+    assert_eq!(loaded.volume, 40);
+    assert!(notice.is_some());
+    assert_eq!(fs::read_to_string(dir.settings()).unwrap(), text);
 }
