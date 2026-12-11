@@ -42,7 +42,7 @@ These suites gate every change. All of them pass.
 
 For the first release, 2,366 more test ROMs from ten licensed suites were
 run once, and every result recorded. These are ROMs no gate runs yet, for
-the original Game Boy only. The [full results](testing/SURVEY.md) list
+the original Game Boy only. The [full results](https://github.com/Lorithan/gameboy-emu/blob/v0.1.0/docs/testing/SURVEY.md) list
 every ROM.
 
 | Suite | ROMs | Pass | Fail | Refused | Not read |
@@ -125,7 +125,7 @@ shows the change from the next line instead.
   in `tests/fixtures` that records the source, licence and SHA-256 of
   every ROM.
 - **The survey** is `tests/scripts/run-survey.ps1`, documented in
-  [AUDIO.md](tasks/AUDIO.md#a13-harness-2026-12-10-115). It runs the gated
+  [AUDIO.md](https://github.com/Lorithan/gameboy-emu/blob/v0.1.0/docs/tasks/AUDIO.md#a13-harness-2026-12-10-115). It runs the gated
   ROMs too, and all 124 pass, which checks that it reads results the way
   the gates do.
 - **Not redistributed:** no test ROM or game is held in the repository or

@@ -196,8 +196,10 @@ cargo build --release -p gameboy-sdl
 The executable is `target/release/gameboy-emu` (`.exe` on Windows). The
 first build takes a few minutes while SDL3 compiles. Developer
 documentation, including how the tests are run, starts at
-[docs/README.md](docs/README.md).
+[docs/README.md](https://github.com/Lorithan/gameboy-emu/blob/v0.1.0/docs/README.md).
 
 ## Licence
 
-MIT; see [LICENSE](LICENSE).
+MIT; see [LICENSE](LICENSE). The executable includes SDL3 and other
+third-party code; their notices are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

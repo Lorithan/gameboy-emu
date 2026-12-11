@@ -2113,3 +2113,24 @@ The survey is test code, so its contract is the harness and its validation; no p
    - it is published only on the user's go-ahead.
 10. **No code signing;** the README says how to get past SmartScreen.
 11. **The M7 completion review,** `docs/M7_COMPLETION_REVIEW.md`, in M6's form, then M7 is closed.
+
+## A14 third-party audit (2026-12-10, [#116](https://github.com/Lorithan/gameboy-emu/issues/116))
+
+How [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) was made (decision 4), for the Windows x64 release.
+
+- **Rust crates:** the normal (non-build) dependencies of `gameboy-sdl` from `cargo tree -e normal` against `Cargo.lock`:
+  - sdl3 (MIT), sdl3-sys (zlib), winnow (MIT);
+  - bitflags, libc, serde, serde_core, serde_spanned, toml, toml_datetime, toml_parser and toml_writer (MIT or Apache-2.0, used under MIT).
+  - Not linked, so not given notices: the proc-macro crates serde_derive, proc-macro2, quote, syn and unicode-ident.
+- **Rust's standard library:** std, core, alloc, hashbrown, rustc-demangle, cfg-if and windows-link (MIT or Apache-2.0), and compiler-builtins (MIT and Apache-2.0 with the LLVM exception).
+- **SDL 3.4.20:**
+  - **What was read:** the sources in the `SDL3-static` and `SDL_uclibc` projects that sdl3-sys's CMake build generated: 288 C files. `SDL3_test` is built but not linked; sdl3-sys has no test-library feature enabled.
+  - **The search:** every file under `src` and `include` whose first 40 lines name a copyright holder other than Sam Lantinga, kept if it is compiled or included for Windows.
+  - **Kept:**
+    - zlib, each with its own copyright: Valve's controller files, the lg4ff, SInput, Steam Deck and Zuiki drivers, the HIDAPI haptics, `SDL_rotate.c` (SDL_gfx), `SDL_qsort.c` (Gareth McCaughan) and `SDL_vulkan.h` (Mark Callow);
+    - libm, Sun's 1993 notice; `s_isinf.c` and `s_isinff.c` are public domain;
+    - HIDAPI, including the Windows backend `windows/hid.c` that `SDL_hidapi_windows.h` includes: a choice of GPL v3, BSD or original; BSD is used;
+    - yuv2rgb, BSD-3-Clause;
+    - stb_image v2.30 through `SDL_stb.c`, MIT or public domain; MIT is used;
+    - the graphics headers: Khronos OpenGL and GLES (MIT), `khrplatform.h` (MIT-style), Khronos EGL and Vulkan (Apache-2.0), the Mesa part of `SDL_opengl.h` (MIT) and Microsoft's `d3d12.h` (MIT), which `SDL_d3d12.h` includes from SDL's own copy.
+  - **Left out:** `imKStoUCS.c` is in the build, but its whole body is behind `SDL_VIDEO_DRIVER_X11 || SDL_VIDEO_DRIVER_WAYLAND`. HIDAPI's libusb backend and `SDL_test_md5.c` (RSA) are not compiled. Platform folders for other systems are not built.
