@@ -215,7 +215,7 @@ Found before proposing:
       - a forced panic and a forced startup failure, through throwaway patches in a scratch worktree, never test-only code in `main`;
       - "exited normally".
 
-## G4 test contract (proposed 2026-12-13, [#135](https://github.com/Lorithan/gameboy-emu/issues/135))
+## G4 test contract (agreed 2026-12-13, [#135](https://github.com/Lorithan/gameboy-emu/issues/135))
 
 **Dependencies (the user adds them)** in `frontends/sdl/Cargo.toml`: `log = "0.4"`, `fern = "0.7"`, `humantime = "2"`. The reference resolved log 0.4.35, fern 0.7.1 and humantime 2.4.0; the lockfile grows by 24 lines. fern needs no features.
 
