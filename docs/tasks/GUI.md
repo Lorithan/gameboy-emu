@@ -145,3 +145,130 @@ The details each slice still needs, such as the source keys for decision 5, the 
 | **G2b remap screen** [#134](https://github.com/Lorithan/gameboy-emu/issues/134) | Capture, cancel, moving a bound control, refusing reserved keys, saving, rebuilding `Input` (decision 8) | Pure tests of applying a capture to `Bindings`; manual checklist |
 
 Order: G4 → G0 → G1 → G2a → G3 → G2b (G4 first, agreed 2026-12-13). Each slice runs every check before it is complete: formatting, strict Clippy, the tests in debug and release, the twenty fixture scripts and its manual checklist.
+
+## G4 decisions (agreed 2026-12-13, [#135](https://github.com/Lorithan/gameboy-emu/issues/135))
+
+The user accepted every proposal. Already agreed in decision 10: `log` and fern in the frontend only, the core dependency-free, G4 before G0.
+
+Found before proposing:
+- fern 0.7.1's `log_file` opens in append mode and flushes after every record, so a crash loses nothing already written. `apply()` installs the logger globally, once per process. Dates need its optional `chrono` feature.
+- sdl3 0.22.1 has `show_simple_message_box`, but no safe local-time function.
+- In release (`windows_subsystem = "windows"`) six `eprintln!`s are lost: the audio device query and rate, two dialog errors while a game runs, "Save not written" at quit (all in `lib.rs`), and the session statistics (`session.rs`).
+- On the picker, `Screen::report` discards Info notices. The session sets its notice directly for audio lost and restored, bypassing `show_notice`.
+
+1. **Set up first.** `main` installs the logger and the panic hook before `Application::new`, so failures while starting SDL or reading settings are logged. The folder comes from `get_pref_path`, which already runs before `sdl3::init`.
+2. **Files and rotation:**
+   - `gameboy-emu.log` and `gameboy-emu.old.log` live next to `settings.toml`.
+   - At startup the current log is renamed to the old one, replacing it, so two runs are kept.
+   - If the rename fails, the run appends to the current log and logs a warning saying so.
+   - If the log cannot be opened, the game runs without one and shows an Error notice at startup.
+   - **No size cap. Instead:** nothing is logged per frame, per input event or per audio sample.
+   - With two copies running, the second renames the first's open log, and the first keeps writing to the old log. Accepted.
+3. **Line format:** the seconds since the logger started (to the millisecond, right-aligned), the level padded to five, the target, two spaces, the message:
+   ```
+   [    0.000] INFO  gameboy_sdl  gameboy-emu 0.1.0 (release) started 2026-12-13T14:02:11Z
+   [   12.345] WARN  gameboy_sdl::session  audio device lost
+   ```
+   Continuation lines of a multi-line message are indented to the column where the message starts.
+4. **The wall-clock line:** the first line gives the UTC time through **humantime** (2.4.0, no dependencies, MIT OR Apache-2.0). Rejected alternatives: raw Unix seconds, hard to read; local time through unsafe `sdl3::sys` calls; fern's `chrono` feature, a larger dependency for one line.
+5. **Levels:**
+   - release: info and above, to the file only;
+   - debug builds (`debug_assertions`, so `checked` too): debug and above, to the file and stderr;
+   - other crates (egui and others): warn and above in every build;
+   - no setting changes the level at runtime for now.
+6. **Notices are logged by kind, at one point every notice passes through:** Info as `info`, Error as `error`. G1's queue inherits that point. The two bypasses above must go through it.
+7. **Also logged:**
+   - **Startup (info):**
+     - the version, build and UTC time;
+     - the log path;
+     - the OS and architecture;
+     - SDL's version, video driver and renderer;
+     - the audio device and rate, or why there is no audio;
+     - whether gamepad support started;
+     - the settings path and what reading it gave (read, missing, or invalid and why).
+   - **ROM loads:** at info, the path, header title, cartridge type, ROM and RAM sizes, the save path and whether a save was read, and whether there is a clock. A failure is logged at error with its path.
+   - **The end of a game (info):** frames, seconds and frames per second. Underruns, the queue range and dropped audio frames stay debug-only (A6).
+   - **Gamepads (info):** connected (name and id) and disconnected.
+   - **The file dialog:** failures at warn, the chosen path at debug.
+   - **The six `eprintln!`s:**
+     - the device query failure at warn;
+     - the device rate moves into the startup lines;
+     - the dialog errors at warn;
+     - "Save not written" at quit at **error**;
+     - the statistics as above.
+   - **"exited normally" (info)** as the last line of a clean exit.
+8. **Panics:**
+   - The hook logs the message and location at error.
+   - Debug builds then run the standard hook too (stderr and its backtrace).
+   - Release builds show a message box, "gameboy-emu stopped unexpectedly", naming the log.
+   - Whether to log a backtrace in release is settled by the manual check (without debug info it may be little more than addresses).
+   - Unsaved cartridge RAM since the last periodic save is lost on a panic. That is outside G4.
+9. **A failed start:** `main` catches errors from `new`, `with_rom_path` and `run`, logs them at error, shows a message box with the error and the log's path, and exits with code 1.
+10. **Documents:** the README gains a section on the log file (where it is; attach it to bug reports). `THIRD-PARTY-NOTICES.md` gains `log`, `fern` and `humantime`.
+11. **Evidence:**
+    - **Pure tests:** the line format, the rotation in a temporary folder (including the fall-back to appending) and the notice-to-level mapping.
+    - **Checked by hand, because the global logger can be installed only once per process:**
+      - level filtering by build;
+      - the startup lines;
+      - the old log kept across launches;
+      - a read-only `.sav` giving the error line;
+      - a forced panic and a forced startup failure, through throwaway patches in a scratch worktree, never test-only code in `main`;
+      - "exited normally".
+
+## G4 test contract (proposed 2026-12-13, [#135](https://github.com/Lorithan/gameboy-emu/issues/135))
+
+**Dependencies (the user adds them)** in `frontends/sdl/Cargo.toml`: `log = "0.4"`, `fern = "0.7"`, `humantime = "2"`. The reference resolved log 0.4.35, fern 0.7.1 and humantime 2.4.0; the lockfile grows by 24 lines. fern needs no features.
+
+**Names (proposed):**
+- A new frontend module `logging`:
+  - `format_line(elapsed: Duration, level: log::Level, target: &str, message: &str) -> String`, one record without the final line break (fern adds it). fern's `format` closure can call it with the logger's start `Instant`'s elapsed time.
+  - `open_log(dir: &Path) -> io::Result<(File, Option<W>)>`, where `W: Display`: the rotation, then the current log opened for appending, and a warning if the rename failed. The returned `File` goes to fern's `chain`.
+- In `lib.rs`: `Notice::level(&self) -> log::Level`, which the one notice funnel (decision 6) uses.
+
+**Behaviour pinned:**
+- **The line:**
+  - `[`, the seconds to three decimals right-aligned to nine characters, `] `, the level's upper-case name padded to five, a space, the target, two spaces, the message.
+  - Past 99,999.999 s the field widens rather than cuts.
+  - Continuation lines start with as many spaces as the column where the message starts.
+  - Lines are split as `str::lines` splits them: `\r\n` counts as one break, and a trailing break adds no line.
+  - A one-line message gives no line break.
+- **The files:**
+  - `gameboy-emu.log` and `gameboy-emu.old.log` in the given folder.
+  - The first run creates only the log, empty.
+  - Writes through the returned `File` land in the log.
+  - Each later run renames the log to the old log, replacing it, and starts an empty log, so exactly two runs are kept.
+  - An old log without a current log is left alone, with no warning.
+  - If the rename fails (a non-empty folder where the old log goes), the run appends to the existing log, keeps what it held, and returns a warning with a non-empty message.
+  - A missing folder is an error and creates nothing.
+- **Notices:** Info gives `Level::Info`, Error gives `Level::Error`.
+
+**Left open:** the warning's wording and type; the startup line's exact text; where the logger setup, the panic hook and the message box live; and the names, if the user prefers others (the tests then follow).
+
+**Not tested automatically, and why:**
+- The global logger can be installed only once per process, and fern's filters cannot be inspected. So the levels by build, the startup lines, the panic hook, the message boxes and the exit code are checked by hand.
+- No API is shaped for tests.
+
+**Tests (uncommitted in the working tree until the user's implementation): `frontends/sdl/src/logging/tests.rs`, 16:**
+- **The line:** `a_line_has_the_time_level_target_and_message`, `the_time_is_seconds_to_the_millisecond_right_aligned_to_nine`, `every_level_is_padded_to_five`, `a_one_line_message_gives_one_line`, `continuation_lines_are_indented_to_the_message`, `windows_line_breaks_in_a_message_are_line_breaks`, `a_trailing_line_break_adds_no_line`
+- **The files:** `the_first_run_creates_only_the_log`, `records_go_to_the_log`, `a_second_run_keeps_the_first_runs_log_as_the_old_log`, `only_the_last_two_runs_are_kept`, `an_old_log_without_a_current_log_is_left_alone`, `a_failed_rotation_appends_to_the_log_with_a_warning`, `a_missing_folder_is_an_error_and_creates_nothing`
+- **Notices:** `an_info_notice_is_logged_at_info`, `an_error_notice_is_logged_at_error`
+
+**Manual checklist after the implementation** (a release build unless stated):
+1. The first launch creates `gameboy-emu.log` beside `settings.toml`. It starts with the version, build and UTC time, then the log path, OS, SDL version, video driver, renderer, audio device and rate, gamepad support and the settings result.
+2. Loading a ROM logs its path, title, cartridge type, sizes, save path and whether a save was read. Quitting logs the game's statistics and ends with "exited normally".
+3. A second launch moves the first run's log to `gameboy-emu.old.log`.
+4. A read-only `.sav` gives an error line when the game saves, and at quit "Save not written" is in the log.
+5. Notices are logged: a volume step at info, a broken `settings.toml` at error. That includes the two that bypass `show_notice` today (pull out the audio device), and Info notices on the picker.
+6. A release build logs no debug lines and nothing from egui below warn. A debug build logs debug lines to both the file and stderr.
+7. A forced panic (a throwaway patch in a scratch worktree) logs its message and location, and shows the message box in release.
+8. A forced startup failure (likewise) logs the error, shows the message box with the log's path, and exits with code 1.
+9. Holding a volume key and playing for a minute adds no per-frame lines.
+
+**Against the current frontend:** the tests do not compile in, because the module does not exist yet. The file is not referenced, so the build is unaffected.
+
+**Validation** (a throwaway reference in a scratch worktree on `3065bad`, with its own build folder, 2026-12-13):
+- **The reference passes all 16 tests:** **1,090 passed with 104 ignored** in debug and release (1,074 + 16). fmt and strict Clippy are clean in both. Cargo warns that fern and humantime are unused, because the reference installs no logger.
+- **20 of 20 deliberate breaks fail at least one test:**
+  - **The line:** the level padded to four; the time eight wide, to two decimals, or in milliseconds; one space before the message; a lower-case level; no continuation indent; a fixed four-space indent; splitting on `\n` only; a trailing line break.
+  - **The files:** no rotation; copying instead of renaming; a silent failed rotation; truncating instead of appending; creating a missing folder; never replacing the old log; deleting the old log every run; treating "not found" as a warning.
+  - **Notices:** Error at warn; Info at debug.
