@@ -347,3 +347,64 @@ Found before proposing:
 11. **When egui runs:** on every drawn frame, even when nothing is shown (G1's notices need it). While a GUI layer is up and no game frames run, the idle wait uses egui's repaint delay, capped at 50 ms. Game pacing is unchanged.
 12. **Documents (the assistant):** `THIRD-PARTY-NOTICES.md` gains the egui crates and the bundled fonts with their full licence texts (OFL-1.1 for Noto Emoji and emoji-icon-font, the Ubuntu Font Licence for Ubuntu Light, MIT with the Bitstream Vera terms for Hack). The README's controls gain the menu and Guide.
 13. **Evidence:** pure tests of the routing, the pause reasons, the pad translation, the palette's contrast, `pad:guide` refused and the `theme` key; the static-runtime import check on a release build; a manual checklist (mouse, keyboard, gamepad including whether Guide reaches SDL, fullscreen, high DPI, both themes, text edges).
+
+## G0 test contract (proposed 2026-12-13, [#133](https://github.com/Lorithan/gameboy-emu/issues/133))
+
+**Dependency (the user adds it)** in `frontends/sdl/Cargo.toml`: `egui = { version = "=0.38.0", features = ["default_fonts"] }`. The reference's lockfile grew by 651 lines.
+
+**Names (proposed; the tests use them):**
+- **`routing`** (new module):
+  - `enum Route { App, Hotkey(Hotkey), Menu, Back, Gui, Screen, Ignore }`. `Menu` toggles the menu; `Back` is the pad's East or Start while a GUI layer is up (in G0, it closes the menu); `Screen` is the game or the picker, as `Screen::handle_input` gets events today.
+  - `route(event: &Event, gui_up: bool) -> Route`.
+  - `enum PauseReason { Player, Dialog, Menu }` and `PauseReasons` (`Default`, `Clone`, `Copy`, `PartialEq`, `Debug`) with `add(reason) -> bool` (true if the game just paused), `remove(reason) -> bool` (true if the game just resumed), `contains(reason) -> bool`, `is_paused() -> bool` and `clear()`.
+- **`gui`** (new module): `pad_key(gamepad::Button) -> Option<egui::Key>` and `stick_key(StickDirection) -> egui::Key`, the pad's translation into egui's focus keys.
+- **`theme`** (new module): `DMG: [Color32; 4]`, darkest first, and `visuals(dark: bool) -> egui::Visuals`.
+- **`settings`**: `enum Theme { System, Light, Dark }` (`Copy`, `PartialEq`, `Debug`, `Default` = `System`), written lower-case, as the `Settings::theme` field; `Theme::is_dark(self, system: sdl3::video::SystemTheme) -> bool`.
+- **`bindings`**: `pad:guide` joins the reserved controls.
+
+**Tests: 38 new, 3 amended.** The new files are in the repository but not yet referenced, so today's build is unaffected: `routing/tests.rs`, `gui/tests.rs`, `theme/tests.rs` (wired in by each module's `#[cfg(test)] mod tests;`) and `settings/tests/theme.rs` (wired in with `mod theme;` at the end of `settings/tests.rs`, which the assistant adds with the amendments).
+- **Routing (10):**
+  - `Quit`, window events, dropped files and pads added or removed go to `App` whether or not a GUI layer is up.
+  - All seven hotkeys apply in both states.
+  - Escape and Guide toggle the menu in both states; a held (repeated) Escape does nothing.
+  - While a GUI layer is up, East and Start go `Back`; without one they reach the game.
+  - While a GUI layer is up, keys (down and up, including Escape's release), mouse motion, clicks, the wheel, pad buttons and the stick go to egui; without one they go to the screen.
+  - P, O and M without Ctrl are ordinary input.
+- **Pause reasons (8):** nothing paused at first; the first reason pauses and later ones do not; closing the menu keeps a player pause; a dialog ending behind the menu keeps the game paused; removing the last reason resumes; a reason is held once however often it is added; removing an absent reason changes nothing; clearing forgets every reason.
+- **The pad in the GUI (4):** the D-pad and the stick give the arrow keys; South gives Enter; East, West, North, Start, Back, Guide, the shoulders and the stick clicks give nothing.
+- **The theme (9):**
+  - `DMG` is `#0F380F`, `#306230`, `#8BAC0F`, `#9BBC0F`.
+  - `dark_mode` matches the mode; the modes' panels differ, and the light panel is the lighter.
+  - Panel and window fills, text, and each widget state's fills and text colour are DMG shades.
+  - WCAG 2 contrast: text on panels and windows, and resting buttons, at least 4.5:1; hovered and pressed buttons at least 3:1. A text override counts as the widget's text colour.
+  - A hovered button's fill differs from a resting one's.
+- **The `theme` key (7):** the default is "system", also when the key is missing; each value is read; each round-trips and is written by name; an unknown value gives "system" with a notice naming it and keeps volume, mute and fullscreen; a theme leaves the other settings alone; Light and Dark ignore the system theme; System follows it, and unknown is light.
+- **Amended:**
+  - `bindings`: `the_reserved_keys_are_refused_by_name` adds `pad:guide`; `the_default_layout_binds_no_reserved_key` also checks Guide.
+  - `settings`: `BAD_BINDINGS` gains `select = ["pad:guide"]`, whose notice must name `pad:guide`.
+
+**Manual checklist after the implementation** (a release build unless stated):
+1. The release build imports no C runtime DLL (`package-release.ps1`'s dumpbin rule, run by hand).
+2. Escape over a running game opens the menu: the game dims and stops, sound included, and the first item has focus. Escape again or Resume continues the game.
+3. Keyboard: the arrows and Tab move focus; Enter and Space activate. Back to picker saves and returns to the picker; Quit exits and the log ends with "exited normally".
+4. Mouse: hovering highlights and a click activates; a click outside the panel does nothing.
+5. Gamepad: the D-pad and stick move focus, South activates, East and Start resume. Guide toggles the menu, **if it reaches SDL on the user's pad** (if Game Bar takes it, decision 9 is revisited).
+6. Pause reasons: Ctrl+P, then Escape twice, leaves the game paused with "PAUSED" shown. Ctrl+O from the menu then Cancel leaves the menu open and the game paused. Choosing a ROM from that dialog closes the menu and starts the game.
+7. Holding Right in a game, then opening the menu, releasing and closing it: the game does not see Right held.
+8. On the picker, Escape opens the menu with Quit only, and Escape closes it.
+9. `theme = "light"`, `"dark"` and `"system"` in `settings.toml`: both modes are readable, and "system" follows Windows' app mode at launch. An unknown value shows a notice.
+10. Fullscreen (F11) with the menu open and closed: the panel is centred and clicks land where they should.
+11. Windows display scale at 150%: text is larger in proportion, and clicks land where they should.
+12. Text edges show no dark fringes (decision 3).
+13. With the menu open over a paused game, CPU use stays low; after closing it, the game plays with no more underruns than a launch gives.
+14. The log has no egui warnings, and G4's lines are unchanged.
+
+**Validation** (a throwaway reference in a scratch worktree on `d15d890`, with its own build folder, 2026-12-13):
+- **The reference passes all 38 new tests and the 3 amended ones:** **1,128 passed with 104 ignored** in debug and release (1,090 + 38). fmt and strict Clippy are clean in both (the reference allows dead code, since it wires nothing into `Application`).
+- **41 of 41 deliberate breaks fail at least one test:**
+  - **Routing (14):** window events, dropped files or pad removal sent to the screen; hotkeys only without the GUI; Escape or Guide only opening; a held Escape toggling again; East and Start going back without the GUI; only East going back; clicks, key releases or the stick kept from the GUI; the GUI getting input when down; the screen getting input when up.
+  - **Pause reasons (6):** every add reporting a pause; any removal reporting a resume; an absent removal resuming; closing the menu clearing the player's reason; clearing keeping it; `contains` reading the wrong reason.
+  - **The pad (4):** South sending Space; East confirming; the D-pad's up and down swapped; the stick's left going right.
+  - **The theme (8):** a different lightest shade; dark mode reporting light; dark resting buttons on the dark shade (3.3:1); light hovered text in the darkest; a white window; hover looking like rest; text overridden to the darkest; both modes light.
+  - **The `theme` key (7):** defaulting to light; an unknown value giving dark; an unknown value without a notice; written capitalised; "light" read as dark; an unknown system theme counted as dark; System ignoring the system.
+  - **Bindings (2):** Guide not reserved; the default layout binding Guide.
