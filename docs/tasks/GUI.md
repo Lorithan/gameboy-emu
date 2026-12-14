@@ -348,11 +348,11 @@ Found before proposing:
 12. **Documents (the assistant):** `THIRD-PARTY-NOTICES.md` gains the egui crates and the bundled fonts with their full licence texts (OFL-1.1 for Noto Emoji and emoji-icon-font, the Ubuntu Font Licence for Ubuntu Light, MIT with the Bitstream Vera terms for Hack). The README's controls gain the menu and Guide.
 13. **Evidence:** pure tests of the routing, the pause reasons, the pad translation, the palette's contrast, `pad:guide` refused and the `theme` key; the static-runtime import check on a release build; a manual checklist (mouse, keyboard, gamepad including whether Guide reaches SDL, fullscreen, high DPI, both themes, text edges).
 
-## G0 test contract (proposed 2026-12-13, [#133](https://github.com/Lorithan/gameboy-emu/issues/133))
+## G0 test contract (agreed 2026-12-13, [#133](https://github.com/Lorithan/gameboy-emu/issues/133))
 
 **Dependency (the user adds it)** in `frontends/sdl/Cargo.toml`: `egui = { version = "=0.38.0", features = ["default_fonts"] }`. The reference's lockfile grew by 651 lines.
 
-**Names (proposed; the tests use them):**
+**Names (agreed; the tests use them):**
 - **`routing`** (new module):
   - `enum Route { App, Hotkey(Hotkey), Menu, Back, Gui, Screen, Ignore }`. `Menu` toggles the menu; `Back` is the pad's East or Start while a GUI layer is up (in G0, it closes the menu); `Screen` is the game or the picker, as `Screen::handle_input` gets events today.
   - `route(event: &Event, gui_up: bool) -> Route`.
