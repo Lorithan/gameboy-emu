@@ -272,3 +272,30 @@ Found before proposing:
   - **The line:** the level padded to four; the time eight wide, to two decimals, or in milliseconds; one space before the message; a lower-case level; no continuation indent; a fixed four-space indent; splitting on `\n` only; a trailing line break.
   - **The files:** no rotation; copying instead of renaming; a silent failed rotation; truncating instead of appending; creating a missing folder; never replacing the old log; deleting the old log every run; treating "not found" as a warning.
   - **Notices:** Error at warn; Info at debug.
+
+## G4 result (2026-12-13, [#135](https://github.com/Lorithan/gameboy-emu/issues/135))
+
+The user implemented G4, with review rounds for the unlogged error paths, the startup and ROM-load lines, and the levels.
+
+**Checked:**
+- fmt and strict Clippy clean in debug and release; **1,090 passed, 0 failed, 104 ignored** in debug and release, identical to the reference; all twenty fixture scripts pass.
+- **Manual checklist** (release unless stated):
+  1. ✅ The first lines give the version, build and UTC time, the log path, `windows x86_64`, the settings result, `SDL 3.4.20, video driver windows`, gamepad support, `renderer direct3d11` and the audio device with its rate.
+  2. ✅ Adjustris from the command line logs its path, title, `Mbc3 { ram: Kib8, battery: true, timer: false }`, ROM and RAM sizes, and `no save yet at …` or `reading save … (8192 bytes)`; quitting logs the statistics, then `exited normally`.
+  3. ✅ Two launches keep the first run in `gameboy-emu.old.log`.
+  4. ✅ A blank read-only `.sav` gives `adjustris.sav not written: Access is denied` when the game saves, and `Save not written` at quit, both at error.
+  5. Partly: a broken `settings.toml` logs at error (✅). The volume step, unplugging the audio device and an Info notice on the picker need a player; the code sends all three through the logging funnel. Left to the user.
+  6. ✅ Release logs no DEBUG lines; debug logs `device rate` at debug to the file and stderr. The egui half waits for G0.
+  7. ✅ A forced panic (scratch patch) logs `panicked at frontends\sdl\src\main.rs:38:5: forced G4 panic` at error, shows "gameboy-emu stopped unexpectedly" naming the log, and exits with 101.
+  8. ✅ A forced startup failure (scratch patch) logs `could not run: …` at error, shows the error and the log's path, and exits with 1.
+  9. Left to the user (holding a volume key). By review, nothing logs per frame, per input event or per sample.
+
+**Outcomes and departures:**
+- **No backtrace in release** (decision 8): the hook logs the message and location only; a release build has no debug info.
+- **The chosen dialog path is not logged at debug** (decision 7): every ROM load logs its path at info, which covers it.
+- **The device rate** is logged at debug and again in the info line naming the audio device.
+- **`AudioStats` is always compiled** and its statistics logged at debug, so they reach the log in debug and `checked` builds (a small departure from A6's cfg gate).
+- **The binary's own lines** (`could not run`, `exited normally`) show the target `gameboy_emu`, the binary crate's name, which is the same as the core's; `level_for("gameboy_emu", …)` covers both.
+- **Levels:** file dialog failures at warn; a save that cannot be opened when a game loads at error.
+
+**Found, not caused by G4:** a debug build given a ROM on the command line overflows the main thread's 1 MB stack. `Application` holds the 92,160-byte frame buffer inline (92,696 bytes in all), and a debug build keeps a separate copy at each move from `new` through `with_rom_path` to `run_application`. The pre-G4 code fails the same way; release is unaffected. Boxing the buffer fixed it in a scratch trial (adjustris ran at 59.6 frames per second in debug). The user is making that change as its own commit.

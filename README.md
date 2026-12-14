@@ -150,6 +150,18 @@ fix.
 
 [sdl-keys]: https://wiki.libsdl.org/SDL3/SDL_Scancode
 
+## The log file
+
+The emulator writes what it does to `gameboy-emu.log`, in the same folder
+as `settings.toml`: when it started, the sound device, each game it
+loads, every notice it shows, and any error. The previous run's log is
+kept as `gameboy-emu.old.log`; older ones are deleted.
+
+If something goes wrong, such as a save that wasn't written or the
+emulator closing unexpectedly, the log says what happened. Please attach
+it to bug reports. If the emulator can't start or stops unexpectedly, a
+message box says so and names the log.
+
 ## Supported cartridges
 
 | Cartridge | Header types |

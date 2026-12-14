@@ -9,6 +9,9 @@ license = "MIT"
 sdl3 = { version = "=0.22.1", features = ["build-from-source-static"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+log = "0.4"
+fern = "0.7"
+humantime = "2"
 
 [[bin]]
 name = "gameboy-emu"

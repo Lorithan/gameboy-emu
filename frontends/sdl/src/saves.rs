@@ -153,31 +153,40 @@ impl SaveFile {
         let save_path = save_path(rom_path);
 
         match fs::read(&save_path) {
-            Ok(data) => match (has_clock, data.len().checked_sub(ram_len)) {
-                (_, Some(0)) => cartridge.load_ram(&data)?,
-                (true, Some(ClockFooter::LEN | ClockFooter::LEGACY_LEN)) => {
-                    cartridge.load_ram(&data[..ram_len])?;
-                    let footer = ClockFooter::from_bytes(&data[ram_len..])
-                        .expect("size was already checked, this should be infallible");
-                    cartridge
-                        .load_clock(footer.state)
-                        .expect("this branch only runs for a cartridge with a clock");
-                    footer_timestamp = Some(footer.timestamp);
+            Ok(data) => {
+                log::info!(
+                    "reading save {} ({} bytes)",
+                    save_path.display(),
+                    data.len()
+                );
+                match (has_clock, data.len().checked_sub(ram_len)) {
+                    (_, Some(0)) => cartridge.load_ram(&data)?,
+                    (true, Some(ClockFooter::LEN | ClockFooter::LEGACY_LEN)) => {
+                        cartridge.load_ram(&data[..ram_len])?;
+                        let footer = ClockFooter::from_bytes(&data[ram_len..])
+                            .expect("size was already checked, this should be infallible");
+                        cartridge
+                            .load_clock(footer.state)
+                            .expect("this branch only runs for a cartridge with a clock");
+                        footer_timestamp = Some(footer.timestamp);
+                    }
+                    (false, _) => {
+                        return Err(OpenError::WrongSize(RamLengthError {
+                            actual: data.len(),
+                            expected: ram_len,
+                        }));
+                    }
+                    (true, _) => {
+                        return Err(OpenError::WrongSize(RamLengthError {
+                            actual: data.len(),
+                            expected: ram_len + ClockFooter::LEN,
+                        }));
+                    }
                 }
-                (false, _) => {
-                    return Err(OpenError::WrongSize(RamLengthError {
-                        actual: data.len(),
-                        expected: ram_len,
-                    }));
-                }
-                (true, _) => {
-                    return Err(OpenError::WrongSize(RamLengthError {
-                        actual: data.len(),
-                        expected: ram_len + ClockFooter::LEN,
-                    }));
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => { /* no save yet: Fresh RAM */ }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                log::info!("no save yet at {}", save_path.display());
+            }
             Err(e) => {
                 return Err(OpenError::Unreadable(e));
             }

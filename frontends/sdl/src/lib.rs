@@ -7,6 +7,7 @@ use std::{
 };
 
 use gameboy_emu::{memory::Cartridge, video::Frame};
+use log::Level;
 use sdl3::{
     EventPump, GamepadSubsystem, Sdl,
     audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
@@ -38,11 +39,13 @@ mod display;
 mod hotkeys;
 mod input;
 mod layout;
+mod logging;
 mod pacing;
 mod saves;
 mod session;
 mod settings;
 
+pub use logging::setup_logger;
 pub use sdl3::event::Event as Sdl3Event;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +81,13 @@ impl Notice {
             NoticeKind::Error => Duration::from_secs(5),
         }
     }
+
+    pub fn level(&self) -> Level {
+        match self.kind {
+            NoticeKind::Info => Level::Info,
+            NoticeKind::Error => Level::Error,
+        }
+    }
 }
 
 enum Screen {
@@ -91,9 +101,12 @@ impl Screen {
     fn report(&mut self, notice: Notice) {
         match self {
             Screen::Picker { error } => {
+                log::log!(notice.level(), "{}", notice.message);
+
                 if notice.kind != NoticeKind::Error {
                     return;
                 }
+
                 let message = notice.message;
                 *error = Some(match error.take() {
                     Some(earlier) => format!("{earlier}. {message}"),
@@ -223,8 +236,18 @@ impl Application {
 
         let sdl_context = sdl3::init()?;
         let video_subsystem = sdl_context.video()?;
+        log::info!(
+            "SDL {}, video driver {}",
+            sdl3::version::version(),
+            video_subsystem.current_video_driver()
+        );
+
         let (gamepad_system, gamepad_notice) = match sdl_context.gamepad() {
-            Ok(gamepad) => (Some(gamepad), None),
+            Ok(gamepad) => {
+                log::info!("gamepad support started");
+
+                (Some(gamepad), None)
+            }
             Err(e) => (
                 None,
                 Some(Notice::new_error(format!(
@@ -245,6 +268,7 @@ impl Application {
         window.set_minimum_size(160, 144)?;
 
         let canvas = window.into_canvas();
+        log::info!("renderer {}", canvas.renderer_name);
 
         let (audio, audio_notice) = match Self::init_audio(&sdl_context) {
             Ok(audio) => (Some(audio), None),
@@ -289,16 +313,14 @@ impl Application {
         let device = audio.default_playback_device();
         let rate = match device.format() {
             Ok((spec, _)) => spec.freq.unwrap_or(48_000),
-            Err(_e) => {
-                #[cfg(debug_assertions)]
-                eprintln!("Could not query default playback device format ({_e}), using 48000 Hz");
+            Err(e) => {
+                log::warn!("Could not query default playback device format ({e}), using 48000 Hz");
 
                 48_000
             }
         };
 
-        #[cfg(debug_assertions)]
-        eprintln!("device rate: {rate}");
+        log::debug!("device rate: {rate}");
 
         let spec = AudioSpec {
             freq: Some(rate),
@@ -306,11 +328,17 @@ impl Application {
             format: Some(AudioFormat::f32_sys()),
         };
 
+        let device_name = device
+            .name()
+            .unwrap_or_else(|_| String::from("unknown device"));
         match device.open_device_stream(Some(&spec)) {
-            Ok(stream) => Ok(AudioOutput {
-                stream,
-                rate: rate as u32,
-            }),
+            Ok(stream) => {
+                log::info!("audio: {device_name} at {rate} Hz");
+                Ok(AudioOutput {
+                    stream,
+                    rate: rate as u32,
+                })
+            }
             Err(e) => Err(format!("Failed to open audio stream: {e}")),
         }
     }
@@ -362,11 +390,12 @@ impl Application {
                     }
                     DialogOutcome::Failed(error) => match &mut self.screen {
                         Screen::Picker { .. } => {
+                            log::warn!("{error}");
                             let screen = Screen::Picker { error: Some(error) };
                             self.set_screen(screen);
                         }
                         Screen::Running(session) => {
-                            eprintln!("{error}");
+                            log::warn!("{error}");
                             if self.resume_after_dialog {
                                 session.unpause();
                             }
@@ -385,6 +414,7 @@ impl Application {
             ) {
                 Ok(_) => {}
                 Err(e) => {
+                    log::error!("emulation stopped: {e}");
                     let error = Some(format!("{e}"));
                     self.set_screen(Screen::Picker { error });
                 }
@@ -408,7 +438,7 @@ impl Application {
 
         // Quit or the window closed: no screen is left to show an error on.
         if let Some(message) = self.flush_session() {
-            eprintln!("{message}");
+            log::error!("{message}");
         }
 
         Ok(())
@@ -522,15 +552,13 @@ impl Application {
                             }),
                         ) {
                             let error = format!("{err}");
+                            log::warn!("{error}");
                             match self.screen {
                                 Screen::Picker { .. } => {
                                     let screen = Screen::Picker { error: Some(error) };
                                     ControlFlow::ChangeScreen(screen)
                                 }
-                                Screen::Running(_) => {
-                                    eprintln!("{error}");
-                                    ControlFlow::Continue
-                                }
+                                Screen::Running(_) => ControlFlow::Continue,
                             }
                         } else {
                             self.dialog_open = true;
@@ -668,9 +696,12 @@ impl Application {
                 rom_path,
                 self.audio_rate(),
             ))),
-            Err(err) => Screen::Picker {
-                error: Some(format!("{err}")),
-            },
+            Err(err) => {
+                log::error!("could not load {}: {err}", rom_path.display());
+                Screen::Picker {
+                    error: Some(format!("{err}")),
+                }
+            }
         };
 
         if let Some(message) = save_error {
@@ -745,5 +776,11 @@ impl Application {
 
     fn audio_rate(&self) -> Option<u32> {
         self.audio.as_ref().map(|a| a.rate)
+    }
+
+    /// Shows an error that arose before the app existed, such as having no
+    /// log file.
+    pub fn report_error(&mut self, message: String) {
+        self.screen.report(Notice::new_error(message));
     }
 }

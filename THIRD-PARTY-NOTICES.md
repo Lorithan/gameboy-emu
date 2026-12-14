@@ -4,7 +4,8 @@
 their copyright notices and licence terms. The emulator's own licence is in
 `LICENSE`.
 
-The list covers the Windows x64 release, version 0.1.0. It was made from
+The list covers the Windows x64 release, version 0.1.0, and the crates
+added since (log, fern and humantime, for the log file). It was made from
 `Cargo.lock`, from the source files that SDL's CMake build compiled for this
 target, and from the headers those files include.
 
@@ -26,6 +27,9 @@ target, and from the headers those files include.
 | toml_parser | 1.1.7+spec-1.1.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
 | toml_writer | 1.2.0+spec-1.1.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
 | winnow | 1.0.5 | MIT | [MIT](#mit-licence) |
+| log | 0.4.35 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| fern | 0.7.1 | MIT | [MIT](#mit-licence) |
+| humantime | 2.4.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
 | Rust standard library | Rust 1.100.0 | MIT or Apache-2.0, used under MIT; compiler-builtins as below | [Rust standard library](#rust-standard-library) |
 
 The build also uses crates that run only while compiling and are not part of
@@ -214,6 +218,9 @@ Apache-2.0, this release uses it under MIT.
 | serde, serde_core | The serde authors, including Erick Tryzelaar and David Tolnay |
 | serde_spanned, toml, toml_datetime, toml_parser, toml_writer | Copyright (c) Individual contributors |
 | winnow | The winnow authors |
+| log | Copyright (c) 2014 The Rust Project Developers |
+| fern | Copyright (c) 2014-2017 David Ross |
+| humantime | Copyright (c) 2016 The humantime Developers; includes parts of http date, Copyright (c) 2016 Pyfisch, and portions of musl libc, Copyright © 2005-2013 Rich Felker |
 
 ## Rust standard library
 

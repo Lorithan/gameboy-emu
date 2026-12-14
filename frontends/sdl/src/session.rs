@@ -134,6 +134,16 @@ pub struct Session {
 
 impl Session {
     pub fn new(mut cartridge: Cartridge, rom_path: &Path, rate: Option<u32>) -> Self {
+        let header = cartridge.header();
+        log::info!(
+            "loading {}: {}, {:?}, ROM {:?}, RAM {} bytes",
+            rom_path.display(),
+            header.title.as_deref().unwrap_or("(no title)"),
+            header.kind,
+            header.rom_size,
+            cartridge.ram_len(),
+        );
+
         // On an error there is no SaveFile, so the file is never overwritten.
         let (save_file, notice) = match SaveFile::open(rom_path, &mut cartridge) {
             Ok(save_file) => (save_file, None),
@@ -142,6 +152,10 @@ impl Session {
                 Some((Notice::new_error(format!("{e}")), Instant::now())),
             ),
         };
+
+        if let Some((ref notice, _)) = notice {
+            log::error!("{}", notice.message)
+        }
 
         let clock_sync = cartridge.clock().map(|_| {
             let footer = save_file.as_ref().and_then(SaveFile::footer_timestamp);
@@ -280,8 +294,9 @@ impl Session {
         };
 
         if !self.paused {
-            let frames: u32 = match (audio, self.audio.as_mut()) {
+            let (frames, notice): (u32, Option<Notice>) = match (audio, self.audio.as_mut()) {
                 (Some((stream, _)), Some(audio)) => {
+                    let mut notice = None;
                     let mut queued = stream.queued_bytes().unwrap_or(0) as usize / 8;
                     let playing = audio.watch.observe(Instant::now(), queued);
                     if playing && !audio.is_playing {
@@ -291,27 +306,25 @@ impl Session {
                         queued = 0;
                         // Can't use self.show_notice because we can't borrow self mutably, while
                         // borrowing self.audio mutable
-                        self.notice = Some((
-                            Notice::new_info(String::from("audio device restored")),
-                            Instant::now(),
-                        ));
+                        notice = Some(Notice::new_info(String::from("audio device restored")));
                     } else if !playing && audio.is_playing {
                         self.timed_pacer = TimedPacer::new(Instant::now());
-                        self.notice = Some((
-                            Notice::new_error(String::from("audio device lost")),
-                            Instant::now(),
-                        ));
+                        notice = Some(Notice::new_error(String::from("audio device lost")));
                     }
                     audio.is_playing = playing;
                     if playing {
                         audio.stats.observe(queued);
-                        audio.pacer.frames_to_run(queued)
+                        (audio.pacer.frames_to_run(queued), notice)
                     } else {
-                        self.timed_pacer.frames_due(Instant::now())
+                        (self.timed_pacer.frames_due(Instant::now()), notice)
                     }
                 }
-                _ => self.timed_pacer.frames_due(Instant::now()),
+                _ => (self.timed_pacer.frames_due(Instant::now()), None),
             };
+
+            if let Some(notice) = notice {
+                self.show_notice(notice);
+            }
 
             'frames: for _ in 0..frames {
                 for _ in 0..MCYCLES_PER_FRAME {
@@ -376,6 +389,7 @@ impl Session {
     }
 
     pub fn show_notice(&mut self, notice: Notice) {
+        log::log!(notice.level(), "{}", notice.message);
         self.notice = Some((notice, Instant::now()));
     }
 
@@ -407,15 +421,14 @@ impl Drop for Session {
     fn drop(&mut self) {
         let elapsed = self.stopwatch.elapsed(Instant::now());
         let secs = elapsed.as_secs_f64();
-        eprintln!(
+        log::info!(
             "frames {} in {secs:.2} s ({:.2}/s)",
             self.frame_count,
             self.frame_count as f64 / secs
         );
 
-        #[cfg(debug_assertions)]
         if let Some(ref audio) = self.audio {
-            eprintln!(
+            log::debug!(
                 "underruns: {}, queue range: {:?}, audio frames dropped: {}",
                 audio.stats.underruns(),
                 audio.stats.queue_range(),

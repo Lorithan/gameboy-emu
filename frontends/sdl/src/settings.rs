@@ -197,9 +197,13 @@ impl Settings {
 }
 
 pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {
-    let mut file = match File::open(file_path) {
+    let path = file_path.as_ref();
+    let mut file = match File::open(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Settings::default(), None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            log::info!("no settings at {}; using the defaults", path.display());
+            return (Settings::default(), None);
+        }
         Err(e) => return (Settings::default(), Some(format!("{e}"))),
     };
 
@@ -209,7 +213,10 @@ pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {
     }
 
     match Settings::parse(&text) {
-        Ok(settings) => settings,
+        Ok(settings) => {
+            log::info!("settings read from {}", path.display());
+            settings
+        }
         Err(e) => (Settings::default(), Some(format!("{e}"))),
     }
 }
