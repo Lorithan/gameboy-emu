@@ -299,3 +299,51 @@ The user implemented G4, with review rounds for the unlogged error paths, the st
 - **Levels:** file dialog failures at warn; a save that cannot be opened when a game loads at error.
 
 **Found, not caused by G4:** a debug build given a ROM on the command line overflows the main thread's 1 MB stack. `Application` holds the 92,160-byte frame buffer inline (92,696 bytes in all), and a debug build keeps a separate copy at each move from `new` through `with_rom_path` to `run_application`. The pre-G4 code fails the same way; release is unaffected. Boxing the buffer fixed it in a scratch trial (adjustris ran at 59.6 frames per second in debug). The user boxed it in `dde89e0` (2026-12-13): both builds now start a ROM from the command line.
+
+## G0 decisions (agreed 2026-12-13, [#133](https://github.com/Lorithan/gameboy-emu/issues/133))
+
+The user accepted every proposal except the Start+Back chord, which is dropped: Guide is the pad's only way into the menu. Already agreed: decisions 1, 3, 4 and 9 above, and the architecture's routing order and pause reasons.
+
+Found before proposing:
+- egui 0.38 depends on `log` unconditionally, so its warnings reach the log file through G4's rule for other crates (warn and above).
+- egui moves keyboard focus with the arrow keys and Tab (`Memory::begin_pass`), and a focused button reports `clicked()` on Enter or Space. A pad only needs translating into those keys.
+- While a game runs, Escape goes straight to the picker (`Action::ToPicker`). With a menu of only Resume and Quit, G0 would leave no way back to the picker.
+- Guide is bindable (`pad:guide`), and Windows often gives the Guide button to Game Bar.
+- The frontend has no `unsafe`.
+- sdl3 0.22.1 wraps neither the system-theme-changed event nor a display-scale-changed window event: the first arrives as `Event::Unknown`, and the scale can be read from the window (`display_scale`) when it is needed.
+
+1. **Dependency:** `egui = { version = "=0.38.0", features = ["default_fonts"] }`, nothing else.
+2. **Modules (proposal):**
+   - `gui`: the `Gui` struct (egui's `Context`, its textures, the glue). SDL events in, egui's output drawn on the `Canvas`.
+   - `menu`: the menu's egui code; it reads state and returns actions.
+   - `theme`: the palettes and the style.
+   - `routing`: a pure function that decides where an event goes, and the pause-reason set.
+   - Tests cover routing, the pause reasons, the pad translation, the palette and the settings; never egui's drawing.
+3. **Premultiplied alpha without `unsafe`:** egui's premultiplied colours are converted to straight alpha when textures are uploaded and vertices written, and drawn with `BlendMode::Blend`. The result is the same up to rounding at very low alpha. egui's textures filter linearly; the game texture stays nearest. One `unsafe` call to SDL's premultiplied blend mode is the fallback if the manual check shows dark fringes on text.
+4. **High DPI:** egui's pixels per point is the window's display scale, followed when it changes. egui's screen is the output size divided by it; mouse positions, already converted by `convert_coords`, are divided by it too. No UI zoom setting in M8.
+5. **No text entry in M8:** SDL's text input is never started. egui's clipboard, IME and cursor-icon output are ignored (the pointer stays an arrow).
+6. **Pause reasons** replace `resume_after_dialog`: `Application` owns a set of Player (Ctrl+P), Dialog and Menu. The session pauses when the set becomes non-empty and resumes when it empties. "PAUSED" shows only for Player. Loading a ROM clears the set.
+7. **Routing, as one function, in the agreed order:**
+   1. Quit, window, focus, device and dropped-file events go to `Application`.
+   2. A pending remap capture (G2b) takes the next input; nothing sets one in G0.
+   3. Hotkeys always apply, even with the menu open. Ctrl+P there toggles Player (the game stays paused for Menu); a ROM loaded while the menu is open closes it.
+   4. While a GUI layer is up, events go to egui and the game sees nothing. Opening the menu releases every held button.
+   5. Otherwise events go to the screen (the game, or the picker), as now.
+8. **The menu:**
+   - Escape toggles it: a centred panel over the game, dimmed by a translucent darkest shade. The first item has focus when it opens. Clicking outside does nothing.
+   - While a game runs: **Resume, Back to picker, Quit.** "Back to picker" is added to the slice so that Escape's old job is not lost; G3 renames it "Back to library".
+   - On the picker: Escape opens it too, with Quit only; G2a adds the settings.
+   - The picker stays hand-drawn until G3, and the notices until G1 (drawn above egui).
+9. **The pad in the GUI:**
+   - The D-pad and the left stick (the existing `Stick` thresholds) send arrow keys to egui; no auto-repeat in G0 (G2a decides it for sliders).
+   - South sends Enter. East and Start close the menu, as Resume does.
+   - **Guide toggles the menu and becomes reserved** like Escape, so `pad:guide` in `[bindings]` is refused (changes A10's reserved list).
+   - **No Start+Back chord** (the user, 2026-12-13): the game would see the first button, and Guide already opens the menu. If Guide does not reach SDL on the user's pad, this is revisited.
+10. **Theme:** the DMG shades `#0F380F`, `#306230`, `#8BAC0F` and `#9BBC0F`.
+    - Light: panels lightest with darkest text; widgets light; hover and press dark with lightest text; a 2 px darkest focus outline.
+    - Dark mirrors it. Lightest text on the dark shade is about 3.3:1, so that pairing is for hover and press only, with large text.
+    - Sizes above egui's defaults for reading from a sofa (body text about 18 pt, buttons at least 40 pt tall), tuned by hand.
+    - `theme = "system" | "light" | "dark"` in `settings.toml`, default `"system"`, which follows SDL's system theme (unknown counts as light). An unknown value gives "system" with a notice and keeps the other settings (the volume rule). G2a adds the menu control.
+11. **When egui runs:** on every drawn frame, even when nothing is shown (G1's notices need it). While a GUI layer is up and no game frames run, the idle wait uses egui's repaint delay, capped at 50 ms. Game pacing is unchanged.
+12. **Documents (the assistant):** `THIRD-PARTY-NOTICES.md` gains the egui crates and the bundled fonts with their full licence texts (OFL-1.1 for Noto Emoji and emoji-icon-font, the Ubuntu Font Licence for Ubuntu Light, MIT with the Bitstream Vera terms for Hack). The README's controls gain the menu and Guide.
+13. **Evidence:** pure tests of the routing, the pause reasons, the pad translation, the palette's contrast, `pad:guide` refused and the `theme` key; the static-runtime import check on a release build; a manual checklist (mouse, keyboard, gamepad including whether Guide reaches SDL, fullscreen, high DPI, both themes, text edges).
