@@ -204,7 +204,7 @@ pub struct Application {
     event_pump: EventPump,
     gamepad_system: Option<GamepadSubsystem>,
     input: Input,
-    rgba: [u8; RGBA_LEN],
+    rgba: Box<[u8; RGBA_LEN]>,
     screen: Screen,
     dialog_sx: Sender<DialogOutcome>,
     dialog_rx: Receiver<DialogOutcome>,
@@ -275,7 +275,7 @@ impl Application {
             Err(e) => (None, Some(e)),
         };
 
-        let rgba = [0xFFu8; RGBA_LEN];
+        let rgba = Box::new([0xFFu8; RGBA_LEN]);
 
         let event_pump = sdl_context.event_pump()?;
         let input_handler = Input::new(&settings.bindings);
@@ -647,7 +647,7 @@ impl Application {
                 self.canvas.clear();
 
                 if session.take_frame(&mut self.rgba) {
-                    texture.update(None, &self.rgba, Frame::WIDTH * 4)?;
+                    texture.update(None, &*self.rgba, Frame::WIDTH * 4)?;
                 }
 
                 let (w, h) = self.canvas.output_size()?;
