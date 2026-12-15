@@ -356,7 +356,7 @@ Found before proposing:
 - **`routing`** (new module):
   - `enum Route { App, Hotkey(Hotkey), Menu, Back, Gui, Screen, Ignore }`. `Menu` toggles the menu; `Back` is the pad's East or Start while a GUI layer is up (in G0, it closes the menu); `Screen` is the game or the picker, as `Screen::handle_input` gets events today.
   - `route(event: &Event, gui_up: bool) -> Route`.
-  - `enum PauseReason { Player, Dialog, Menu }` and `PauseReasons` (`Default`, `Clone`, `Copy`, `PartialEq`, `Debug`) with `add(reason) -> bool` (true if the game just paused), `remove(reason) -> bool` (true if the game just resumed), `contains(reason) -> bool`, `is_paused() -> bool` and `clear()`.
+  - `enum PauseReason { Player, Dialog, Menu }` and `PauseReasons` (`Default`, `Clone`, `PartialEq`, `Debug`; `Copy` dropped 2026-12-15, since the application never copies it) with `add(reason) -> bool` (true if the game just paused), `remove(reason) -> bool` (true if the game just resumed), `contains(reason) -> bool`, `is_paused() -> bool` and `clear()`.
 - **`gui`** (new module): `pad_key(gamepad::Button) -> Option<egui::Key>` and `stick_key(StickDirection) -> egui::Key`, the pad's translation into egui's focus keys.
 - **`theme`** (new module): `DMG: [Color32; 4]`, darkest first, and `visuals(dark: bool) -> egui::Visuals`.
 - **`settings`**: `enum Theme { System, Light, Dark }` (`Copy`, `PartialEq`, `Debug`, `Default` = `System`), written lower-case, as the `Settings::theme` field; `Theme::is_dark(self, system: sdl3::video::SystemTheme) -> bool`.

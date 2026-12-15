@@ -355,7 +355,7 @@ fn removing_an_absent_reason_changes_nothing() {
 
     let mut player = PauseReasons::default();
     player.add(PauseReason::Player);
-    let before = player;
+    let before = player.clone();
     assert!(!player.remove(PauseReason::Dialog));
     assert_eq!(player, before);
     assert!(player.is_paused());
