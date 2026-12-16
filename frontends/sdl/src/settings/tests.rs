@@ -466,7 +466,7 @@ const BUTTONS: [(Button, &str); 8] = [
 ];
 
 /// Bad tables, each with a piece of text its notice must contain.
-const BAD_BINDINGS: [(&str, &str); 12] = [
+const BAD_BINDINGS: [(&str, &str); 13] = [
     ("a = [\"key:Nope\"]", "key:Nope"),
     ("a = [\"pad:b\"]", "pad:b"),
     ("a = [\"X\"]", "X"),
@@ -475,6 +475,7 @@ const BAD_BINDINGS: [(&str, &str); 12] = [
     ("a = [\"key:Q\"]\nb = [\"key:Q\"]", "key:Q"),
     ("a = [\"key:Escape\"]", "key:Escape"),
     ("start = [\"key:F11\"]", "key:F11"),
+    ("select = [\"pad:guide\"]", "pad:guide"),
     ("a = \"key:X\"", "bindings"),
     ("a = [1]", "bindings"),
     ("a = [[\"key:X\"]]", "bindings"),
@@ -654,3 +655,5 @@ fn a_file_with_bad_bindings_loads_with_a_notice_and_is_left_untouched() {
     assert!(notice.is_some());
     assert_eq!(fs::read_to_string(dir.settings()).unwrap(), text);
 }
+
+mod theme;

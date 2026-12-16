@@ -240,6 +240,12 @@ fn the_default_layout_binds_no_reserved_key() {
         ] {
             assert!(!defaults.controls(button).contains(&Control::Key(key)));
         }
+        // #133 G0: Guide toggles the menu.
+        assert!(
+            !defaults
+                .controls(button)
+                .contains(&Control::Pad(PadButton::Guide))
+        );
     }
 }
 
@@ -288,7 +294,13 @@ fn a_button_given_twice_is_refused() {
 
 #[test]
 fn the_reserved_keys_are_refused_by_name() {
-    for name in ["key:Escape", "key:F11", "key:Keypad +", "key:Keypad -"] {
+    for name in [
+        "key:Escape",
+        "key:F11",
+        "key:Keypad +",
+        "key:Keypad -",
+        "pad:guide",
+    ] {
         let message = refusal(&[(Button::Start, &[name])]);
         assert!(message.contains(name), "{name}: {message}");
     }

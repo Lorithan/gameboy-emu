@@ -133,7 +133,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
 
 The details each slice still needs, such as the source keys for decision 5, the header check, the depth limit and any symlink rule for decision 6, the exact pad chord timing for decision 4, and colours and placement, are settled in that slice's decisions before its contract.
 
-## Slices (milestone #9, re-split 2026-12-12; G4 added 2026-12-13)
+## Slices (milestone #9, re-split 2026-12-12; G4 added 2026-12-13, G5 2026-12-15)
 
 | Slice | Scope | Evidence |
 | --- | --- | --- |
@@ -143,8 +143,9 @@ The details each slice still needs, such as the source keys for decision 5, the 
 | **G2a settings menu** [#123](https://github.com/Lorithan/gameboy-emu/issues/123) | Volume, mute and fullscreen in the menu, through the same actions as the hotkeys | Pure tests: each action reaches `Settings`, is saved once, and matches its hotkey; manual checklist |
 | **G3 library** [#124](https://github.com/Lorithan/gameboy-emu/issues/124) | Folder choice saved in `settings.toml`; the scan; the list as the home screen; launching (decision 6) | Pure tests of the scan with generated files, not ROMs (which files, their order, greyed entries and reasons, subfolders, a missing folder); manual checklist |
 | **G2b remap screen** [#134](https://github.com/Lorithan/gameboy-emu/issues/134) | Capture, cancel, moving a bound control, refusing reserved keys, saving, rebuilding `Input` (decision 8) | Pure tests of applying a capture to `Bindings`; manual checklist |
+| **G5 green game palette** [#136](https://github.com/Lorithan/gameboy-emu/issues/136) (added 2026-12-15) | A `palette` key choosing grey or the DMG greens for the game image (proposed) | Pure tests of both palettes, the frame written through each, and the key; manual check of both palettes |
 
-Order: G4 → G0 → G1 → G2a → G3 → G2b (G4 first, agreed 2026-12-13). Each slice runs every check before it is complete: formatting, strict Clippy, the tests in debug and release, the twenty fixture scripts and its manual checklist.
+Order: G4 → G0 → G1 → G2a → G3 → G2b (G4 first, agreed 2026-12-13). G5 was added after G0 on 2026-12-15; its place in the order is the user's choice. Each slice runs every check before it is complete: formatting, strict Clippy, the tests in debug and release, the twenty fixture scripts and its manual checklist.
 
 ## G4 decisions (agreed 2026-12-13, [#135](https://github.com/Lorithan/gameboy-emu/issues/135))
 
@@ -345,7 +346,7 @@ Found before proposing:
     - Sizes above egui's defaults for reading from a sofa (body text about 18 pt, buttons at least 40 pt tall), tuned by hand.
     - `theme = "system" | "light" | "dark"` in `settings.toml`, default `"system"`, which follows SDL's system theme (unknown counts as light). An unknown value gives "system" with a notice and keeps the other settings (the volume rule). G2a adds the menu control.
 11. **When egui runs:** on every drawn frame, even when nothing is shown (G1's notices need it). While a GUI layer is up and no game frames run, the idle wait uses egui's repaint delay, capped at 50 ms. Game pacing is unchanged.
-12. **Documents (the assistant):** `THIRD-PARTY-NOTICES.md` gains the egui crates and the bundled fonts with their full licence texts (OFL-1.1 for Noto Emoji and emoji-icon-font, the Ubuntu Font Licence for Ubuntu Light, MIT with the Bitstream Vera terms for Hack). The README's controls gain the menu and Guide.
+12. **Documents (the assistant):** `THIRD-PARTY-NOTICES.md` gains the egui crates and the bundled fonts with their full licence texts (OFL-1.1 for Noto Emoji and emoji-icon-font, the Ubuntu Font Licence for Ubuntu Light, MIT with the Bitstream Vera terms for Hack). The README's controls gain the menu and Guide. *Corrected 2026-12-16 (G0 result):* Noto Emoji and the full emoji-icon-font sit behind egui's `monochrome_emoji_fonts` feature, which is not enabled, so they are not bundled; emoji-icon-font is MIT, not OFL. The bundled fonts are Hack, Ubuntu Light and egui-icons (a five-glyph subset of emoji-icon-font, MIT).
 13. **Evidence:** pure tests of the routing, the pause reasons, the pad translation, the palette's contrast, `pad:guide` refused and the `theme` key; the static-runtime import check on a release build; a manual checklist (mouse, keyboard, gamepad including whether Guide reaches SDL, fullscreen, high DPI, both themes, text edges).
 
 ## G0 test contract (agreed 2026-12-13, [#133](https://github.com/Lorithan/gameboy-emu/issues/133))
@@ -408,3 +409,38 @@ Found before proposing:
   - **The theme (8):** a different lightest shade; dark mode reporting light; dark resting buttons on the dark shade (3.3:1); light hovered text in the darkest; a white window; hover looking like rest; text overridden to the darkest; both modes light.
   - **The `theme` key (7):** defaulting to light; an unknown value giving dark; an unknown value without a notice; written capitalised; "light" read as dark; an unknown system theme counted as dark; System ignoring the system.
   - **Bindings (2):** Guide not reserved; the default layout binding Guide.
+
+## G0 result (2026-12-16, [#133](https://github.com/Lorithan/gameboy-emu/issues/133))
+
+The user implemented G0 with walkthroughs of the egui glue (frame, textures, painting), the input translation and routing, the pause reasons, the menu and the finishing parts. Review rounds fixed: the `hotkey` signature (kept by value), `PauseReasons::remove` reporting a resume for an absent reason, Escape and Guide falling into the GUI arm, `pad_key` mapping Guide and East, the `theme` key (lowercase names; an unknown value no longer failing the whole file), two `visuals` slips (a light hovered fill at 1.6:1 and a 6 pt text stroke), the dialog's pause reason recorded only over a running unpaused game (two dialogs on the picker, and a game resumed behind an open dialog), the clip rectangle rounding inward, and the dead `Session::is_paused`.
+
+**Checked:**
+- fmt and strict Clippy clean in debug and release; **1,128 passed, 0 failed, 104 ignored** in debug and release, identical to the reference; all twenty fixture scripts pass.
+- **Manual checklist** (release; items 1-4, 6, 8-10 and 12-14 driven by the assistant with injected keys, mouse clicks and screenshots; 5, 7, 11 and the second half of 13 by the user):
+  1. ✅ The executable imports no C runtime or SDL DLL.
+  2. ✅ Escape dims the game in the darkest shade, stops it and focuses Resume; Escape or Resume continues.
+  3. ✅ Down, Tab and Shift+Tab each move one item; Enter activates. Back to picker returns to the picker; Quit exits with code 0 and the log ends with `exited normally`.
+  4. ✅ Hover lightens a button with a dark outline; a click activates; a click outside the box leaves the menu open.
+  5. ✅ (user) The D-pad and stick move focus, South chooses, East and Start resume, and **Guide reaches SDL on the user's 8BitDo** and toggles the menu.
+  6. ✅ Ctrl+P, then Escape twice, stays paused with PAUSED. Ctrl+O from the menu then Cancel leaves the menu open and the game paused; choosing a ROM closes the menu and starts it.
+  7. ✅ (user) A held direction is released when the menu opens.
+  8. ✅ The picker's menu has Quit only, and Escape closes it.
+  9. ✅ `theme = "light"` gives the light box; "system" gave dark under Windows' dark mode. The unknown-value notice is covered by the unit tests. The user's `settings.toml` was restored and checked by hash.
+  10. ✅ Fullscreen (2560×1440) with the menu open: the panel is centred and a click lands on Resume.
+  11. ✅ (user) At 150% display scale, text grows in proportion and clicks land.
+  12. ✅ No dark fringes on text in either theme, at 4× zoom.
+  13. ✅ CPU 0.4% with the menu open (0.8% playing); (user) no extra underruns after closing it.
+  14. ✅ No warnings or errors in the log; G4's lines unchanged.
+
+**Outcomes and departures:**
+- **WASD moves focus too** (the user's choice, 2026-12-15), as well as the arrows; the game sees nothing while the menu is up.
+- **`PauseReasons` is not `Copy`** (contract amended 2026-12-15): the application never copies it, and `HashSet` holds the reasons. `is_paused` is used by `set_screen`, which pauses a new session when a file dialog still holds its reason.
+- **Focus comes back to the first item** whenever nothing in the menu has focus (added 2026-12-16 at the user's request): a click outside the box clears egui's focus, which would leave the arrows and the pad doing nothing.
+- **Focus shows as an inverted button** (the `active` colours), not decision 10's "2 px darkest focus outline": easier to see from a distance. Text and button sizes are set in `Style` (20 pt body and button text, 16×8 pt button padding).
+- **The system theme is read at launch only**; following a change while running is deferred to G2a, which adds the theme control.
+- **The fonts:** see the correction to decision 12. `THIRD-PARTY-NOTICES.md` lists egui's 48 runtime crates, the three fonts, and the Unicode-3.0 and Ubuntu Font Licence texts.
+- **The menu is an `egui::Modal`** with a `DMG[0]` backdrop at 160/255; its `should_close` is never read, so a click outside does nothing.
+
+**Found, not caused by G0:** SDL delivers gamepad events while the window is unfocused, so a pad used for another program drives the emulator (seen when the user played another game during a check). This has been true since A11. A possible follow-up: ignore pad input, or pause, while the window is unfocused.
+
+**Next:** the user chooses between G5, the green game palette ([#136](https://github.com/Lorithan/gameboy-emu/issues/136), added 2026-12-15 at the user's request), and G1 notices ([#122](https://github.com/Lorithan/gameboy-emu/issues/122)).

@@ -214,10 +214,6 @@ impl Session {
         }
     }
 
-    pub fn is_paused(&self) -> bool {
-        self.paused
-    }
-
     pub fn handle_input(
         &mut self,
         event: &Sdl3Event,

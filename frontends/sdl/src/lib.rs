@@ -25,9 +25,11 @@ use sdl3::{
 
 use crate::{
     display::{RGBA_LEN, integer_viewport},
+    gui::{Gui, GuiTextures, MenuChoice},
     hotkeys::Hotkey,
     input::{Input, Stick},
     layout::{Label, PickerLayout, text_scale},
+    routing::{PauseReason, PauseReasons, Route},
     session::Session,
     settings::Settings,
 };
@@ -36,14 +38,17 @@ mod audio;
 mod bindings;
 mod clock_sync;
 mod display;
+mod gui;
 mod hotkeys;
 mod input;
 mod layout;
 mod logging;
 mod pacing;
+mod routing;
 mod saves;
 mod session;
 mod settings;
+mod theme;
 
 pub use logging::setup_logger;
 pub use sdl3::event::Event as Sdl3Event;
@@ -145,16 +150,10 @@ impl Screen {
                 } => Some(Action::OpenDialog),
                 _ => None,
             },
-            Screen::Running(session) => match event {
-                Sdl3Event::KeyDown {
-                    scancode: Some(Scancode::Escape),
-                    ..
-                } => Some(Action::ToPicker),
-                event => {
-                    session.handle_input(event, input, gamepads);
-                    None
-                }
-            },
+            Screen::Running(session) => {
+                session.handle_input(event, input, gamepads);
+                None
+            }
         }
     }
 
@@ -177,7 +176,6 @@ impl Screen {
 enum Action {
     Quit,
     Load(PathBuf),
-    ToPicker,
     OpenDialog,
 }
 
@@ -202,14 +200,13 @@ pub struct Application {
     _sdl: Sdl,
     canvas: Canvas<Window>,
     event_pump: EventPump,
+    gui: Gui,
     gamepad_system: Option<GamepadSubsystem>,
     input: Input,
     rgba: Box<[u8; RGBA_LEN]>,
     screen: Screen,
     dialog_sx: Sender<DialogOutcome>,
     dialog_rx: Receiver<DialogOutcome>,
-    dialog_open: bool,
-    resume_after_dialog: bool,
     audio: Option<AudioOutput>,
     audio_notice: Option<String>,
     settings: Settings,
@@ -217,6 +214,7 @@ pub struct Application {
     settings_notice: Option<String>,
     gamepads: HashMap<JoystickId, (Gamepad, Stick)>,
     gamepad_notice: Option<Notice>,
+    pauses: PauseReasons,
 }
 
 impl Application {
@@ -262,6 +260,14 @@ impl Application {
             .resizable()
             .build()?;
 
+        let ppp = window.display_scale();
+        let gui = Gui::new(
+            ppp,
+            settings
+                .theme
+                .is_dark(sdl3::VideoSubsystem::get_system_theme()),
+        );
+
         if window.set_fullscreen(settings.fullscreen).is_err() {
             settings.fullscreen = window.fullscreen_state() != FullscreenType::Off;
         }
@@ -286,6 +292,7 @@ impl Application {
             _sdl: sdl_context,
             canvas,
             event_pump,
+            gui,
             gamepad_system,
             gamepad_notice,
             input: input_handler,
@@ -293,14 +300,13 @@ impl Application {
             screen: Screen::Picker { error: None },
             dialog_sx,
             dialog_rx,
-            dialog_open: false,
-            resume_after_dialog: false,
             audio,
             audio_notice,
             settings,
             settings_path,
             settings_notice,
             gamepads: HashMap::new(),
+            pauses: PauseReasons::default(),
         })
     }
 
@@ -367,6 +373,7 @@ impl Application {
         let creator = self.canvas.texture_creator();
         let mut texture = creator.create_texture_streaming(PixelFormat::RGBA32, 160, 144)?;
         texture.set_scale_mode(sdl3::render::ScaleMode::Nearest);
+        let mut gui_textures: GuiTextures = HashMap::new();
 
         'running: loop {
             while let Some(event) = self.event_pump.poll_event() {
@@ -378,33 +385,23 @@ impl Application {
             while let Ok(outcome) = self.dialog_rx.try_recv() {
                 match outcome {
                     DialogOutcome::Chosen(path_buf) => {
+                        self.pauses.remove(PauseReason::Dialog);
                         let new_screen = self.load(&path_buf);
                         self.set_screen(new_screen);
                     }
-                    DialogOutcome::Cancelled => {
-                        if let Screen::Running(session) = &mut self.screen
-                            && self.resume_after_dialog
-                        {
-                            session.unpause();
+                    DialogOutcome::Cancelled => self.resume_from(PauseReason::Dialog),
+                    DialogOutcome::Failed(error) => {
+                        log::warn!("{error}");
+                        match &mut self.screen {
+                            Screen::Picker { .. } => {
+                                self.pauses.remove(PauseReason::Dialog);
+                                let screen = Screen::Picker { error: Some(error) };
+                                self.set_screen(screen);
+                            }
+                            Screen::Running(_) => self.resume_from(PauseReason::Dialog),
                         }
                     }
-                    DialogOutcome::Failed(error) => match &mut self.screen {
-                        Screen::Picker { .. } => {
-                            log::warn!("{error}");
-                            let screen = Screen::Picker { error: Some(error) };
-                            self.set_screen(screen);
-                        }
-                        Screen::Running(session) => {
-                            log::warn!("{error}");
-                            if self.resume_after_dialog {
-                                session.unpause();
-                            }
-                        }
-                    },
                 }
-
-                self.dialog_open = false;
-                self.resume_after_dialog = false;
             }
 
             match self.screen.update(
@@ -420,14 +417,37 @@ impl Application {
                 }
             }
 
-            self.draw(&mut texture)?;
+            let size = self.canvas.output_size()?;
+            let in_game = matches!(self.screen, Screen::Running(_));
+            self.gui.set_ppp(self.canvas.window().display_scale());
+            let (mut output, choice) = self.gui.run(size, in_game);
+            let repaint = output
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+
+            gui::apply_textures(&creator, &mut gui_textures, &mut output.textures_delta)?;
+            let primitives = self.gui.tessellate(&mut output);
+            self.draw(
+                &mut texture,
+                &gui_textures,
+                &primitives,
+                output.pixels_per_point,
+            )?;
+            gui::free_textures(&mut gui_textures, &mut output.textures_delta);
+
+            match choice {
+                Some(MenuChoice::Resume) => self.set_menu(false),
+                Some(MenuChoice::ToPicker) => self.set_screen(Screen::Picker { error: None }),
+                Some(MenuChoice::Quit) => break 'running,
+                None => {}
+            }
 
             match self.screen.wake_at() {
                 Some(time) => std::thread::sleep(time.saturating_duration_since(Instant::now())),
                 None => {
-                    if let Some(event) = self
-                        .event_pump
-                        .wait_event_timeout(Duration::from_millis(50))
+                    let timeout = repaint.min(Duration::from_millis(50));
+                    if let Some(event) = self.event_pump.wait_event_timeout(timeout)
                         && !self.keep_running(event)
                     {
                         break 'running;
@@ -446,65 +466,84 @@ impl Application {
 
     fn handle_event(&mut self, mut event: Sdl3Event) -> ControlFlow {
         event.convert_coords(&self.canvas);
-        let action = match event {
-            Sdl3Event::Quit { .. } => Some(Action::Quit),
-            Sdl3Event::DropFile { filename, .. } => Some(Action::Load(filename.into())),
-            Sdl3Event::Window {
-                win_event: WindowEvent::FocusLost,
-                ..
-            } => {
-                self.release_all_buttons();
-                None
-            }
-            Sdl3Event::KeyDown {
-                scancode: Some(scancode),
-                keymod,
-                repeat,
-                ..
-            } if let Some(hotkey) = hotkeys::hotkey(scancode, keymod, repeat) => {
-                self.handle_hotkeys(hotkey)
-            }
-            Sdl3Event::GamepadAdded { which, .. } => {
-                if let Some(ref gamepad_system) = self.gamepad_system {
-                    let gamepad = match gamepad_system.open(which) {
-                        Ok(gamepad) => gamepad,
-                        Err(e) => {
-                            self.screen.report(Notice::new_error(format!(
-                                "could not open gamepad ({which}): {e}"
-                            )));
-                            return ControlFlow::Continue;
-                        }
-                    };
-
-                    self.screen.report(Notice::new_info(format!(
-                        "Gamepad connected: {}",
-                        gamepad.name().unwrap_or(String::from("unknown"))
-                    )));
-                    self.gamepads.insert(which, (gamepad, Stick::default()));
-                }
-
-                None
-            }
-            Sdl3Event::GamepadRemoved { which, .. } => {
-                if self.gamepads.remove(&which).is_some() {
-                    self.screen
-                        .report(Notice::new_info(String::from("Gamepad disconnected")));
-                    self.screen.handle_input(
-                        &event,
-                        &mut self.input,
-                        &mut self.gamepads,
-                        self.canvas.output_size().unwrap_or((0, 0)),
-                    )
-                } else {
+        let action = match routing::route(&event, self.gui.menu_open()) {
+            Route::App => match event {
+                Sdl3Event::Quit { .. } => Some(Action::Quit),
+                Sdl3Event::DropFile { filename, .. } => Some(Action::Load(filename.into())),
+                Sdl3Event::Window {
+                    win_event: WindowEvent::FocusLost,
+                    ..
+                } => {
+                    self.release_all_buttons();
                     None
                 }
+                Sdl3Event::GamepadAdded { which, .. } => {
+                    if let Some(ref gamepad_system) = self.gamepad_system {
+                        let gamepad = match gamepad_system.open(which) {
+                            Ok(gamepad) => gamepad,
+                            Err(e) => {
+                                self.screen.report(Notice::new_error(format!(
+                                    "could not open gamepad ({which}): {e}"
+                                )));
+                                return ControlFlow::Continue;
+                            }
+                        };
+
+                        self.screen.report(Notice::new_info(format!(
+                            "Gamepad connected: {}",
+                            gamepad.name().unwrap_or(String::from("unknown"))
+                        )));
+                        self.gamepads.insert(which, (gamepad, Stick::default()));
+                    }
+
+                    None
+                }
+                Sdl3Event::GamepadRemoved { which, .. } => {
+                    if self.gamepads.remove(&which).is_some() {
+                        self.screen
+                            .report(Notice::new_info(String::from("Gamepad disconnected")));
+                        self.screen.handle_input(
+                            &event,
+                            &mut self.input,
+                            &mut self.gamepads,
+                            self.canvas.output_size().unwrap_or((0, 0)),
+                        )
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            },
+            Route::Hotkey(hotkey) => self.handle_hotkeys(hotkey),
+            Route::Menu => {
+                self.set_menu(!self.gui.menu_open());
+                None
             }
-            other => self.screen.handle_input(
-                &other,
+            Route::Back => {
+                self.set_menu(false);
+                None
+            }
+            Route::Gui => {
+                if let Sdl3Event::GamepadAxisMotion {
+                    which, axis, value, ..
+                } = event
+                {
+                    if let Some((_, stick)) = self.gamepads.get_mut(&which) {
+                        let change = stick.motion(axis, value);
+                        self.gui.push_stick(change);
+                    }
+                } else {
+                    self.gui.push(&event);
+                }
+                None
+            }
+            Route::Screen => self.screen.handle_input(
+                &event,
                 &mut self.input,
                 &mut self.gamepads,
                 self.canvas.output_size().unwrap_or((0, 0)),
             ),
+            Route::Ignore => None,
         };
 
         if let Some(action) = action {
@@ -514,10 +553,9 @@ impl Application {
                     let screen = self.load(&path_buf);
                     ControlFlow::ChangeScreen(screen)
                 }
-                Action::ToPicker => ControlFlow::ChangeScreen(Screen::Picker { error: None }),
                 Action::OpenDialog => {
                     // open dialog.
-                    if !self.dialog_open {
+                    if !self.pauses.contains(PauseReason::Dialog) {
                         let sender = self.dialog_sx.clone();
                         if let Err(err) = show_open_file_dialog(
                             &[
@@ -561,13 +599,7 @@ impl Application {
                                 Screen::Running(_) => ControlFlow::Continue,
                             }
                         } else {
-                            self.dialog_open = true;
-                            if let Screen::Running(session) = &mut self.screen
-                                && !session.is_paused()
-                            {
-                                session.pause();
-                                self.resume_after_dialog = true;
-                            }
+                            self.pause_for(PauseReason::Dialog);
                             ControlFlow::Continue
                         }
                     } else {
@@ -595,11 +627,11 @@ impl Application {
             }
             Hotkey::ToggleFullscreen => self.toggle_fullscreen(),
             Hotkey::TogglePause => {
-                if let Screen::Running(session) = &mut self.screen {
-                    if session.is_paused() {
-                        session.unpause();
+                if let Screen::Running(_) = &mut self.screen {
+                    if self.pauses.contains(PauseReason::Player) {
+                        self.resume_from(PauseReason::Player);
                     } else {
-                        session.pause();
+                        self.pause_for(PauseReason::Player);
                     }
                 }
             }
@@ -607,6 +639,32 @@ impl Application {
         }
 
         None
+    }
+
+    fn set_menu(&mut self, open: bool) {
+        if open {
+            self.release_all_buttons();
+            self.pause_for(PauseReason::Menu);
+        } else {
+            self.resume_from(PauseReason::Menu);
+        }
+        self.gui.set_menu(open);
+    }
+
+    fn pause_for(&mut self, reason: PauseReason) {
+        if self.pauses.add(reason)
+            && let Screen::Running(session) = &mut self.screen
+        {
+            session.pause();
+        }
+    }
+
+    fn resume_from(&mut self, reason: PauseReason) {
+        if self.pauses.remove(reason)
+            && let Screen::Running(session) = &mut self.screen
+        {
+            session.unpause();
+        }
     }
 
     fn step_volume(&mut self, up: bool) {
@@ -632,7 +690,13 @@ impl Application {
         self.save_settings();
     }
 
-    fn draw(&mut self, texture: &mut Texture<'_>) -> Result<(), Box<dyn Error>> {
+    fn draw(
+        &mut self,
+        texture: &mut Texture<'_>,
+        gui_textures: &GuiTextures<'_>,
+        primitives: &[egui::ClippedPrimitive],
+        ppp: f32,
+    ) -> Result<(), Box<dyn Error>> {
         match &mut self.screen {
             Screen::Picker { error } => {
                 self.canvas.set_draw_color(Color::RGB(255, 255, 255));
@@ -659,7 +723,7 @@ impl Application {
                     FRect::new(x as f32, y as f32, vw as f32, vh as f32),
                 )?;
 
-                if session.is_paused() {
+                if self.pauses.contains(PauseReason::Player) {
                     const PAUSED: &str = "PAUSED";
                     let scale = text_scale(w, h);
                     let paused_box = Label::new(PAUSED, scale, 20, Color::WHITE)
@@ -680,6 +744,7 @@ impl Application {
             }
         }
 
+        gui::paint(&mut self.canvas, gui_textures, primitives, ppp)?;
         self.canvas.present();
 
         Ok(())
@@ -732,6 +797,21 @@ impl Application {
             }
         }
         self.release_all_buttons();
+
+        // A new screen starts unpaused with the menu closed. An open file dialog
+        // still owns its reason: its outcome arrives later.
+        let dialog = self.pauses.contains(PauseReason::Dialog);
+        self.pauses.clear();
+        self.gui.set_menu(false);
+        if dialog {
+            self.pauses.add(PauseReason::Dialog);
+            if self.pauses.is_paused()
+                && let Screen::Running(session) = &mut screen
+            {
+                session.pause();
+            }
+        }
+
         self.screen = screen;
     }
 

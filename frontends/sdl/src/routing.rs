@@ -1,0 +1,119 @@
+use std::collections::HashSet;
+
+use sdl3::gamepad::Button;
+use sdl3::keyboard::Scancode;
+
+use crate::hotkeys::Hotkey;
+use crate::{Sdl3Event, hotkeys};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    App,
+    Hotkey(Hotkey),
+    Menu,
+    Back,
+    Gui,
+    Screen,
+    Ignore,
+}
+
+pub fn route(event: &Sdl3Event, gui_up: bool) -> Route {
+    match event {
+        Sdl3Event::Quit { .. }
+        | Sdl3Event::DropFile { .. }
+        | Sdl3Event::Window { .. }
+        | Sdl3Event::GamepadAdded { .. }
+        | Sdl3Event::GamepadRemoved { .. } => Route::App,
+        Sdl3Event::KeyDown {
+            scancode: Some(scancode),
+            keymod,
+            repeat,
+            ..
+        } if let Some(hotkey) = hotkeys::hotkey(*scancode, *keymod, *repeat) => {
+            Route::Hotkey(hotkey)
+        }
+        Sdl3Event::KeyDown {
+            scancode: Some(Scancode::Escape),
+            repeat: true,
+            ..
+        } => Route::Ignore,
+        Sdl3Event::GamepadButtonDown {
+            button: Button::Guide,
+            ..
+        }
+        | Sdl3Event::KeyDown {
+            scancode: Some(Scancode::Escape),
+            ..
+        } => Route::Menu,
+        Sdl3Event::GamepadButtonDown {
+            button: Button::Start | Button::East,
+            ..
+        } if gui_up => Route::Back,
+        Sdl3Event::GamepadButtonDown { .. }
+        | Sdl3Event::GamepadButtonUp { .. }
+        | Sdl3Event::GamepadAxisMotion { .. }
+        | Sdl3Event::KeyDown { .. }
+        | Sdl3Event::KeyUp { .. }
+        | Sdl3Event::MouseButtonDown { .. }
+        | Sdl3Event::MouseMotion { .. }
+        | Sdl3Event::MouseWheel { .. }
+        | Sdl3Event::MouseButtonUp { .. }
+            if gui_up =>
+        {
+            Route::Gui
+        }
+        Sdl3Event::GamepadButtonDown { .. }
+        | Sdl3Event::GamepadButtonUp { .. }
+        | Sdl3Event::GamepadAxisMotion { .. }
+        | Sdl3Event::KeyDown { .. }
+        | Sdl3Event::KeyUp { .. }
+        | Sdl3Event::MouseButtonDown { .. }
+        | Sdl3Event::MouseMotion { .. }
+        | Sdl3Event::MouseWheel { .. }
+        | Sdl3Event::MouseButtonUp { .. } => Route::Screen,
+        _ => Route::Ignore,
+    }
+}
+
+#[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
+pub enum PauseReason {
+    Player,
+    Dialog,
+    Menu,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PauseReasons {
+    reasons: HashSet<PauseReason>,
+}
+
+impl PauseReasons {
+    /// true if the game just paused
+    pub fn add(&mut self, reason: PauseReason) -> bool {
+        let just_paused = self.reasons.is_empty();
+        self.reasons.insert(reason);
+
+        just_paused
+    }
+
+    /// True if the game just resumed
+    pub fn remove(&mut self, reason: PauseReason) -> bool {
+        let removed = self.reasons.remove(&reason);
+        self.reasons.is_empty() && removed
+    }
+
+    pub fn contains(&self, reason: PauseReason) -> bool {
+        self.reasons.contains(&reason)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        !self.reasons.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.reasons.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests;

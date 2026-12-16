@@ -21,8 +21,9 @@ one of these:
 - drag the file onto the window;
 - pass its path on the command line: `gameboy-emu.exe path\to\game.gb`.
 
-**Esc** stops the game and returns to the picker; the game's save is
-written first. **Ctrl+O** opens another game at any time.
+**Esc** opens the [menu](#the-menu), where **Back to picker** stops the
+game and returns to the picker; the game's save is written first.
+**Ctrl+O** opens another game at any time.
 
 No game files are included. Use games you own, or free homebrew.
 
@@ -66,12 +67,29 @@ These always work and cannot be changed.
 
 | Action | Keys |
 | --- | --- |
-| Back to the picker | Esc |
+| Open or close the menu | Esc, or the gamepad's Guide (Home) button |
 | Open a game | Ctrl+O |
 | Pause or resume | Ctrl+P |
 | Volume up or down (steps of 5%) | Ctrl+= and Ctrl+-, or Keypad + and Keypad - |
 | Mute or unmute | Ctrl+M |
 | Fullscreen | F11 |
+
+### The menu
+
+**Esc** opens the menu over the game, and pauses it; Esc again closes it.
+On a gamepad, the Guide button (Xbox, Home or PS button) does the same, if
+Windows passes it on: the Xbox Game Bar can take it. In a game the menu
+has **Resume**, **Back to picker** and **Quit**; on the picker it has
+**Quit**.
+
+| To | Keyboard | Mouse | Gamepad |
+| --- | --- | --- | --- |
+| Move between items | The arrow keys, W A S D, or Tab and Shift+Tab | | The D-pad or the left stick |
+| Choose the item | Enter or Space | Click it | The bottom face button |
+| Close the menu | Esc | | The right face button, Start, or Guide |
+
+The game stays paused while the menu is open. If you paused it yourself
+with Ctrl+P first, it stays paused after the menu closes.
 
 ## Saves and the clock
 
@@ -90,7 +108,7 @@ without it and shows a notice, and the file is left untouched.
 
 ## Settings
 
-Volume, mute, fullscreen and the controls are remembered in
+Volume, mute, fullscreen, the menu's theme and the controls are kept in
 `settings.toml`, in your per-user settings folder:
 
 | System | Folder |
@@ -103,10 +121,16 @@ The file is created the first time you change a setting. A file the
 emulator can't read gives the defaults and a notice, and is left alone
 until you change a setting.
 
+The menu has a light and a dark look, both in the original Game Boy's
+greens. `theme = "system"` follows Windows' light or dark app mode when the
+emulator starts. Any other value gives "system" and a
+notice.
+
 ```toml
 volume = 50          # 0 to 100
 muted = false
 fullscreen = false
+theme = "system"     # the menu's colours: "system", "light" or "dark"
 
 [bindings]
 a = ["key:K", "key:X", "pad:east"]
@@ -140,8 +164,8 @@ next time it starts.
 - **The left stick** is `stick:up`, `stick:down`, `stick:left` and
   `stick:right`.
 - Names are not case-sensitive.
-- A control may press only one button. Esc, F11, Keypad + and Keypad -
-  are kept for the window and can't be bound. Modifier keys such as Ctrl
+- A control may press only one button. Esc, F11, Keypad +, Keypad - and
+  `pad:guide` are kept for the window and the menu, and can't be bound. Modifier keys such as Ctrl
   can be bound on their own; Ctrl+M and the other shortcuts still work.
 
 If the table has a mistake, the emulator uses the default controls and

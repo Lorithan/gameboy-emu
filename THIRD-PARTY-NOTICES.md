@@ -5,7 +5,8 @@ their copyright notices and licence terms. The emulator's own licence is in
 `LICENSE`.
 
 The list covers the Windows x64 release, version 0.1.0, and the crates
-added since (log, fern and humantime, for the log file). It was made from
+added since: log, fern and humantime, for the log file, and egui with
+the crates and fonts it uses, for the menu. It was made from
 `Cargo.lock`, from the source files that SDL's CMake build compiled for this
 target, and from the headers those files include.
 
@@ -30,10 +31,63 @@ target, and from the headers those files include.
 | log | 0.4.35 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
 | fern | 0.7.1 | MIT | [MIT](#mit-licence) |
 | humantime | 2.4.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| egui | 0.38.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| accesskit | 0.25.2 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| ahash | 0.8.17 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| arrayvec | 0.7.9 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| bytemuck | 1.25.2 | zlib, Apache-2.0 or MIT, used under MIT | [MIT](#mit-licence) |
+| cfg-if | 1.0.5 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| color | 0.3.3 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| ecolor | 0.38.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| either | 1.19.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| emath | 0.38.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| epaint | 0.38.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| epaint_default_fonts | 0.38.1 | MIT or Apache-2.0, used under MIT; the fonts as below | [MIT](#mit-licence), [Fonts bundled by egui](#fonts-bundled-by-egui) |
+| euclid | 0.22.14 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| fearless_simd | 1.3.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| foldhash | 0.2.0 | zlib | [zlib](#zlib-licence) |
+| font-types | 0.12.7 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| guillotiere | 0.7.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| harfrust | 0.15.0 | MIT | [MIT](#mit-licence) |
+| hashbrown | 0.17.2 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| itertools | 0.15.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| kurbo | 0.13.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| linebender_resource_handle | 0.1.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| lock_api | 0.4.14 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| nohash-hasher | 0.2.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| num-traits | 0.2.19 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| once_cell | 1.21.4 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| parking_lot | 0.12.5 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| parking_lot_core | 0.9.12 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| peniko | 0.6.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| polycool | 0.4.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| profiling | 1.0.18 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| read-fonts | 0.46.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| scopeguard | 1.2.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| self_cell | 1.3.0 | Apache-2.0 or GPL-2.0, used under Apache-2.0 | [Apache 2.0](#apache-licence-20) |
+| skrifa | 0.49.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| smallvec | 1.16.6 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| stable_deref_trait | 1.2.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| thiserror | 2.0.21 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| unicode-general-category | 1.1.0 | Apache-2.0 | [Apache 2.0](#apache-licence-20) |
+| unicode-properties | 0.1.5 | MIT or Apache-2.0, used under MIT; Unicode-3.0 for its Unicode data | [MIT](#mit-licence), [Unicode](#unicode-licence-v3) |
+| unicode-segmentation | 1.14.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| uuid | 1.29.3 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| vello_common | 0.4.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| vello_cpu | 0.4.0 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| windows-link | 0.2.1 | MIT or Apache-2.0, used under MIT | [MIT](#mit-licence) |
+| yoke | 0.8.4 | Unicode-3.0 | [Unicode](#unicode-licence-v3) |
+| zerocopy | 0.8.66 | BSD-2-Clause, Apache-2.0 or MIT, used under MIT | [MIT](#mit-licence) |
+| zerofrom | 0.1.8 | Unicode-3.0 | [Unicode](#unicode-licence-v3) |
+| Hack font (bundled by egui) | 3.003 | MIT; Bitstream Vera Licence | [Fonts bundled by egui](#fonts-bundled-by-egui) |
+| Ubuntu Light font (bundled by egui) | 0.83 | Ubuntu Font Licence 1.0 | [Fonts bundled by egui](#fonts-bundled-by-egui) |
+| egui-icons font, a subset of emoji-icon-font (bundled by egui) | 1.1 | MIT | [Fonts bundled by egui](#fonts-bundled-by-egui) |
 | Rust standard library | Rust 1.100.0 | MIT or Apache-2.0, used under MIT; compiler-builtins as below | [Rust standard library](#rust-standard-library) |
 
 The build also uses crates that run only while compiling and are not part of
-the executable: serde_derive, proc-macro2, quote, syn and unicode-ident.
+the executable: serde_derive, proc-macro2, quote, syn, unicode-ident,
+bytemuck_derive, fearless_simd_macros, synstructure, thiserror-impl,
+yoke-derive and zerofrom-derive.
 
 ## SDL
 
@@ -221,6 +275,109 @@ Apache-2.0, this release uses it under MIT.
 | log | Copyright (c) 2014 The Rust Project Developers |
 | fern | Copyright (c) 2014-2017 David Ross |
 | humantime | Copyright (c) 2016 The humantime Developers; includes parts of http date, Copyright (c) 2016 Pyfisch, and portions of musl libc, Copyright © 2005-2013 Rich Felker |
+| accesskit | Copyright 2021 The AccessKit Authors |
+| ahash | Copyright (c) 2018 Tom Kaitchuck |
+| arrayvec | Copyright (c) Ulrik Sverdrup "bluss" 2015-2023 |
+| bytemuck | Copyright (c) 2019 Daniel "Lokathor" Gee |
+| cfg-if | Copyright (c) 2014 Alex Crichton |
+| color | Copyright 2024 the Color Authors |
+| egui, ecolor, emath, epaint, epaint_default_fonts | Copyright (c) 2018-2021 Emil Ernerfeldt |
+| either | Copyright (c) 2015, the either authors |
+| euclid | Copyright (c) 2012-2013 Mozilla Foundation |
+| fearless_simd, kurbo, peniko, polycool | Copyright (c) 2018 Raph Levien |
+| foldhash | Copyright (c) 2024 Orson Peters (zlib, see [zlib](#zlib-licence)) |
+| font-types, read-fonts, skrifa | Copyright (c) 2019 Fontations Developers |
+| guillotiere | Copyright (c) 2019 Nicolas Silva |
+| harfrust | Copyright (c) HarfBuzz developers; Copyright (c) 2020 Yevhenii Reizner |
+| hashbrown | Copyright (c) 2016 Amanieu d'Antras |
+| itertools | Copyright (c) 2015, the itertools authors |
+| linebender_resource_handle | Copyright 2022 the Raw Resource Handle Authors |
+| lock_api, parking_lot, parking_lot_core | Copyright (c) 2016 The Rust Project Developers |
+| nohash-hasher | Copyright 2018 Parity Technologies (UK) Ltd. |
+| num-traits | Copyright (c) 2014 The Rust Project Developers |
+| once_cell | The once_cell authors, including Aleksey Kladov |
+| profiling | Copyright (c) 2020 Philip Degarmo and other contributors |
+| scopeguard | Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers |
+| self_cell | The self_cell authors, including Lukas Bergdoll (Apache-2.0, see [Apache 2.0](#apache-licence-20)) |
+| smallvec | Copyright (c) 2018 The Servo Project Developers |
+| stable_deref_trait | Copyright (c) 2017 Robert Grosse |
+| thiserror | The thiserror authors, including David Tolnay |
+| unicode-general-category | YesLogic Pty. Ltd. (Apache-2.0, see [Apache 2.0](#apache-licence-20)) |
+| unicode-properties | Copyright (c) 2015 The Rust Project Developers; its Unicode data Copyright © 1991-2026 Unicode, Inc. (see [Unicode](#unicode-licence-v3)) |
+| unicode-segmentation | Copyright (c) 2015 The Rust Project Developers |
+| uuid | Copyright (c) 2014 The Rust Project Developers; Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon |
+| vello_common, vello_cpu | Copyright 2020 the Vello Authors |
+| windows-link | Copyright (c) Microsoft Corporation. |
+| yoke, zerofrom | Copyright © 2020-2024 Unicode, Inc. (see [Unicode](#unicode-licence-v3)) |
+| zerocopy | Copyright 2019 The Fuchsia Authors |
+
+## Fonts bundled by egui
+
+egui embeds these fonts in the executable to draw the menu's text. The
+emoji fonts egui can also bundle (Noto Emoji and the full emoji-icon-font)
+are behind a feature this build does not enable, so they are not included.
+
+### Hack 3.003
+
+Copyright (c) 2018 Source Foundry Authors. Bitstream Vera Sans Mono
+Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. The notice
+shipped with the font:
+
+```text
+The work in the Hack project is Copyright 2018 Source Foundry Authors and licensed under the MIT License
+
+The work in the DejaVu project was committed to the public domain.
+
+Bitstream Vera Sans Mono Copyright 2003 Bitstream Inc. and licensed under the Bitstream Vera License with Reserved Font Names "Bitstream" and "Vera"
+MIT License
+
+Copyright (c) 2018 Source Foundry Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+BITSTREAM VERA LICENSE
+
+Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Bitstream Vera is a trademark of Bitstream, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of the fonts accompanying this license ("Fonts") and associated documentation files (the "Font Software"), to reproduce and distribute the Font Software, including without limitation the rights to use, copy, merge, publish, distribute, and/or sell copies of the Font Software, and to permit persons to whom the Font Software is furnished to do so, subject to the following conditions:
+
+The above copyright and trademark notices and this permission notice shall be included in all copies of one or more of the Font Software typefaces.
+
+The Font Software may be modified, altered, or added to, and in particular the designs of glyphs or characters in the Fonts may be modified and additional glyphs or characters may be added to the Fonts, only if the fonts are renamed to names not containing either the words "Bitstream" or the word "Vera".
+
+This License becomes null and void to the extent applicable to Fonts or Font Software that has been modified and is distributed under the "Bitstream Vera" names.
+
+The Font Software may be sold as part of a larger software package but no copy of one or more of the Font Software typefaces may be sold by itself.
+
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL BITSTREAM OR THE GNOME FOUNDATION BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+Except as contained in this notice, the names of Gnome, the Gnome Foundation, and Bitstream Inc., shall not be used in advertising or otherwise to promote the sale, use or other dealings in this Font Software without prior written authorization from the Gnome Foundation or Bitstream Inc., respectively. For further information, contact: fonts at gnome dot org.
+```
+
+### Ubuntu Light 0.83
+
+Copyright 2011 Canonical Ltd. Licensed under the
+[Ubuntu Font Licence 1.0](#ubuntu-font-licence-10).
+
+### egui-icons 1.1
+
+A five-glyph subset of emoji-icon-font, made by the egui authors. Its
+licence is emoji-icon-font's:
+
+```text
+MIT License
+
+Copyright (c) 2014 John Slegers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ## Rust standard library
 
@@ -236,7 +393,7 @@ notices for compiled code.
 
 ### zlib licence
 
-Applies to SDL, sdl3-sys and the
+Applies to SDL, sdl3-sys, foldhash and the
 [zlib-licensed parts](#zlib-licensed-parts) of SDL, each with its own
 copyright line given above.
 
@@ -285,7 +442,8 @@ SOFTWARE.
 
 ### Apache Licence 2.0
 
-Applies to the Khronos EGL and Vulkan headers.
+Applies to the Khronos EGL and Vulkan headers, and to the self_cell and
+unicode-general-category crates.
 
 ```text
                               Apache License
@@ -489,4 +647,161 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+```
+
+### Unicode licence V3
+
+Applies to yoke, zerofrom and the Unicode data in unicode-properties, with
+the copyright lines given above. The text as shipped with yoke:
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 2020-2024 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+SPDX-License-Identifier: Unicode-3.0
+
+—
+
+Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
+ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
+```
+
+### Ubuntu Font Licence 1.0
+
+Applies to the Ubuntu Light font.
+
+```text
+-------------------------------
+UBUNTU FONT LICENCE Version 1.0
+-------------------------------
+
+PREAMBLE
+This licence allows the licensed fonts to be used, studied, modified and
+redistributed freely. The fonts, including any derivative works, can be
+bundled, embedded, and redistributed provided the terms of this licence
+are met. The fonts and derivatives, however, cannot be released under
+any other licence. The requirement for fonts to remain under this
+licence does not require any document created using the fonts or their
+derivatives to be published under this licence, as long as the primary
+purpose of the document is not to be a vehicle for the distribution of
+the fonts.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this licence and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Original Version" refers to the collection of Font Software components
+as received under this licence.
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to
+a new environment.
+
+"Copyright Holder(s)" refers to all individuals and companies who have a
+copyright ownership of the Font Software.
+
+"Substantially Changed" refers to Modified Versions which can be easily
+identified as dissimilar to the Font Software by users of the Font
+Software comparing the Original Version with the Modified Version.
+
+To "Propagate" a work means to do anything with it that, without
+permission, would make you directly or secondarily liable for
+infringement under applicable copyright law, except executing it on a
+computer or modifying a private copy. Propagation includes copying,
+distribution (with or without modification and with or without charging
+a redistribution fee), making available to the public, and in some
+countries other activities as well.
+
+PERMISSION & CONDITIONS
+This licence does not grant any rights under trademark law and all such
+rights are reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of the Font Software, to propagate the Font Software, subject to
+the below conditions:
+
+1) Each copy of the Font Software must contain the above copyright
+notice and this licence. These can be included either as stand-alone
+text files, human-readable headers or in the appropriate machine-
+readable metadata fields within text or binary files as long as those
+fields can be easily viewed by the user.
+
+2) The font name complies with the following:
+(a) The Original Version must retain its name, unmodified.
+(b) Modified Versions which are Substantially Changed must be renamed to
+avoid use of the name of the Original Version or similar names entirely.
+(c) Modified Versions which are not Substantially Changed must be
+renamed to both (i) retain the name of the Original Version and (ii) add
+additional naming elements to distinguish the Modified Version from the
+Original Version. The name of such Modified Versions must be the name of
+the Original Version, with "derivative X" where X represents the name of
+the new work, appended to that name.
+
+3) The name(s) of the Copyright Holder(s) and any contributor to the
+Font Software shall not be used to promote, endorse or advertise any
+Modified Version, except (i) as required by this licence, (ii) to
+acknowledge the contribution(s) of the Copyright Holder(s) or (iii) with
+their explicit written permission.
+
+4) The Font Software, modified or unmodified, in part or in whole, must
+be distributed entirely under this licence, and must not be distributed
+under any other licence. The requirement for fonts to remain under this
+licence does not affect any document created using the Font Software,
+except any version of the Font Software extracted from a document
+created using the Font Software may only be distributed under this
+licence.
+
+TERMINATION
+This licence becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
+DEALINGS IN THE FONT SOFTWARE.
 ```

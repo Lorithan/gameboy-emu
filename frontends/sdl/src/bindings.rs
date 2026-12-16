@@ -4,11 +4,12 @@ use crate::input::{Control, DEFAULT_BINDINGS, DEFAULT_PAD_BINDINGS, DEFAULT_STIC
 use gameboy_emu::memory::Button;
 use sdl3::keyboard::Scancode;
 
-const RESERVED_KEYS: [Control; 4] = [
+const RESERVED_KEYS: [Control; 5] = [
     Control::Key(Scancode::Escape),
     Control::Key(Scancode::F11),
     Control::Key(Scancode::KpPlus),
     Control::Key(Scancode::KpMinus),
+    Control::Pad(sdl3::gamepad::Button::Guide),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

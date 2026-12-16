@@ -63,12 +63,32 @@ impl From<toml::de::Error> for ParseError {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Light,
+    Dark,
+    #[default]
+    System,
+}
+
+impl Theme {
+    pub fn is_dark(self, system: sdl3::video::SystemTheme) -> bool {
+        match self {
+            Theme::Light => false,
+            Theme::Dark => true,
+            Theme::System => matches!(system, sdl3::video::SystemTheme::Dark),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 struct RawSettings {
     volume: i64,
     muted: bool,
     fullscreen: bool,
+    theme: Option<toml::Value>,
 
     bindings: Option<toml::Value>,
 
@@ -83,6 +103,7 @@ impl Default for RawSettings {
             muted: false,
             fullscreen: false,
             bindings: Default::default(),
+            theme: Default::default(),
             unknown_keys: Default::default(),
         }
     }
@@ -94,6 +115,7 @@ pub struct Settings {
     pub volume: u8,
     pub muted: bool,
     pub fullscreen: bool,
+    pub theme: Theme,
 
     /// Written by hand in `to_text`, with the invalid table if there is one.
     #[serde(skip)]
@@ -113,6 +135,7 @@ impl Default for Settings {
             muted: false,
             fullscreen: false,
             bindings: Default::default(),
+            theme: Theme::System,
             invalid_bindings: None,
             unknown_keys: Default::default(),
         }
@@ -146,11 +169,26 @@ impl Settings {
             },
         };
 
+        let theme = match settings.theme {
+            Some(theme) => match Theme::deserialize(theme.clone()) {
+                Ok(theme) => theme,
+                Err(_) => {
+                    notices.push(format!(
+                        "theme: {} is not \"system\", \"light\" or \"dark\"; using \"system\"",
+                        theme
+                    ));
+                    Theme::System
+                }
+            },
+            None => Theme::System,
+        };
+
         let setting = Settings {
             volume: settings.volume as u8,
             muted: settings.muted,
             fullscreen: settings.fullscreen,
             bindings,
+            theme,
             invalid_bindings,
             unknown_keys: settings.unknown_keys,
         };
