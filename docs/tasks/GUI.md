@@ -139,7 +139,7 @@ The details each slice still needs, such as the source keys for decision 5, the 
 | --- | --- | --- |
 | **G4 logging and the log file** [#135](https://github.com/Lorithan/gameboy-emu/issues/135) | `log` and fern in the frontend; the log file and its rotation; levels by build; the `eprintln!`s replaced; what is logged; the panic hook; the startup-failure message box (decision 10) | Pure tests of the line format, the rotation and the level mapping; manual checklist (a release build writes the file; a forced save failure and a forced panic reach it; a failed start shows the message box) |
 | **G0 GUI foundation** [#133](https://github.com/Lorithan/gameboy-emu/issues/133) | The egui glue; the routing order; the pause reasons; the menu overlay with Resume and Quit only, opened by Escape and the pad (decisions 3 and 4); pad focus navigation; the theme with light and dark DMG palettes (decision 9); the new font licences in `THIRD-PARTY-NOTICES.md` | Pure tests of the routing and the pause reasons; the static-runtime import check on a release build; manual checklist (mouse, keyboard, gamepad, fullscreen, high DPI) |
-| **G1 notice system** [#122](https://github.com/Lorithan/gameboy-emu/issues/122) | `NoticeQueue` owned by `Application`; the session's outbox; the picker's error line removed (decision 5) | Pure tests of the queue (ordering, expiry, replacement by source, Error priority, the limit of three); manual checklist |
+| **G1 notice system** [#122](https://github.com/Lorithan/gameboy-emu/issues/122) | `NoticeQueue` owned by `Application`; the session's outbox; the picker's error line removed (decision 5); PAUSED drawn in egui (G1 decision 9) | Pure tests of the queue (ordering, expiry, replacement by source, Error priority, the limit of three); manual checklist |
 | **G2a settings menu** [#123](https://github.com/Lorithan/gameboy-emu/issues/123) | Volume, mute and fullscreen in the menu, through the same actions as the hotkeys | Pure tests: each action reaches `Settings`, is saved once, and matches its hotkey; manual checklist |
 | **G3 library** [#124](https://github.com/Lorithan/gameboy-emu/issues/124) | Folder choice saved in `settings.toml`; the scan; the list as the home screen; launching (decision 6) | Pure tests of the scan with generated files, not ROMs (which files, their order, greyed entries and reasons, subfolders, a missing folder); manual checklist |
 | **G2b remap screen** [#134](https://github.com/Lorithan/gameboy-emu/issues/134) | Capture, cancel, moving a bound control, refusing reserved keys, saving, rebuilding `Input` (decision 8) | Pure tests of applying a capture to `Bindings`; manual checklist |
@@ -443,4 +443,44 @@ The user implemented G0 with walkthroughs of the egui glue (frame, textures, pai
 
 **Found, not caused by G0:** SDL delivers gamepad events while the window is unfocused, so a pad used for another program drives the emulator (seen when the user played another game during a check). This has been true since A11. A possible follow-up: ignore pad input, or pause, while the window is unfocused.
 
-**Next:** the user chooses between G5, the green game palette ([#136](https://github.com/Lorithan/gameboy-emu/issues/136), added 2026-12-15 at the user's request), and G1 notices ([#122](https://github.com/Lorithan/gameboy-emu/issues/122)).
+**Next:** the user chose G1 notices ([#122](https://github.com/Lorithan/gameboy-emu/issues/122)) on 2026-12-16; G5 ([#136](https://github.com/Lorithan/gameboy-emu/issues/136), added 2026-12-15 at the user's request) waits.
+
+## G1 decisions (agreed 2026-12-16, [#122](https://github.com/Lorithan/gameboy-emu/issues/122))
+
+The user accepted every proposal, chose 5 s Errors over Errors that stay until the next input, and moved the PAUSED label into G1. Already agreed in decision 5: at most three at the bottom centre, replacement by source, an Info never pushes an Error off, load errors as notices and the picker's error line gone.
+
+Found before proposing:
+- Notices come from 9 places: startup (the log file, `settings.toml`, the audio device, the gamepad system), gamepads connecting and failing, the volume and mute hotkeys, fullscreen, saving settings, the save file (opening, writing during play, "Save not written"), audio lost and restored, and loading or running a game.
+- Up to four Errors can arrive together at startup.
+- A file dialog that fails while a game runs is only logged.
+- "Could not load" and "emulation stopped" stay on the picker's error line until replaced.
+- Startup notices are made before the first frame is drawn.
+- No slice owned the hand-drawn PAUSED label.
+
+1. **Every notice names its source:** a `NoticeSource` in `Notice`.
+
+   | Source | Notices |
+   | --- | --- |
+   | Volume | volume steps and mute |
+   | AudioDevice | audio lost, restored, and failing at startup |
+   | Gamepad | connected, disconnected, could not open, no gamepad system |
+   | Settings | a broken `settings.toml`, settings not saved |
+   | Save | the save could not be opened, or not written during play or on quit |
+   | Game | could not load, emulation stopped |
+   | Dialog | the file dialog failed |
+   | Fullscreen | fullscreen could not be toggled |
+   | Log | no log file |
+
+   G2b's refused key and G3's missing folder add sources later.
+2. **The queue:**
+   - At most three are shown, the newest at the bottom.
+   - When three are shown, a new notice from another source removes the oldest Info.
+   - When none of the three is an Info, a new Info is not shown (it is still logged), and **a new Error waits** for a place: an Error never removes another Error.
+   - Waiting Errors are shown in the order they arrived. An Info never waits.
+3. **Same source, same place:** a notice from a source already shown or waiting takes that one's place with its own text and kind, and restarts its timer. That holds when the kind changes ("audio device restored" replaces "audio device lost").
+4. **Timing:** Info lasts 1.5 s and Error 5 s (unchanged). A timer starts when the notice is first shown, not when it is made, and runs on the wall clock, also while the game is paused or the menu is open. The queue is given `now: Instant` and never reads the clock.
+5. **One funnel:** `Application::notify` logs each notice by kind (G4 decision 6) and queues it; `Screen::report` goes. Info notices are no longer discarded on the picker. The volume and mute hotkeys still do nothing on the picker.
+6. **The session's outbox:** `Session` collects its notices, and `Application` takes them after `Session::new` and after each update. `Session::notice()` and the hand-drawn notice label go.
+7. **The picker's error line goes:** `Screen::Picker` and `PickerLayout` lose their error. A file dialog that fails shows an Error notice on both screens.
+8. **Drawing:** an `egui::Area` at the bottom centre, on a layer above the menu and its backdrop, that takes no clicks. Text wraps at about 60% of the window's width; multi-line text is kept. **An Error differs from an Info by more than colour** (for example a heavier border or inverted fill); the user tunes the look.
+9. **PAUSED in egui:** centred on the game, taking no clicks, in the theme's colours, shown only for the player's pause. The menu stays readable over it. G3 can then remove the hand-drawn text with the picker.
