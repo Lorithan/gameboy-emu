@@ -485,9 +485,9 @@ Found before proposing:
 8. **Drawing:** an `egui::Area` at the bottom centre, on a layer above the menu and its backdrop, that takes no clicks. Text wraps at about 60% of the window's width; multi-line text is kept. **An Error differs from an Info by more than colour** (for example a heavier border or inverted fill); the user tunes the look.
 9. **PAUSED in egui:** centred on the game, taking no clicks, in the theme's colours, shown only for the player's pause. The menu stays readable over it. G3 can then remove the hand-drawn text with the picker.
 
-## G1 test contract (proposed 2026-12-16, [#122](https://github.com/Lorithan/gameboy-emu/issues/122))
+## G1 test contract (agreed 2026-12-16, [#122](https://github.com/Lorithan/gameboy-emu/issues/122))
 
-**Names (proposed; the tests use them):**
+**Names (agreed; the tests use them):**
 - **`lib.rs`** keeps `Notice` and `NoticeKind` where they are, so every module still reads their fields:
   - `enum NoticeSource { Volume, AudioDevice, Gamepad, Settings, Save, Game, Dialog, Fullscreen, Log }` (`Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`), held in a new `Notice::source` field;
   - `Notice::new_info(source, message)` and `Notice::new_error(source, message)`; `duration` and `level` unchanged.
@@ -498,7 +498,7 @@ Found before proposing:
 - **`Session::take_notices(&mut self) -> Vec<Notice>`**: the notices since the last call, oldest first. `Session::notice()` goes.
 - **`PickerLayout::new(width, height)`**: the error argument and the `error` row go.
 
-**Pinned by the tests beyond the decisions** (for the user to confirm):
+**Pinned by the tests beyond the decisions** (confirmed by the user, 2026-12-16):
 - The queue is read only after an update; whether a pushed notice shows before the next update is left open.
 - "The oldest Info" is the top-most: places decide, not timers, so a replaced Volume notice stays the oldest.
 - While an Error waits, a new Info is dropped even if an Info is shown (an Info can be shown while an Error waits only by replacing a shown Error from its own source), and a new Error waits behind it.
