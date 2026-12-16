@@ -484,3 +484,69 @@ Found before proposing:
 7. **The picker's error line goes:** `Screen::Picker` and `PickerLayout` lose their error. A file dialog that fails shows an Error notice on both screens.
 8. **Drawing:** an `egui::Area` at the bottom centre, on a layer above the menu and its backdrop, that takes no clicks. Text wraps at about 60% of the window's width; multi-line text is kept. **An Error differs from an Info by more than colour** (for example a heavier border or inverted fill); the user tunes the look.
 9. **PAUSED in egui:** centred on the game, taking no clicks, in the theme's colours, shown only for the player's pause. The menu stays readable over it. G3 can then remove the hand-drawn text with the picker.
+
+## G1 test contract (proposed 2026-12-16, [#122](https://github.com/Lorithan/gameboy-emu/issues/122))
+
+**Names (proposed; the tests use them):**
+- **`lib.rs`** keeps `Notice` and `NoticeKind` where they are, so every module still reads their fields:
+  - `enum NoticeSource { Volume, AudioDevice, Gamepad, Settings, Save, Game, Dialog, Fullscreen, Log }` (`Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`), held in a new `Notice::source` field;
+  - `Notice::new_info(source, message)` and `Notice::new_error(source, message)`; `duration` and `level` unchanged.
+- **`notices`** (new module): `NoticeQueue` (`Default`) with:
+  - `push(notice)`, which takes no time;
+  - `update(now: Instant)`, which removes the notices whose time is up, moves waiting Errors into free places and starts the timers of notices shown for the first time;
+  - `shown() -> impl Iterator<Item = &Notice>`, top to bottom.
+- **`Session::take_notices(&mut self) -> Vec<Notice>`**: the notices since the last call, oldest first. `Session::notice()` goes.
+- **`PickerLayout::new(width, height)`**: the error argument and the `error` row go.
+
+**Pinned by the tests beyond the decisions** (for the user to confirm):
+- The queue is read only after an update; whether a pushed notice shows before the next update is left open.
+- "The oldest Info" is the top-most: places decide, not timers, so a replaced Volume notice stays the oldest.
+- While an Error waits, a new Info is dropped even if an Info is shown (an Info can be shown while an Error waits only by replacing a shown Error from its own source), and a new Error waits behind it.
+- An Error from a waiting source takes that one's place in the wait; an Info from a waiting source drops the waiting Error and is then treated as new.
+- A notice expires at exactly its duration (shown at 1.499 s, gone at 1.5 s), as `Session::notice` does today.
+
+**Tests: 23 new, 2 amended, 5 removed.** The new files are in the repository but not yet referenced: `notices/tests.rs` (wired in by the module's `#[cfg(test)] mod tests;`) and `session/tests/notices.rs` (wired in with `mod notices;` in `session/tests.rs`, which the assistant adds with the amendments; the clock tests' scratch-folder helpers become `pub(super)` for it).
+- **Showing and order (2):** an empty queue shows nothing; notices are shown oldest at the top, each with its source and kind.
+- **Timing (4):** an Info is shown at 1.499 s and gone at 1.5 s; an Error at 4.999 s and 5 s; a timer starts at the first update that shows the notice, not at the push; each notice keeps its own timer and the rest keep their order as others expire.
+- **The limit of three (8):**
+  - a fourth Info removes the oldest Info;
+  - a full queue makes room for an Info or an Error by removing the top-most Info;
+  - the top-most Info goes even if it was replaced more recently;
+  - an Info never removes an Error and never waits;
+  - an Error never removes an Error but waits for a place;
+  - a waiting Error takes the bottom place when one frees up, and its 5 s start then;
+  - waiting Errors are shown in the order they arrived;
+  - while an Error waits, a new Info is dropped and a new Error queues behind it.
+- **Replacing by source (7):**
+  - a notice from a shown source takes its place, removing nothing;
+  - a replacement restarts the timer;
+  - holding a volume key (30 steps) shows one notice, the latest;
+  - a replacement takes the new kind and its duration, both ways;
+  - a replacement in a full queue removes nothing;
+  - an Error from a waiting source takes its place in the wait;
+  - an Info from a waiting source drops the waiting Error.
+- **The session's outbox (2):** a save of the wrong size is handed over once, as a Save Error, and nothing more after an update; a session with nothing to report hands over nothing.
+- **Amended:**
+  - `logging`: the two notice-level tests give a source.
+  - `layout`: without the error row, the label-centring and row-centring tests check the button and the hint (each now also inside the window's height), and "the rows stack" becomes `the_hint_sits_one_gap_below_the_button`.
+- **Removed** with the error row: `an_error_never_moves_the_button_or_the_hint`, `a_long_error_fits_above_the_button_in_every_window`, `a_cut_error_keeps_its_first_lines_and_ends_with_dots`, `an_error_that_fits_is_not_cut` and `a_cut_error_is_still_centred_on_its_text` (`Label::limited_to` has no other caller).
+
+**Manual checklist after the implementation** (release):
+1. Holding Ctrl+= in a game shows one notice at the bottom centre, counting up; it goes about 1.5 s after the key is released. The log has one line per step.
+2. Start with a broken `settings.toml` and a game whose save is the wrong size (a copy, on the command line): both Errors are shown, stacked, for about 5 s from the first frame; each is logged once at error.
+3. An Error differs from an Info by more than colour, in both themes.
+4. With the menu open, Ctrl+= shows its notice above the menu and backdrop; the menu still works with keys, mouse and pad, and clicking the notice does nothing.
+5. On the picker, opening a file that is not a ROM shows an Error notice and no error line; connecting a pad shows its Info notice (no longer discarded).
+6. (user) Unplugging the audio device shows "audio device lost"; plugging it back replaces it in place with "audio device restored".
+7. Ctrl+P shows PAUSED centred in the theme's colours; the menu opened over it is readable and usable; Ctrl+P again removes it. Opening the menu alone shows no PAUSED.
+8. Fullscreen and (user) 150% display scale: notices stay at the bottom centre, and a long message (a load error with a long path) wraps at about 60% of the width.
+9. The log has no egui warnings, and nothing is logged twice.
+
+**Validation** (a throwaway reference in a scratch worktree on `b7320e9`, with its own build folder, 2026-12-16):
+- **The reference passes all 23 new tests and the amended ones:** **1,146 passed with 104 ignored** in debug and release (1,128 − 5 + 23). fmt and strict Clippy are clean in both (the reference allows dead code, since it wires the queue into nothing).
+- **29 of 29 deliberate breaks fail at least one test:**
+  - **Limits and timing (7):** a limit of four or two; Info lasting 2 s; Error lasting 4 s; the kinds' durations swapped; expiring one tick late; timers starting at the queue's first update rather than the notice's.
+  - **Replacing (4):** keeping the old timer; moving to the bottom; keeping the old kind; no replacement at all.
+  - **Making room (9):** removing the newest Info; removing the oldest notice of any kind; an Info waiting; an Info removing an Error; an Error removing the oldest Error; waiting Errors shown last first, an update late, or one per update; new notices at the top.
+  - **Waiting (5):** an Error from a waiting source queued again or sent to the back; an Info keeping its source's waiting Error; an Info removing an Info while an Error waits; a new Error jumping the wait.
+  - **The outbox (4):** `take_notices` keeping them; the save error not handed over, from the Game source, or an Info.
