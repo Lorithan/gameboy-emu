@@ -14,7 +14,7 @@ use gameboy_emu::{
 use sdl3::{audio::AudioStream, event::Event as Sdl3Event, gamepad::Gamepad, joystick::JoystickId};
 
 use crate::{
-    Notice,
+    Notice, NoticeSource,
     audio::{AudioPipeline, AudioStats, DeviceWatch, interleave},
     clock_sync::ClockSync,
     display::{RGBA_LEN, write_rgba32},
@@ -127,13 +127,14 @@ pub struct Session {
     stopwatch: Stopwatch,
     frame_count: u64,
     save_file: Option<SaveFile>,
-    notice: Option<(Notice, Instant)>,
     clock_sync: Option<ClockSync>,
     audio: Option<AudioSession>,
+    notices: Vec<Notice>,
 }
 
 impl Session {
     pub fn new(mut cartridge: Cartridge, rom_path: &Path, rate: Option<u32>) -> Self {
+        let mut notices = Vec::new();
         let header = cartridge.header();
         log::info!(
             "loading {}: {}, {:?}, ROM {:?}, RAM {} bytes",
@@ -145,17 +146,14 @@ impl Session {
         );
 
         // On an error there is no SaveFile, so the file is never overwritten.
-        let (save_file, notice) = match SaveFile::open(rom_path, &mut cartridge) {
-            Ok(save_file) => (save_file, None),
-            Err(e) => (
-                None,
-                Some((Notice::new_error(format!("{e}")), Instant::now())),
-            ),
-        };
+        let save_file = match SaveFile::open(rom_path, &mut cartridge) {
+            Ok(save_file) => save_file,
+            Err(e) => {
+                notices.push(Notice::new_error(NoticeSource::Save, format!("{e}")));
 
-        if let Some((ref notice, _)) = notice {
-            log::error!("{}", notice.message)
-        }
+                None
+            }
+        };
 
         let clock_sync = cartridge.clock().map(|_| {
             let footer = save_file.as_ref().and_then(SaveFile::footer_timestamp);
@@ -191,7 +189,7 @@ impl Session {
             stopwatch,
             save_file,
             frame_count: 0,
-            notice,
+            notices,
             clock_sync,
             audio,
         }
@@ -290,9 +288,8 @@ impl Session {
         };
 
         if !self.paused {
-            let (frames, notice): (u32, Option<Notice>) = match (audio, self.audio.as_mut()) {
+            let frames = match (audio, self.audio.as_mut()) {
                 (Some((stream, _)), Some(audio)) => {
-                    let mut notice = None;
                     let mut queued = stream.queued_bytes().unwrap_or(0) as usize / 8;
                     let playing = audio.watch.observe(Instant::now(), queued);
                     if playing && !audio.is_playing {
@@ -302,25 +299,27 @@ impl Session {
                         queued = 0;
                         // Can't use self.show_notice because we can't borrow self mutably, while
                         // borrowing self.audio mutable
-                        notice = Some(Notice::new_info(String::from("audio device restored")));
+                        self.notices.push(Notice::new_info(
+                            NoticeSource::AudioDevice,
+                            String::from("audio device restored"),
+                        ));
                     } else if !playing && audio.is_playing {
                         self.timed_pacer = TimedPacer::new(Instant::now());
-                        notice = Some(Notice::new_error(String::from("audio device lost")));
+                        self.notices.push(Notice::new_error(
+                            NoticeSource::AudioDevice,
+                            String::from("audio device lost"),
+                        ));
                     }
                     audio.is_playing = playing;
                     if playing {
                         audio.stats.observe(queued);
-                        (audio.pacer.frames_to_run(queued), notice)
+                        audio.pacer.frames_to_run(queued)
                     } else {
-                        (self.timed_pacer.frames_due(Instant::now()), notice)
+                        self.timed_pacer.frames_due(Instant::now())
                     }
                 }
-                _ => (self.timed_pacer.frames_due(Instant::now()), None),
+                _ => self.timed_pacer.frames_due(Instant::now()),
             };
-
-            if let Some(notice) = notice {
-                self.show_notice(notice);
-            }
 
             'frames: for _ in 0..frames {
                 for _ in 0..MCYCLES_PER_FRAME {
@@ -351,7 +350,8 @@ impl Session {
                 .unwrap_or_default()
                 .to_string_lossy();
             let message = format!("{file} not written: {e}");
-            self.show_notice(Notice::new_error(message));
+            self.notices
+                .push(Notice::new_error(NoticeSource::Save, message));
         }
 
         Ok(())
@@ -384,17 +384,8 @@ impl Session {
         }
     }
 
-    pub fn show_notice(&mut self, notice: Notice) {
-        log::log!(notice.level(), "{}", notice.message);
-        self.notice = Some((notice, Instant::now()));
-    }
-
-    /// The current notice, for its kind's duration after it was set.
-    pub fn notice(&self) -> Option<&str> {
-        self.notice
-            .as_ref()
-            .filter(|(notice, since)| since.elapsed() < notice.duration())
-            .map(|(notice, _)| notice.message.as_str())
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
     }
 
     pub fn flush(&mut self) -> io::Result<()> {

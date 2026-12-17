@@ -17,10 +17,10 @@ fn a_save_that_cannot_be_read_is_handed_over_once_as_a_save_error() {
     let notices = session.take_notices();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(
-        (notices[0].source, notices[0].kind),
+        (notices[0].source(), notices[0].kind()),
         (NoticeSource::Save, NoticeKind::Error)
     );
-    assert!(!notices[0].message.is_empty());
+    assert!(!notices[0].message().is_empty());
     assert!(session.take_notices().is_empty(), "taken once");
 
     session.update(None).unwrap();

@@ -1,6 +1,6 @@
 //! #89 F5: picker layout, hit test and text wrapping (docs/tasks/FRONTEND.md).
 //! Sizes are in output pixels; the debug font is CELL x CELL per character.
-//! The PickerLayout tests follow once its placement API settles.
+//! #122 G1 removed the picker's error line: errors are notices now.
 
 use sdl3::pixels::Color;
 
@@ -190,9 +190,6 @@ const SIZES: [(u32, u32); 8] = [
     (500, 2000),
 ];
 
-const SHORT_ERROR: &str = "Not a Game Boy ROM";
-const LONG_ERROR: &str = r"Could not read F:\Dev\gameboy-emu\target\test-roms\maxpirate\maxpirate.gb: The system cannot find the file specified. (os error 2)";
-
 fn bottom(area: Area) -> f32 {
     area.y + area.h
 }
@@ -229,40 +226,33 @@ fn a_one_line_label_is_its_text_plus_padding() {
         );
     }
     // The default window: a 160x32 button.
-    let layout = PickerLayout::new(640, 576, None);
+    let layout = PickerLayout::new(640, 576);
     assert_eq!((layout.button.area.w, layout.button.area.h), (160.0, 32.0));
 }
 
 #[test]
 fn every_label_centres_its_text_at_its_own_scale() {
     for (width, height) in SIZES {
-        for error in [None, Some(SHORT_ERROR), Some(LONG_ERROR)] {
-            let layout = PickerLayout::new(width, height, error);
-            for (name, label) in [
-                ("button", Some(&layout.button)),
-                ("hint", Some(&layout.hint)),
-                ("error", layout.error.as_ref()),
-            ] {
-                let Some(label) = label else { continue };
-                let (tw, th) = text_block(label);
-                let left = label.text_at.0 - label.area.x;
-                let right = bottom_right(label.area).0 - (label.text_at.0 + tw);
-                let top = label.text_at.1 - label.area.y;
-                let below = bottom(label.area) - (label.text_at.1 + th);
-                let context = format!("{width}x{height} {name} {error:?}: {:?}", label.area);
-                assert!(
-                    (left - right).abs() <= 1.0,
-                    "{context}: left {left} right {right}"
-                );
-                assert!(
-                    (top - below).abs() <= 1.0,
-                    "{context}: top {top} bottom {below}"
-                );
-                assert!(
-                    label.area.x.fract() == 0.0 && label.area.y.fract() == 0.0,
-                    "{context}: not on whole pixels"
-                );
-            }
+        let layout = PickerLayout::new(width, height);
+        for (name, label) in [("button", &layout.button), ("hint", &layout.hint)] {
+            let (tw, th) = text_block(label);
+            let left = label.text_at.0 - label.area.x;
+            let right = bottom_right(label.area).0 - (label.text_at.0 + tw);
+            let top = label.text_at.1 - label.area.y;
+            let below = bottom(label.area) - (label.text_at.1 + th);
+            let context = format!("{width}x{height} {name}: {:?}", label.area);
+            assert!(
+                (left - right).abs() <= 1.0,
+                "{context}: left {left} right {right}"
+            );
+            assert!(
+                (top - below).abs() <= 1.0,
+                "{context}: top {top} bottom {below}"
+            );
+            assert!(
+                label.area.x.fract() == 0.0 && label.area.y.fract() == 0.0,
+                "{context}: not on whole pixels"
+            );
         }
     }
 }
@@ -272,77 +262,36 @@ fn bottom_right(area: Area) -> (f32, f32) {
 }
 
 #[test]
-fn the_rows_stack_error_button_hint_one_gap_apart() {
+fn the_hint_sits_one_gap_below_the_button() {
     for (width, height) in SIZES {
-        for error in [SHORT_ERROR, LONG_ERROR] {
-            let layout = PickerLayout::new(width, height, Some(error));
-            let gap = CELL * layout.button.scale;
-            let button = layout.button.area;
-            let hint = layout.hint.area;
-            let error_area = layout.error.as_ref().expect("an error label").area;
-            let context = format!("{width}x{height} {error:?}");
-            let below = hint.y - bottom(button);
-            let above = button.y - bottom(error_area);
-            assert!(
-                (below - gap).abs() <= 1.0,
-                "{context}: button to hint {below}, gap {gap}"
-            );
-            assert!(
-                (above - gap).abs() <= 1.0,
-                "{context}: error to button {above}, gap {gap}"
-            );
-        }
+        let layout = PickerLayout::new(width, height);
+        let gap = CELL * layout.button.scale;
+        let below = layout.hint.area.y - bottom(layout.button.area);
+        assert!(
+            (below - gap).abs() <= 1.0,
+            "{width}x{height}: button to hint {below}, gap {gap}"
+        );
     }
 }
 
 #[test]
-fn an_error_never_moves_the_button_or_the_hint() {
+fn every_row_is_centred_and_within_the_window() {
     for (width, height) in SIZES {
-        let plain = PickerLayout::new(width, height, None);
-        assert!(plain.error.is_none());
-        for error in [SHORT_ERROR, LONG_ERROR] {
-            let with = PickerLayout::new(width, height, Some(error));
-            assert_eq!(with.button.area, plain.button.area, "{width}x{height}");
-            assert_eq!(with.hint.area, plain.hint.area, "{width}x{height}");
-        }
-    }
-}
-
-#[test]
-fn every_row_is_centred_and_within_the_window_width() {
-    for (width, height) in SIZES {
-        for error in [SHORT_ERROR, LONG_ERROR] {
-            let layout = PickerLayout::new(width, height, Some(error));
-            let error_area = layout.error.as_ref().unwrap().area;
-            for (name, area) in [
-                ("button", layout.button.area),
-                ("hint", layout.hint.area),
-                ("error", error_area),
-            ] {
-                let context = format!("{width}x{height} {name} {error:?}: {area:?}");
-                assert!(
-                    (centre_x(area) - width as f32 / 2.0).abs() <= 1.0,
-                    "{context}: not centred"
-                );
-                assert!(
-                    area.x >= 0.0 && area.x + area.w <= width as f32,
-                    "{context}: off the side"
-                );
-            }
-            // The button and the hint always fit vertically too; a short
-            // error does as well. (Long errors in tiny windows: see below.)
-            for area in [layout.button.area, layout.hint.area] {
-                assert!(
-                    area.y >= 0.0 && bottom(area) <= height as f32,
-                    "{width}x{height}"
-                );
-            }
-            if error == SHORT_ERROR {
-                assert!(
-                    error_area.y >= 0.0,
-                    "{width}x{height}: short error off the top"
-                );
-            }
+        let layout = PickerLayout::new(width, height);
+        for (name, area) in [("button", layout.button.area), ("hint", layout.hint.area)] {
+            let context = format!("{width}x{height} {name}: {area:?}");
+            assert!(
+                (centre_x(area) - width as f32 / 2.0).abs() <= 1.0,
+                "{context}: not centred"
+            );
+            assert!(
+                area.x >= 0.0 && area.x + area.w <= width as f32,
+                "{context}: off the side"
+            );
+            assert!(
+                area.y >= 0.0 && bottom(area) <= height as f32,
+                "{context}: off the top or bottom"
+            );
         }
     }
 }
@@ -350,7 +299,7 @@ fn every_row_is_centred_and_within_the_window_width() {
 #[test]
 fn the_button_is_centred_and_its_hit_test_matches() {
     for (width, height) in SIZES {
-        let button = PickerLayout::new(width, height, None).button.area;
+        let button = PickerLayout::new(width, height).button.area;
         let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
         assert!(button.contains(cx, cy), "{width}x{height}: window centre");
         assert!(
@@ -360,95 +309,5 @@ fn the_button_is_centred_and_its_hit_test_matches() {
         assert!(!button.contains(button.x - 1.0, cy));
         assert!(!button.contains(button.x + button.w, cy));
         assert!(!button.contains(cx, bottom(button)));
-    }
-}
-
-// --- Cutting long errors short --------------------------------------------
-
-#[test]
-fn a_long_error_fits_above_the_button_in_every_window() {
-    for (width, height) in SIZES {
-        let layout = PickerLayout::new(width, height, Some(LONG_ERROR));
-        let error = layout.error.as_ref().unwrap();
-        let gap = CELL * layout.button.scale;
-        let context = format!("{width}x{height}: {:?} {:?}", error.area, error.lines);
-        assert!(error.area.y >= 0.0, "{context}: off the top");
-        assert!(
-            (layout.button.area.y - bottom(error.area) - gap).abs() <= 1.0,
-            "{context}: not one gap above the button"
-        );
-        // It uses the space: one more line would not have fitted.
-        let line = LINE * error.scale;
-        let cut = error.lines.last().unwrap().ends_with("...");
-        if cut {
-            assert!(error.area.y < line, "{context}: room for another line");
-        }
-    }
-    // Every height from the minimum up, where rounding is easiest to get wrong.
-    for height in 144..=320 {
-        let layout = PickerLayout::new(160, height, Some(LONG_ERROR));
-        let error = layout.error.unwrap();
-        assert!(error.area.y >= 0.0, "160x{height}: {:?}", error.area);
-    }
-    // The smallest window shows four lines, the default ten or fewer.
-    let small = PickerLayout::new(160, 144, Some(LONG_ERROR));
-    assert_eq!(small.error.unwrap().lines.len(), 4);
-}
-
-#[test]
-fn a_cut_error_keeps_its_first_lines_and_ends_with_dots() {
-    let full = wrap_text(LONG_ERROR, 18);
-    let cut = Label::new(LONG_ERROR, 1.0, 18, Color::BLACK).limited_to(3);
-    assert!(full.len() > 3, "{full:?}");
-    assert_eq!(cut.lines.len(), 3);
-    assert_eq!(cut.lines[0], full[0]);
-    assert_eq!(cut.lines[1], full[1]);
-    let last = &cut.lines[2];
-    assert!(last.ends_with("..."), "{last:?}");
-    assert!(last.chars().count() <= 18, "{last:?} too long");
-    assert!(
-        full[2].starts_with(last.trim_end_matches("...")),
-        "{last:?} is not the start of {:?}",
-        full[2]
-    );
-    // The box is sized for the lines it now has.
-    assert_eq!(cut.area.h, (3.0 * LINE + PAD_Y) * 1.0);
-    for line in &cut.lines {
-        assert!(line.chars().count() <= 18, "{line:?}");
-    }
-}
-
-#[test]
-fn an_error_that_fits_is_not_cut() {
-    for max_lines in [3, 4, 10] {
-        let label = Label::new("not a valid ROM file", 1.0, 10, Color::BLACK).limited_to(max_lines);
-        assert_eq!(label.lines, ["not a", "valid ROM", "file"], "{max_lines}");
-    }
-    let one = Label::new("Not a ROM", 2.0, 20, Color::BLACK).limited_to(1);
-    assert_eq!(one.lines, ["Not a ROM"]);
-}
-
-#[test]
-fn a_cut_error_is_still_centred_on_its_text() {
-    for (width, height) in [(160, 144), (161, 145), (200, 150)] {
-        let layout = PickerLayout::new(width, height, Some(LONG_ERROR));
-        let error = layout.error.as_ref().unwrap();
-        assert!(
-            error.lines.last().unwrap().ends_with("..."),
-            "{width}x{height}"
-        );
-        let (tw, th) = text_block(error);
-        let left = error.text_at.0 - error.area.x;
-        let right = error.area.x + error.area.w - (error.text_at.0 + tw);
-        let top = error.text_at.1 - error.area.y;
-        let below = bottom(error.area) - (error.text_at.1 + th);
-        assert!(
-            (left - right).abs() <= 1.0,
-            "{width}x{height}: {left} {right}"
-        );
-        assert!(
-            (top - below).abs() <= 1.0,
-            "{width}x{height}: {top} {below}"
-        );
     }
 }

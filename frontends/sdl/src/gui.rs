@@ -1,5 +1,6 @@
 use std::{collections::HashMap, time::Instant};
 
+use egui::Visuals;
 use sdl3::{
     gamepad::Button,
     keyboard::{Mod, Scancode},
@@ -11,9 +12,9 @@ use sdl3::{
 };
 
 use crate::{
-    Sdl3Event,
+    Notice, NoticeKind, Sdl3Event,
     input::{StickChange, StickDirection},
-    theme::visuals,
+    theme::{error_colors, visuals},
 };
 
 pub type GuiTextures<'a> = HashMap<egui::TextureId, Texture<'a>>;
@@ -109,6 +110,8 @@ impl Gui {
         &mut self,
         (w, h): (u32, u32),
         in_game: bool,
+        paused: bool,
+        shown: Vec<&Notice>,
     ) -> (egui::FullOutput, Option<MenuChoice>) {
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -131,6 +134,10 @@ impl Gui {
             if show_menu {
                 choice = menu(ui, in_game, focus_first);
             }
+            if paused {
+                paused_label(ui);
+            }
+            notices(ui, shown.clone(), w as f32 / self.ppp);
         });
         (output, choice)
     }
@@ -378,6 +385,64 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus_first: bool) -> Option<MenuChoic
         });
 
     choice
+}
+
+fn paused_label(ui: &mut egui::Ui) {
+    egui::Area::new(egui::Id::unique("paused"))
+        .order(egui::Order::Middle)
+        .interactable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .show(ui, |ui| {
+            egui::Frame::popup(ui.style())
+                .show(ui, |ui| ui.label(egui::RichText::new("PAUSED").heading()))
+        });
+}
+
+fn notices(ui: &mut egui::Ui, shown: Vec<&Notice>, max_width: f32) {
+    egui::Area::new(egui::Id::unique("notices"))
+        .order(egui::Order::Tooltip)
+        .interactable(false)
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -20.0))
+        .show(ui.ctx(), |ui| {
+            ui.set_max_width(0.6 * max_width);
+            ui.vertical_centered(|ui| {
+                for notice in shown {
+                    let message = match notice.kind() {
+                        NoticeKind::Info => notice.message().to_string(),
+                        NoticeKind::Error => format!("Error: {}", notice.message()),
+                    };
+                    let (frame, text_color) = notice_style(notice.kind(), ui.visuals());
+                    frame.show(ui, |ui| {
+                        ui.label(egui::RichText::new(message).color(text_color))
+                    });
+                }
+            })
+        });
+}
+
+fn notice_style(kind: NoticeKind, visuals: &Visuals) -> (egui::Frame, egui::Color32) {
+    let (fill, text, border) = match kind {
+        NoticeKind::Info => (
+            visuals.window_fill,
+            visuals.text_color(),
+            visuals.window_stroke,
+        ),
+        NoticeKind::Error => {
+            let (fill, text, border) = error_colors(visuals.dark_mode);
+            (
+                fill,
+                text,
+                egui::Stroke::new(visuals.window_stroke.width, border),
+            )
+        }
+    };
+    let frame = egui::Frame::new()
+        .fill(fill)
+        .stroke(border)
+        .corner_radius(4)
+        .inner_margin(egui::Margin::symmetric(12, 6));
+
+    (frame, text)
 }
 
 fn set_sizes(ctx: &egui::Context) {

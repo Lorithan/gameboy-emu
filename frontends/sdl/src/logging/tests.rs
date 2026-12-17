@@ -26,7 +26,7 @@ use std::{
 use log::Level;
 
 use super::{format_line, open_log};
-use crate::Notice;
+use crate::{Notice, NoticeSource};
 
 const LOG: &str = "gameboy-emu.log";
 const OLD_LOG: &str = "gameboy-emu.old.log";
@@ -295,7 +295,7 @@ fn a_missing_folder_is_an_error_and_creates_nothing() {
 #[test]
 fn an_info_notice_is_logged_at_info() {
     assert_eq!(
-        Notice::new_info(String::from("Volume 55%")).level(),
+        Notice::new_info(NoticeSource::Volume, String::from("Volume 55%")).level(),
         Level::Info
     );
 }
@@ -303,7 +303,7 @@ fn an_info_notice_is_logged_at_info() {
 #[test]
 fn an_error_notice_is_logged_at_error() {
     assert_eq!(
-        Notice::new_error(String::from("audio device lost")).level(),
+        Notice::new_error(NoticeSource::AudioDevice, String::from("audio device lost")).level(),
         Level::Error
     );
 }

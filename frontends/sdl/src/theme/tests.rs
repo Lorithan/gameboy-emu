@@ -10,7 +10,7 @@
 
 use egui::{Color32, Visuals, style::WidgetVisuals};
 
-use super::{DMG, visuals};
+use super::{DMG, error_colors, visuals};
 
 const BOTH: [bool; 2] = [false, true];
 
@@ -153,6 +153,25 @@ fn a_hovered_button_looks_different_from_a_resting_one() {
         assert_ne!(
             v.widgets.inactive.weak_bg_fill, v.widgets.hovered.weak_bg_fill,
             "dark {dark}"
+        );
+    }
+}
+
+/// Error notices are red, but red alone fails red-green colour blindness, so
+/// in each mode the fill must also stand apart from an Info box's fill in
+/// lightness (the 3:1 floor for non-text contrast), and its text must be
+/// readable.
+#[test]
+fn error_notices_are_readable_and_stand_apart_from_info_notices() {
+    for dark in BOTH {
+        let (fill, text, _) = error_colors(dark);
+        assert_readable(text, fill, 4.5, &format!("dark {dark}: error notice"));
+        let info = visuals(dark).window_fill;
+        assert_readable(
+            fill,
+            info,
+            3.0,
+            &format!("dark {dark}: error fill vs info fill"),
         );
     }
 }

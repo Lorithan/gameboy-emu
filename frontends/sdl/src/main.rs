@@ -32,7 +32,7 @@ fn run_application(log_notice: Option<String>) -> Result<(), Box<dyn Error>> {
     }?;
 
     if let Some(message) = log_notice {
-        app.report_error(message);
+        app.report_log_error(message);
     }
 
     app.run()

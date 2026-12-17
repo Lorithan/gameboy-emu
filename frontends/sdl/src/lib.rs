@@ -7,7 +7,6 @@ use std::{
 };
 
 use gameboy_emu::{memory::Cartridge, video::Frame};
-use log::Level;
 use sdl3::{
     EventPump, GamepadSubsystem, Sdl,
     audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
@@ -28,7 +27,8 @@ use crate::{
     gui::{Gui, GuiTextures, MenuChoice},
     hotkeys::Hotkey,
     input::{Input, Stick},
-    layout::{Label, PickerLayout, text_scale},
+    layout::PickerLayout,
+    notices::NoticeQueue,
     routing::{PauseReason, PauseReasons, Route},
     session::Session,
     settings::Settings,
@@ -43,6 +43,7 @@ mod hotkeys;
 mod input;
 mod layout;
 mod logging;
+mod notices;
 mod pacing;
 mod routing;
 mod saves;
@@ -51,77 +52,15 @@ mod settings;
 mod theme;
 
 pub use logging::setup_logger;
+pub use notices::{Notice, NoticeKind, NoticeSource};
 pub use sdl3::event::Event as Sdl3Event;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoticeKind {
-    Info,
-    Error,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Notice {
-    message: String,
-    kind: NoticeKind,
-}
-
-impl Notice {
-    pub fn new_info(message: String) -> Self {
-        Self {
-            message,
-            kind: NoticeKind::Info,
-        }
-    }
-
-    pub fn new_error(message: String) -> Self {
-        Self {
-            message,
-            kind: NoticeKind::Error,
-        }
-    }
-
-    pub fn duration(&self) -> Duration {
-        match self.kind {
-            NoticeKind::Info => Duration::from_secs_f32(1.5),
-            NoticeKind::Error => Duration::from_secs(5),
-        }
-    }
-
-    pub fn level(&self) -> Level {
-        match self.kind {
-            NoticeKind::Info => Level::Info,
-            NoticeKind::Error => Level::Error,
-        }
-    }
-}
-
 enum Screen {
-    Picker { error: Option<String> },
+    Picker,
     Running(Box<Session>),
 }
 
 impl Screen {
-    /// Shows `message` on this screen: after any error the picker already
-    /// has (that one explains why the game stopped), or as a session notice.
-    fn report(&mut self, notice: Notice) {
-        match self {
-            Screen::Picker { error } => {
-                log::log!(notice.level(), "{}", notice.message);
-
-                if notice.kind != NoticeKind::Error {
-                    return;
-                }
-
-                let message = notice.message;
-                *error = Some(match error.take() {
-                    Some(earlier) => format!("{earlier}. {message}"),
-                    None => message,
-                });
-            }
-            Screen::Running(session) => session.show_notice(notice),
-        }
-    }
-
     fn handle_input(
         &mut self,
         event: &sdl3::event::Event,
@@ -130,14 +69,14 @@ impl Screen {
         size: (u32, u32),
     ) -> Option<Action> {
         match self {
-            Screen::Picker { error } => match event {
+            Screen::Picker => match event {
                 Sdl3Event::MouseButtonDown {
                     mouse_btn: MouseButton::Left,
                     x,
                     y,
                     ..
                 } => {
-                    let layout = PickerLayout::new(size.0, size.1, error.as_deref());
+                    let layout = PickerLayout::new(size.0, size.1);
                     layout
                         .button
                         .area
@@ -159,14 +98,14 @@ impl Screen {
 
     fn update(&mut self, audio: Option<(&AudioStream, f32)>) -> Result<(), Box<dyn Error>> {
         match self {
-            Screen::Picker { .. } => Ok(()),
+            Screen::Picker => Ok(()),
             Screen::Running(session) => session.update(audio),
         }
     }
 
     fn wake_at(&self) -> Option<Instant> {
         match self {
-            Screen::Picker { .. } => None,
+            Screen::Picker => None,
             Screen::Running(session) => session.wake_at(),
         }
     }
@@ -208,28 +147,37 @@ pub struct Application {
     dialog_sx: Sender<DialogOutcome>,
     dialog_rx: Receiver<DialogOutcome>,
     audio: Option<AudioOutput>,
-    audio_notice: Option<String>,
     settings: Settings,
     settings_path: Option<PathBuf>,
-    settings_notice: Option<String>,
     gamepads: HashMap<JoystickId, (Gamepad, Stick)>,
-    gamepad_notice: Option<Notice>,
     pauses: PauseReasons,
+    notice_queue: NoticeQueue,
 }
 
 impl Application {
     pub fn new() -> Result<Self, Box<dyn Error>> {
+        let mut notice_queue = NoticeQueue::default();
+
         // Settings first, as it may contain details that'll help with building the window
         let settings_path = match get_pref_path("", "gameboy-emu") {
             Ok(dir) => Some(dir.join("settings.toml")),
             Err(_) => None,
         };
-        let (mut settings, settings_notice) = match settings_path {
-            Some(ref path) => settings::load(path),
-            None => (
-                Settings::default(),
-                Some(String::from("no path found for settings")),
-            ),
+        let mut settings = match settings_path {
+            Some(ref path) => {
+                let (settings, message) = settings::load(path);
+                if let Some(message) = message {
+                    notice_queue.push(Notice::new_error(NoticeSource::Settings, message));
+                }
+                settings
+            }
+            None => {
+                notice_queue.push(Notice::new_error(
+                    NoticeSource::Settings,
+                    String::from("no path found for settings"),
+                ));
+                Settings::default()
+            }
         };
 
         let sdl_context = sdl3::init()?;
@@ -240,18 +188,19 @@ impl Application {
             video_subsystem.current_video_driver()
         );
 
-        let (gamepad_system, gamepad_notice) = match sdl_context.gamepad() {
+        let gamepad_system = match sdl_context.gamepad() {
             Ok(gamepad) => {
                 log::info!("gamepad support started");
 
-                (Some(gamepad), None)
+                Some(gamepad)
             }
-            Err(e) => (
-                None,
-                Some(Notice::new_error(format!(
-                    "Could not initialize gamepad system: {e}"
-                ))),
-            ),
+            Err(e) => {
+                notice_queue.push(Notice::new_error(
+                    NoticeSource::Gamepad,
+                    format!("Could not initialize gamepad system: {e}"),
+                ));
+                None
+            }
         };
 
         let mut window = video_subsystem
@@ -276,9 +225,12 @@ impl Application {
         let canvas = window.into_canvas();
         log::info!("renderer {}", canvas.renderer_name);
 
-        let (audio, audio_notice) = match Self::init_audio(&sdl_context) {
-            Ok(audio) => (Some(audio), None),
-            Err(e) => (None, Some(e)),
+        let audio = match Self::init_audio(&sdl_context) {
+            Ok(audio) => Some(audio),
+            Err(e) => {
+                notice_queue.push(Notice::new_error(NoticeSource::AudioDevice, e));
+                None
+            }
         };
 
         let rgba = Box::new([0xFFu8; RGBA_LEN]);
@@ -294,17 +246,15 @@ impl Application {
             event_pump,
             gui,
             gamepad_system,
-            gamepad_notice,
             input: input_handler,
             rgba,
-            screen: Screen::Picker { error: None },
+            screen: Screen::Picker,
             dialog_sx,
             dialog_rx,
             audio,
-            audio_notice,
             settings,
             settings_path,
-            settings_notice,
+            notice_queue,
             gamepads: HashMap::new(),
             pauses: PauseReasons::default(),
         })
@@ -358,18 +308,6 @@ impl Application {
     }
 
     pub fn run(&mut self) -> Result<(), Box<dyn Error>> {
-        if let Some(notice) = self.audio_notice.take() {
-            self.screen.report(Notice::new_error(notice));
-        }
-
-        if let Some(notice) = self.settings_notice.take() {
-            self.screen.report(Notice::new_error(notice));
-        }
-
-        if let Some(notice) = self.gamepad_notice.take() {
-            self.screen.report(notice);
-        }
-
         let creator = self.canvas.texture_creator();
         let mut texture = creator.create_texture_streaming(PixelFormat::RGBA32, 160, 144)?;
         texture.set_scale_mode(sdl3::render::ScaleMode::Nearest);
@@ -391,11 +329,11 @@ impl Application {
                     }
                     DialogOutcome::Cancelled => self.resume_from(PauseReason::Dialog),
                     DialogOutcome::Failed(error) => {
-                        log::warn!("{error}");
+                        self.notify(Notice::new_error(NoticeSource::Dialog, error));
                         match &mut self.screen {
-                            Screen::Picker { .. } => {
+                            Screen::Picker => {
                                 self.pauses.remove(PauseReason::Dialog);
-                                let screen = Screen::Picker { error: Some(error) };
+                                let screen = Screen::Picker;
                                 self.set_screen(screen);
                             }
                             Screen::Running(_) => self.resume_from(PauseReason::Dialog),
@@ -411,16 +349,27 @@ impl Application {
             ) {
                 Ok(_) => {}
                 Err(e) => {
-                    log::error!("emulation stopped: {e}");
-                    let error = Some(format!("{e}"));
-                    self.set_screen(Screen::Picker { error });
+                    let error =
+                        Notice::new_error(NoticeSource::Game, format!("emulation stopped: {e}"));
+                    self.notify(error);
+                    self.set_screen(Screen::Picker);
                 }
             }
+
+            if let Screen::Running(session) = &mut self.screen {
+                for notice in session.take_notices() {
+                    self.notify(notice);
+                }
+            }
+
+            self.notice_queue.update(Instant::now());
 
             let size = self.canvas.output_size()?;
             let in_game = matches!(self.screen, Screen::Running(_));
             self.gui.set_ppp(self.canvas.window().display_scale());
-            let (mut output, choice) = self.gui.run(size, in_game);
+            let notices = self.notice_queue.shown().collect();
+            let paused = self.pauses.contains(PauseReason::Player) && in_game;
+            let (mut output, choice) = self.gui.run(size, in_game, paused, notices);
             let repaint = output
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
@@ -438,7 +387,7 @@ impl Application {
 
             match choice {
                 Some(MenuChoice::Resume) => self.set_menu(false),
-                Some(MenuChoice::ToPicker) => self.set_screen(Screen::Picker { error: None }),
+                Some(MenuChoice::ToPicker) => self.set_screen(Screen::Picker),
                 Some(MenuChoice::Quit) => break 'running,
                 None => {}
             }
@@ -482,17 +431,21 @@ impl Application {
                         let gamepad = match gamepad_system.open(which) {
                             Ok(gamepad) => gamepad,
                             Err(e) => {
-                                self.screen.report(Notice::new_error(format!(
-                                    "could not open gamepad ({which}): {e}"
-                                )));
+                                self.notify(Notice::new_error(
+                                    NoticeSource::Gamepad,
+                                    format!("could not open gamepad ({which}): {e}"),
+                                ));
                                 return ControlFlow::Continue;
                             }
                         };
 
-                        self.screen.report(Notice::new_info(format!(
-                            "Gamepad connected: {}",
-                            gamepad.name().unwrap_or(String::from("unknown"))
-                        )));
+                        self.notify(Notice::new_info(
+                            NoticeSource::Gamepad,
+                            format!(
+                                "Gamepad connected: {}",
+                                gamepad.name().unwrap_or(String::from("unknown"))
+                            ),
+                        ));
                         self.gamepads.insert(which, (gamepad, Stick::default()));
                     }
 
@@ -500,8 +453,10 @@ impl Application {
                 }
                 Sdl3Event::GamepadRemoved { which, .. } => {
                     if self.gamepads.remove(&which).is_some() {
-                        self.screen
-                            .report(Notice::new_info(String::from("Gamepad disconnected")));
+                        self.notify(Notice::new_info(
+                            NoticeSource::Gamepad,
+                            String::from("Gamepad disconnected"),
+                        ));
                         self.screen.handle_input(
                             &event,
                             &mut self.input,
@@ -590,10 +545,10 @@ impl Application {
                             }),
                         ) {
                             let error = format!("{err}");
-                            log::warn!("{error}");
+                            self.notify(Notice::new_error(NoticeSource::Dialog, error));
                             match self.screen {
-                                Screen::Picker { .. } => {
-                                    let screen = Screen::Picker { error: Some(error) };
+                                Screen::Picker => {
+                                    let screen = Screen::Picker;
                                     ControlFlow::ChangeScreen(screen)
                                 }
                                 Screen::Running(_) => ControlFlow::Continue,
@@ -617,12 +572,12 @@ impl Application {
             Hotkey::VolumeUp => self.step_volume(true),
             Hotkey::VolumeDown => self.step_volume(false),
             Hotkey::ToggleMute => {
-                if let Screen::Picker { .. } = self.screen {
+                if let Screen::Picker = self.screen {
                     return None;
                 }
 
                 let message = self.settings.toggle_mute();
-                self.screen.report(Notice::new_info(message));
+                self.notify(Notice::new_info(NoticeSource::Volume, message));
                 self.save_settings();
             }
             Hotkey::ToggleFullscreen => self.toggle_fullscreen(),
@@ -668,11 +623,11 @@ impl Application {
     }
 
     fn step_volume(&mut self, up: bool) {
-        if let Screen::Picker { .. } = self.screen {
+        if let Screen::Picker = self.screen {
             return;
         }
         let message = self.settings.step_volume(up);
-        self.screen.report(Notice::new_info(message));
+        self.notify(Notice::new_info(NoticeSource::Volume, message));
         self.save_settings();
     }
 
@@ -682,8 +637,10 @@ impl Application {
             .window_mut()
             .set_fullscreen(!self.settings.fullscreen)
         {
-            self.screen
-                .report(Notice::new_error(format!("error toggling fullscreen: {e}")));
+            self.notify(Notice::new_error(
+                NoticeSource::Fullscreen,
+                format!("error toggling fullscreen: {e}"),
+            ));
             return;
         }
         self.settings.fullscreen.toggle();
@@ -698,12 +655,12 @@ impl Application {
         ppp: f32,
     ) -> Result<(), Box<dyn Error>> {
         match &mut self.screen {
-            Screen::Picker { error } => {
+            Screen::Picker => {
                 self.canvas.set_draw_color(Color::RGB(255, 255, 255));
                 self.canvas.clear();
 
                 let (w, h) = self.canvas.output_size()?;
-                let layout = PickerLayout::new(w, h, error.as_deref());
+                let layout = PickerLayout::new(w, h);
                 layout.draw(&mut self.canvas)?;
             }
             Screen::Running(session) => {
@@ -722,25 +679,6 @@ impl Application {
                     None,
                     FRect::new(x as f32, y as f32, vw as f32, vh as f32),
                 )?;
-
-                if self.pauses.contains(PauseReason::Player) {
-                    const PAUSED: &str = "PAUSED";
-                    let scale = text_scale(w, h);
-                    let paused_box = Label::new(PAUSED, scale, 20, Color::WHITE)
-                        .with_background(Color::BLACK)
-                        .centered_on((w as f32 / 2.0, h as f32 / 2.0));
-
-                    paused_box.draw(&mut self.canvas)?;
-                }
-
-                if let Some(notice) = session.notice() {
-                    let scale = text_scale(w, h);
-                    let notice_box = Label::new(notice, scale, 30, Color::WHITE)
-                        .with_background(Color::BLACK)
-                        .centered_on((w as f32 / 2.0, h as f32 * 0.85));
-
-                    notice_box.draw(&mut self.canvas)?;
-                }
             }
         }
 
@@ -755,24 +693,27 @@ impl Application {
     fn load(&mut self, rom_path: &Path) -> Screen {
         let save_error = self.flush_session();
 
-        let mut screen = match Cartridge::from_filepath(rom_path) {
+        let screen = match Cartridge::from_filepath(rom_path) {
             Ok(cartridge) => Screen::Running(Box::new(Session::new(
                 cartridge,
                 rom_path,
                 self.audio_rate(),
             ))),
             Err(err) => {
-                log::error!("could not load {}: {err}", rom_path.display());
-                Screen::Picker {
-                    error: Some(format!("{err}")),
-                }
+                let error = format!("could not load {}: {err}", rom_path.display());
+                self.notify(Notice::new_error(NoticeSource::Game, error));
+                Screen::Picker
             }
         };
 
         if let Some(message) = save_error {
-            screen.report(Notice::new_error(message));
+            self.notify(Notice::new_error(NoticeSource::Save, message));
         }
         screen
+    }
+
+    fn notify(&mut self, notice: Notice) {
+        self.notice_queue.push(notice);
     }
 
     /// Every session end comes through here (Esc, another ROM, an emulation
@@ -785,11 +726,11 @@ impl Application {
         }
 
         if let Some(message) = self.flush_session() {
-            screen.report(Notice::new_error(message));
+            self.notify(Notice::new_error(NoticeSource::Save, message));
         }
 
         match &screen {
-            Screen::Picker { .. } => {
+            Screen::Picker => {
                 let _ = self.canvas.window_mut().set_title("gameboy-emu");
             }
             Screen::Running(session) => {
@@ -841,7 +782,7 @@ impl Application {
                 .flush()
                 .err()
                 .map(|e| format!("Save not written: {e}")),
-            Screen::Picker { .. } => None,
+            Screen::Picker => None,
         }
     }
 
@@ -849,8 +790,11 @@ impl Application {
         if let Some(ref path) = self.settings_path
             && let Err(e) = settings::save(path, &self.settings)
         {
-            let notice = Notice::new_error(format!("could not save settings: {e}"));
-            self.screen.report(notice);
+            let notice = Notice::new_error(
+                NoticeSource::Settings,
+                format!("could not save settings: {e}"),
+            );
+            self.notify(notice);
         }
     }
 
@@ -860,7 +804,7 @@ impl Application {
 
     /// Shows an error that arose before the app existed, such as having no
     /// log file.
-    pub fn report_error(&mut self, message: String) {
-        self.screen.report(Notice::new_error(message));
+    pub fn report_log_error(&mut self, message: String) {
+        self.notify(Notice::new_error(NoticeSource::Log, message));
     }
 }

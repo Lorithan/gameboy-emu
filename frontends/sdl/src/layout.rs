@@ -68,7 +68,6 @@ pub fn text_box(lines: &[Cow<'_, str>], position: (f32, f32), scale: f32) -> Are
 
 pub struct Label<'a> {
     pub lines: Vec<Cow<'a, str>>,
-    pub max_chars: usize,
     pub area: Area,
     pub text_at: (f32, f32),
     pub scale: f32,
@@ -89,7 +88,6 @@ impl<'a> Label<'a> {
 
         Self {
             lines,
-            max_chars,
             area,
             text_at: (0.0, 0.0),
             scale,
@@ -97,22 +95,6 @@ impl<'a> Label<'a> {
             bg_color: None,
             border_color: None,
         }
-    }
-
-    pub fn limited_to(mut self, max_lines: usize) -> Self {
-        if self.lines.len() > max_lines {
-            self.lines.truncate(max_lines);
-            if let Some(last) = self.lines.pop() {
-                let kept: String = last
-                    .chars()
-                    .take(self.max_chars.saturating_sub(3))
-                    .collect();
-
-                self.lines.push(Cow::Owned(format!("{kept}...")));
-            }
-            self.area = text_box(&self.lines, (0.0, 0.0), self.scale);
-        }
-        self
     }
 
     pub fn centered_on(mut self, center: (f32, f32)) -> Self {
@@ -157,14 +139,13 @@ impl<'a> Label<'a> {
     }
 }
 
-pub struct PickerLayout<'a> {
+pub struct PickerLayout {
     pub button: Label<'static>,
     pub hint: Label<'static>,
-    pub error: Option<Label<'a>>,
 }
 
-impl<'a> PickerLayout<'a> {
-    pub fn new(width: u32, height: u32, error: Option<&'a str>) -> PickerLayout<'a> {
+impl PickerLayout {
+    pub fn new(width: u32, height: u32) -> PickerLayout {
         let scale = text_scale(width, height);
         let (width, height) = (width as f32, height as f32);
         let max_chars = ((width - 2.0 * PAD_X * scale) / (CELL * scale)).floor() as usize;
@@ -180,31 +161,13 @@ impl<'a> PickerLayout<'a> {
         let hint_y = button.area.y + button.area.h + gap + hint.area.h / 2.0;
         let hint = hint.centered_on((center_x, hint_y));
 
-        let error = error.map(|text| {
-            let available = button.area.y - gap;
-            let line = LINE * scale;
-            let max_lines = (((available - PAD_Y * scale) / line).floor() as usize).max(1);
-
-            let label = Label::new(text, scale, max_chars, Color::BLACK).limited_to(max_lines);
-            let centre_y = button.area.y - gap - label.area.h / 2.0;
-            label.centered_on((center_x, centre_y))
-        });
-
-        Self {
-            button,
-            hint,
-            error,
-        }
+        Self { button, hint }
     }
 
     pub fn draw(&self, canvas: &mut Canvas<Window>) -> Result<(), sdl3::Error> {
         self.button.draw(canvas)?;
 
         self.hint.draw(canvas)?;
-
-        if let Some(ref error_label) = self.error {
-            error_label.draw(canvas)?;
-        }
 
         Ok(())
     }

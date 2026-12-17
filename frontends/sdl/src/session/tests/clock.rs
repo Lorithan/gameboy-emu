@@ -17,10 +17,10 @@ use gameboy_emu::memory::{Cartridge, ClockFooter, ClockRegisters, ClockState};
 
 use super::super::Session;
 
-struct ScratchDirectory(PathBuf);
+pub(super) struct ScratchDirectory(PathBuf);
 
 impl ScratchDirectory {
-    fn create() -> Self {
+    pub(super) fn create() -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         loop {
             let path = std::env::temp_dir().join(format!(
@@ -36,11 +36,11 @@ impl ScratchDirectory {
         }
     }
 
-    fn rom(&self) -> PathBuf {
+    pub(super) fn rom(&self) -> PathBuf {
         self.0.join("game.gb")
     }
 
-    fn save(&self) -> PathBuf {
+    pub(super) fn save(&self) -> PathBuf {
         self.0.join("game.sav")
     }
 }
@@ -67,11 +67,11 @@ fn cartridge(cartridge_type: u8, ram_code: u8) -> Cartridge {
 }
 
 /// MBC3+TIMER+RAM+BATTERY with 8 KiB of RAM.
-fn clock_cartridge() -> Cartridge {
+pub(super) fn clock_cartridge() -> Cartridge {
     cartridge(0x10, 0x02)
 }
 
-const RAM_LEN: usize = 0x2000;
+pub(super) const RAM_LEN: usize = 0x2000;
 
 fn unix_now() -> u64 {
     SystemTime::now()

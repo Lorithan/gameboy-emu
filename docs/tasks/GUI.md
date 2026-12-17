@@ -551,3 +551,33 @@ Found before proposing:
   - **Making room (9):** removing the newest Info; removing the oldest notice of any kind; an Info waiting; an Info removing an Error; an Error removing the oldest Error; waiting Errors shown last first, an update late, or one per update; new notices at the top.
   - **Waiting (5):** an Error from a waiting source queued again or sent to the back; an Info keeping its source's waiting Error; an Info removing an Info while an Error waits; a new Error jumping the wait.
   - **The outbox (4):** `take_notices` keeping them; the save error not handed over, from the Game source, or an Info.
+
+## G1 result (2026-12-16, [#122](https://github.com/Lorithan/gameboy-emu/issues/122))
+
+The user implemented G1 with hints on the queue's `push` (a ladder: same source, room, something waiting, make room) and a walkthrough of the egui drawing. Review rounds fixed: `shown` reading the clock (stamping moved to `update(now)`); `push`'s first version (replacements moved to the bottom, an Info could not replace an Error, no limit and no wait); an Info from a waiting Error's source returning instead of dropping the Error; "emulation stopped" logged twice; PAUSED's `RichText` never added to the `Ui`; the notices' wrap width passed in pixels rather than points; the old hand-drawn PAUSED and notice code left commented out.
+
+**Checked:**
+- fmt and strict Clippy clean in debug and release; **1,147 passed, 0 failed, 104 ignored** in debug and release (the reference's 1,146 plus one theme test for the red Errors); all twenty fixture scripts pass.
+- **Manual checklist** (release; items 1-5, 7, 8 and 9 driven by the assistant with injected keys, a click and screenshots; 6, the pad in 4 and 5, and 150% in 8 by the user):
+  1. ✅ Six Ctrl+= steps show one notice at the bottom centre; it is there 0.8 s after the last and gone at 2.0 s. One log line per step.
+  2. ✅ A broken `settings.toml` and a save of the wrong size: both Errors stacked in arrival order, there at 1.5 s and 4.0 s, gone at 6.5 s; each logged once at error.
+  3. ✅ Errors carry an "Error:" prefix and a red fill that differs from the Info fill in lightness, in both themes (screenshots).
+  4. ✅ With the menu open, a volume notice draws over the backdrop; clicking it does nothing and the menu stays open; Down moves focus. (user) The mouse and pad work on the menu.
+  5. ✅ On the picker, a file that is not a ROM gives an Error notice and no error line. (user) Connecting a pad shows its Info.
+  6. ✅ (user) Unplugging the audio device shows "audio device lost"; plugging it back replaces it with "audio device restored".
+  7. ✅ Ctrl+P shows PAUSED centred in the theme's colours; the menu opened over it is readable; Ctrl+P again removes it; the menu alone shows no PAUSED.
+  8. ✅ Fullscreen (2560×1440): a long load error wraps at 1,536 px (60%) at the bottom centre. (user) The same at 150% display scale.
+  9. ✅ Six launches: no egui lines, nothing logged twice, each ends with `exited normally`. The user's `settings.toml` was restored and compared.
+
+**Outcomes and departures:**
+- **`Notice` and the queue live in `notices.rs`**, with private fields and accessors; `Notice`, `NoticeKind` and `NoticeSource` are re-exported `pub` from the crate root (the frontend is a binary in practice, and `pub(crate)` made Clippy flag `NoticeKind` as used only by tests).
+- **The queue is one `Vec<(Notice, Option<Instant>)>`**: the first three are shown, the rest are waiting Errors; the time is stamped by the first `update` that shows the notice.
+- **Errors are red** (2026-12-16, the user's request; decision 8 left the look to the user). `theme::error_colors(dark)` gives a deep red fill with the lightest DMG text in light mode and a light red fill with the darkest DMG text in dark mode, so an Error stands apart from an Info in lightness as well as hue (4.70:1 and 5.38:1; the text is 4.70:1 and 5.38:1 on its fill). The user tried the reverse (dark red in dark mode) and returned to this after seeing it fail the lightness test at 1.28:1. A new test pins both floors.
+- **Info boxes are as wide as the wrap width** (`vertical_centered` gives each frame the full width), and **PAUSED uses `.heading()`**, smaller than the 20 pt body text. Both are looks the user may tune later.
+- **`Application::report_error` became `report_log_error`**, since it only ever carries the log file's failure.
+
+**Known limits, accepted:**
+- Replacement by source can hide a notice for good (it is still logged): changing games when the old game's save fails and the new game's save cannot be read shows only the second `Save` Error; a pad that fails to open has its Error replaced by another pad's "connected" Info.
+- A comment in `Session::update` (session.rs, at the audio-restored notice) still names the removed `show_notice`.
+
+**Next:** G2a, the settings menu ([#123](https://github.com/Lorithan/gameboy-emu/issues/123)), in the agreed order, unless the user takes G5 ([#136](https://github.com/Lorithan/gameboy-emu/issues/136)) first.
