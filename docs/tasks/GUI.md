@@ -607,7 +607,7 @@ Found before proposing:
 
 **Next:** the G2a test contract.
 
-## G2a test contract (proposed 2026-12-16, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
+## G2a test contract (agreed 2026-12-16, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
 
 **Names the tests use:**
 - `settings::SettingChange`, with `Volume(u8)`, `Muted(bool)`, `Fullscreen(bool)` and `Theme(Theme)`, `Copy` and `PartialEq`.
@@ -648,3 +648,5 @@ Found before proposing:
   - **Routing (3):** Escape still toggling while the GUI is up; the theme event ignored; every unknown event sent to the application.
   - **The pages (7):** no Settings item in a game; Settings after Back to picker; `back` saying false; going back focusing nothing; reopening keeping the page; the page opening unfocused; Opening the page reported as a choice.
   - **The controls (8):** the Back item doing nothing; a slider step not saved; a slider step of 1; mute giving its old value; Mute and Fullscreen swapped; the theme buttons reordered; a theme button not saved; the slider reporting a change every frame.
+
+**Agreed by the user on 2026-12-16.** Next: the user implements G2a; at review the assistant wires `mod changes;`, `mod menu;` and the routing test changes.
