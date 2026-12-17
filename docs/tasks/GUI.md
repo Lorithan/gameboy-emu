@@ -95,7 +95,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
 
 1. **GUI library: egui 0.38 with our own glue** on the existing `Canvas`, with `default_fonts`, pinned exactly. egui-sdl3 is not used.
 2. **Scope and slices:** a new foundation slice, G0 ([#133](https://github.com/Lorithan/gameboy-emu/issues/133)), and the settings menu split into G2a ([#123](https://github.com/Lorithan/gameboy-emu/issues/123)) and G2b, the remap screen ([#134](https://github.com/Lorithan/gameboy-emu/issues/134)).
-   - **Out of M8, as candidates for later:** palettes, scale options, recent games, hotkey rebinding.
+   - **Out of M8, as candidates for later:** palettes, scale options, recent games, hotkey rebinding. *(Palettes came back as G5 on 2026-12-15 and the window scale as G6 on 2026-12-16, both at the user's request.)*
    - **Stays in `settings.toml` only:** unknown keys, which are still preserved.
 3. **Escape opens the menu**, and closes it again. While running, it no longer returns straight to the picker; "Back to library" is a menu item. Escape stays reserved.
 4. **Gamepads drive the GUI:**
@@ -133,7 +133,7 @@ These are proposals, open to the user's changes within the agreed behaviour.
 
 The details each slice still needs, such as the source keys for decision 5, the header check, the depth limit and any symlink rule for decision 6, the exact pad chord timing for decision 4, and colours and placement, are settled in that slice's decisions before its contract.
 
-## Slices (milestone #9, re-split 2026-12-12; G4 added 2026-12-13, G5 2026-12-15)
+## Slices (milestone #9, re-split 2026-12-12; G4 added 2026-12-13, G5 2026-12-15, G6 2026-12-16)
 
 | Slice | Scope | Evidence |
 | --- | --- | --- |
@@ -144,8 +144,9 @@ The details each slice still needs, such as the source keys for decision 5, the 
 | **G3 library** [#124](https://github.com/Lorithan/gameboy-emu/issues/124) | Folder choice saved in `settings.toml`; the scan; the list as the home screen; launching (decision 6) | Pure tests of the scan with generated files, not ROMs (which files, their order, greyed entries and reasons, subfolders, a missing folder); manual checklist |
 | **G2b remap screen** [#134](https://github.com/Lorithan/gameboy-emu/issues/134) | Capture, cancel, moving a bound control, refusing reserved keys, saving, rebuilding `Input` (decision 8) | Pure tests of applying a capture to `Bindings`; manual checklist |
 | **G5 green game palette** [#136](https://github.com/Lorithan/gameboy-emu/issues/136) (added 2026-12-15) | A `palette` key choosing grey or the DMG greens for the game image (proposed) | Pure tests of both palettes, the frame written through each, and the key; manual check of both palettes |
+| **G6 window scale** [#137](https://github.com/Lorithan/gameboy-emu/issues/137) (added 2026-12-16) | A `scale` key and a settings-page row sizing the window to whole multiples of 160×144 that fit the display (proposed) | Pure tests of the multiples that fit and of the key; manual check at 100% and 150% display scale, in and out of fullscreen |
 
-Order: G4 → G0 → G1 → G2a → G3 → G2b (G4 first, agreed 2026-12-13). G5 was added after G0 on 2026-12-15; its place in the order is the user's choice. Each slice runs every check before it is complete: formatting, strict Clippy, the tests in debug and release, the twenty fixture scripts and its manual checklist.
+Order: G4 → G0 → G1 → G2a → G3 → G2b (G4 first, agreed 2026-12-13). G5 was added after G0 on 2026-12-15 and G6 after G2a on 2026-12-16; their places in the order are the user's choice. Each slice runs every check before it is complete: formatting, strict Clippy, the tests in debug and release, the twenty fixture scripts and its manual checklist.
 
 ## G4 decisions (agreed 2026-12-13, [#135](https://github.com/Lorithan/gameboy-emu/issues/135))
 
@@ -581,3 +582,27 @@ The user implemented G1 with hints on the queue's `push` (a ladder: same source,
 - A comment in `Session::update` (session.rs, at the audio-restored notice) still names the removed `show_notice`.
 
 **Next:** G2a, the settings menu ([#123](https://github.com/Lorithan/gameboy-emu/issues/123)), in the agreed order, unless the user takes G5 ([#136](https://github.com/Lorithan/gameboy-emu/issues/136)) first.
+
+## G2a decisions (agreed 2026-12-16, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
+
+The user accepted every proposal, and on decision 8 chose the hotkeys acting on the picker ("we should have been doing it from the start"). The user also asked for a window-scale option, added as G6 ([#137](https://github.com/Lorithan/gameboy-emu/issues/137)).
+
+Found before proposing:
+- The volume and mute hotkeys do nothing on the picker (A9's rule).
+- `Settings` has `step_volume` and `toggle_mute`, which return the notice text, and the `fullscreen` and `theme` fields; `Application::toggle_fullscreen` saves and notifies on failure.
+- An egui horizontal slider with focus takes Left and Right, and Up and Down still move focus, so the pad's D-pad (sent as arrow keys) adjusts it with no extra code.
+- The theme is read only at launch. SDL 3.4 sends `SDL_EVENT_SYSTEM_THEME_CHANGED`; sdl3 0.22.1 has no variant for it, so it arrives as `Event::Unknown { type_: 264 }`.
+
+1. **Scope:** volume, mute, fullscreen and theme. Remapping stays in G2b, the palette row comes with G5, the window scale with G6; "Open log folder" stays a later candidate.
+2. **Where:** a **Settings** item in the menu: Resume, Settings, Back to picker, Quit in a game; Settings, Quit on the picker. It shows the settings page in the same box, with **Back** at the bottom. Escape and East go back one level, to the main menu with Settings focused; Guide closes the whole menu. Opening the page focuses its first control.
+3. **Controls:** volume is a horizontal slider, 0-100 in steps of 5, shown as a percentage (Left and Right step by 5; the mouse drags it); Mute and Fullscreen are checkboxes; Theme is three buttons in a row (System, Light, Dark) with the current one highlighted, not a dropdown.
+4. **One path:** the GUI returns a change value (volume, muted, fullscreen, theme), and `Application` applies it through the same code as the hotkeys. Moving the volume unmutes, as the hotkeys do.
+5. **Saving:** each change is applied at once and saved once: on a click for checkboxes and theme buttons, on each keyboard or pad step, and when a mouse drag ends (the sound follows the drag live).
+6. **Notices:** changes made in the menu give no Info notice, since the page shows the value; errors still do (fullscreen failing, settings not saved). Hotkeys keep their notices. A hotkey pressed while the page is open shows in its controls, since the page reads `Settings` every frame.
+7. **Theme:** applied at once. With System, a Windows light or dark change while running is followed, through the SDL event above.
+8. **The picker:** the settings page works there, and **the volume and mute hotkeys act on the picker too** (reversing A9's rule), with their notices and a save.
+9. **Evidence:** pure tests of the `Settings` side (setting the volume clamps and rounds to steps of 5 and unmutes; mute and theme are set; a change and its hotkey leave `Settings` alike), of the page's back navigation if it is a small state type, and of the picker hotkeys; the look and the pad on a manual checklist.
+
+**Out of G2a:** remapping (G2b), the palette (G5), the window scale (G6), hotkey rebinding (M8 decision 7).
+
+**Next:** the G2a test contract.
