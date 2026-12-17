@@ -606,3 +606,45 @@ Found before proposing:
 **Out of G2a:** remapping (G2b), the palette (G5), the window scale (G6), hotkey rebinding (M8 decision 7).
 
 **Next:** the G2a test contract.
+
+## G2a test contract (proposed 2026-12-16, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
+
+**Names the tests use:**
+- `settings::SettingChange`, with `Volume(u8)`, `Muted(bool)`, `Fullscreen(bool)` and `Theme(Theme)`, `Copy` and `PartialEq`.
+- `Settings::apply(&mut self, SettingChange)`: the one path for a change (decision 4). `Application` calls it after the window call for fullscreen, and after `Gui` takes the new theme.
+- `MenuChoice::Setting { change: SettingChange, save: bool }`: `save` is false only while the volume slider is dragged (decision 5).
+- `Gui::run` gains a last argument, `settings: &Settings`, which the page reads every frame (decision 6).
+- `Gui::back(&mut self) -> bool`: goes back one page and says whether it did. On the main page it does nothing and says false, so `Application` closes the menu. `Route::Back` now calls it first.
+
+**Pinned:**
+- **The volume** is clamped to `MAX_VOLUME`, then rounded to the **nearest** step of 5 (2 gives 0, 3 gives 5, 98 gives 100), and unmutes. Each change touches only its own setting.
+- **The main page:** Resume, Settings, Back to picker, Quit in a game; Settings, Quit on the picker. Opening and leaving the settings page give the application nothing.
+- **The settings page,** top to bottom: the volume slider (focused on opening), Mute, Fullscreen, the System, Light and Dark buttons in one row, and Back. A key step on the slider, a checkbox and a theme button each give a change with `save: true`.
+- **Going back** focuses Settings; reopening the menu starts on the main page with the first item focused.
+- **Routing:** Escape gives `Route::Back` while the GUI is up (East and Start already do), and `Route::Menu` otherwise. `Event::Unknown` whose type is `SDL_EVENT_SYSTEM_THEME_CHANGED` gives `Route::App` in both states; any other unknown event is ignored.
+
+**Tests** (20 new, 1 amended):
+- `frontends/sdl/src/settings/tests/changes.rs` (7, committed, unwired: `mod changes;` goes in `settings/tests.rs`): the volume sets and unmutes, is clamped, rounds to the nearest 5; mute keeps the volume; each change touches only its own setting; a menu volume change and a mute change match the hotkeys' results.
+- `frontends/sdl/src/gui/tests/menu.rs` (11, committed, unwired: `mod menu;` goes in `gui/tests.rs`). These drive egui itself, one key and one frame at a time: the main page on opening; Settings second in a game and first on the picker; the other items unchanged; going back focuses Settings; the Back item; reopening starts on the main page; the slider focused and a step saved; each checkbox gives the opposite value; each theme button gives its theme. The helper clears each frame's `textures_delta`, since there is no painter.
+- `routing/tests.rs`, applied at wiring: `escape_toggles_the_menu_in_both_states` becomes `escape_opens_the_menu_and_goes_back_while_it_is_up`; new `the_system_theme_event_goes_to_the_application_in_both_states` and `other_unknown_events_are_ignored`.
+
+**Not unit-tested** (in `Application`, which needs SDL): the hotkeys acting on the picker, the fullscreen window call, applying the theme, following the system theme, saving once per change, and no Info notices from the menu. These are on the checklist.
+
+**Manual checklist after the implementation** (release; the user's `settings.toml` backed up and restored):
+1. Escape in a game shows Resume, Settings, Back to picker, Quit; on the picker, Settings and Quit. Settings opens the page with the slider focused, showing the current volume.
+2. Left and Right (keys, D-pad, stick) step the volume by 5; the sound follows; `settings.toml` changes with each step; no notice.
+3. Dragging the slider with the mouse changes the sound live, and `settings.toml` is written once, when the button is released.
+4. Mute and Fullscreen work with the mouse, keys and pad; fullscreen switches at once and the page stays usable.
+5. The theme buttons switch the theme at once, the current one highlighted, and it is saved. With System, switching Windows between light and dark while running follows it.
+6. Escape or East on the page goes back to the main menu with Settings focused; again closes the menu; Guide closes it from the page.
+7. On the picker, Ctrl+= / Ctrl+- and Ctrl+M show their notices and are saved. With the page open, a hotkey's change shows in the controls.
+8. A read-only `settings.toml`: a change on the page gives one "could not save settings" Error.
+9. The log has no egui warnings, and nothing is logged twice.
+
+**Validation** (a throwaway reference in a scratch worktree on `4a60069`, with its own build folder, 2026-12-16):
+- **The reference passes all 20 new tests and the amended one:** **1,167 passed with 104 ignored** in debug and release (1,147 + 20). fmt and strict Clippy are clean in both. The new tests passed 10 runs in debug and 5 in release.
+- **27 of 27 deliberate breaks fail at least one test:**
+  - **`apply` (9):** no clamp; no rounding; rounding down; a volume keeping mute; mute zeroing the volume; mute inverted; fullscreen ignored; theme ignored; a theme change touching fullscreen (first survived, because the test started windowed; it now starts in fullscreen).
+  - **Routing (3):** Escape still toggling while the GUI is up; the theme event ignored; every unknown event sent to the application.
+  - **The pages (7):** no Settings item in a game; Settings after Back to picker; `back` saying false; going back focusing nothing; reopening keeping the page; the page opening unfocused; Opening the page reported as a choice.
+  - **The controls (8):** the Back item doing nothing; a slider step not saved; a slider step of 1; mute giving its old value; Mute and Fullscreen swapped; the theme buttons reordered; a theme button not saved; the slider reporting a change every frame.
