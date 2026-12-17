@@ -595,7 +595,7 @@ Found before proposing:
 
 1. **Scope:** volume, mute, fullscreen and theme. Remapping stays in G2b, the palette row comes with G5, the window scale with G6; "Open log folder" stays a later candidate.
 2. **Where:** a **Settings** item in the menu: Resume, Settings, Back to picker, Quit in a game; Settings, Quit on the picker. It shows the settings page in the same box, with **Back** at the bottom. Escape and East go back one level, to the main menu with Settings focused; Guide closes the whole menu. Opening the page focuses its first control.
-3. **Controls** ([amended](#g2a-amendment-fine-volume-a-number-box-and-pad-repeat-proposed-2026-12-16-123): steps of 1 and a number box): volume is a horizontal slider, 0-100 in steps of 5, shown as a percentage (Left and Right step by 5; the mouse drags it); Mute and Fullscreen are checkboxes; Theme is three buttons in a row (System, Light, Dark) with the current one highlighted, not a dropdown.
+3. **Controls** ([amended](#g2a-amendment-fine-volume-a-number-box-and-pad-repeat-agreed-2026-12-17-123): steps of 1 and a number box): volume is a horizontal slider, 0-100 in steps of 5, shown as a percentage (Left and Right step by 5; the mouse drags it); Mute and Fullscreen are checkboxes; Theme is three buttons in a row (System, Light, Dark) with the current one highlighted, not a dropdown.
 4. **One path:** the GUI returns a change value (volume, muted, fullscreen, theme), and `Application` applies it through the same code as the hotkeys. Moving the volume unmutes, as the hotkeys do.
 5. **Saving:** each change is applied at once and saved once: on a click for checkboxes and theme buttons, on each keyboard or pad step, and when a mouse drag ends (the sound follows the drag live).
 6. **Notices:** changes made in the menu give no Info notice, since the page shows the value; errors still do (fullscreen failing, settings not saved). Hotkeys keep their notices. A hotkey pressed while the page is open shows in its controls, since the page reads `Settings` every frame.
@@ -651,7 +651,7 @@ Found before proposing:
 
 **Agreed by the user on 2026-12-16,** then amended the same day (below).
 
-## G2a amendment: fine volume, a number box and pad repeat (proposed 2026-12-16, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
+## G2a amendment: fine volume, a number box and pad repeat (agreed 2026-12-17, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
 
 The user asked for a slider in steps of 1, a number box for typing a volume, and, since a pad has no key repeat, repeats for a held D-pad or stick direction in G2a.
 
@@ -702,4 +702,4 @@ The user asked for a slider in steps of 1, a number box for typing a volume, and
   - **Repeat (12):** a 400 ms delay; 20 a second; the rate following the frames; bursts after a stall; repeating one frame early; any release stopping it; releases ignored; `clear` ignored; the same press not restarting; a new direction keeping the old timing; every key repeating; `next_due` unknown.
   - **Retired** with the rounding: "no rounding", "rounds down" and "a slider step of 1".
 
-**Next:** the user agrees the amendment or asks for changes. At review the assistant wires `mod changes;`, `mod menu;`, the routing test changes; `repeat.rs` carries its own `mod tests;`.
+**Agreed by the user on 2026-12-17.** Next: the user implements G2a. At review the assistant wires `mod changes;`, `mod menu;`, the routing test changes; `repeat.rs` carries its own `mod tests;`.
