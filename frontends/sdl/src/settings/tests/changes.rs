@@ -4,8 +4,9 @@
 //! `Settings::apply(SettingChange)` is the one path for a change: the
 //! settings page returns a `SettingChange`, and `Application` applies it
 //! (after the window call, for fullscreen). A volume is clamped to
-//! `MAX_VOLUME`, rounded to the nearest step of 5, and unmutes, as a volume
-//! hotkey does. Every change touches only its own setting.
+//! `MAX_VOLUME` and otherwise kept as it is (decision 3, amended: steps of
+//! 1), and unmutes, as a volume hotkey does. Every change touches only its
+//! own setting.
 
 use super::super::{SettingChange, Settings, Theme};
 use super::settings;
@@ -30,21 +31,11 @@ fn a_volume_above_the_maximum_is_clamped() {
 }
 
 #[test]
-fn a_volume_change_rounds_to_the_nearest_step_of_five() {
-    for (asked, set) in [
-        (0, 0),
-        (2, 0),
-        (3, 5),
-        (52, 50),
-        (53, 55),
-        (55, 55),
-        (97, 95),
-        (98, 100),
-        (100, 100),
-    ] {
+fn a_volume_change_keeps_any_volume_up_to_the_maximum() {
+    for volume in [0, 1, 2, 3, 37, 52, 98, 99, 100] {
         let mut s = settings(50, false);
-        s.apply(SettingChange::Volume(asked));
-        assert_eq!(s.volume, set, "asked for {asked}");
+        s.apply(SettingChange::Volume(volume));
+        assert_eq!(s.volume, volume);
     }
 }
 

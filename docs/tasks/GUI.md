@@ -595,7 +595,7 @@ Found before proposing:
 
 1. **Scope:** volume, mute, fullscreen and theme. Remapping stays in G2b, the palette row comes with G5, the window scale with G6; "Open log folder" stays a later candidate.
 2. **Where:** a **Settings** item in the menu: Resume, Settings, Back to picker, Quit in a game; Settings, Quit on the picker. It shows the settings page in the same box, with **Back** at the bottom. Escape and East go back one level, to the main menu with Settings focused; Guide closes the whole menu. Opening the page focuses its first control.
-3. **Controls:** volume is a horizontal slider, 0-100 in steps of 5, shown as a percentage (Left and Right step by 5; the mouse drags it); Mute and Fullscreen are checkboxes; Theme is three buttons in a row (System, Light, Dark) with the current one highlighted, not a dropdown.
+3. **Controls** ([amended](#g2a-amendment-fine-volume-a-number-box-and-pad-repeat-proposed-2026-12-16-123): steps of 1 and a number box): volume is a horizontal slider, 0-100 in steps of 5, shown as a percentage (Left and Right step by 5; the mouse drags it); Mute and Fullscreen are checkboxes; Theme is three buttons in a row (System, Light, Dark) with the current one highlighted, not a dropdown.
 4. **One path:** the GUI returns a change value (volume, muted, fullscreen, theme), and `Application` applies it through the same code as the hotkeys. Moving the volume unmutes, as the hotkeys do.
 5. **Saving:** each change is applied at once and saved once: on a click for checkboxes and theme buttons, on each keyboard or pad step, and when a mouse drag ends (the sound follows the drag live).
 6. **Notices:** changes made in the menu give no Info notice, since the page shows the value; errors still do (fullscreen failing, settings not saved). Hotkeys keep their notices. A hotkey pressed while the page is open shows in its controls, since the page reads `Settings` every frame.
@@ -649,4 +649,57 @@ Found before proposing:
   - **The pages (7):** no Settings item in a game; Settings after Back to picker; `back` saying false; going back focusing nothing; reopening keeping the page; the page opening unfocused; Opening the page reported as a choice.
   - **The controls (8):** the Back item doing nothing; a slider step not saved; a slider step of 1; mute giving its old value; Mute and Fullscreen swapped; the theme buttons reordered; a theme button not saved; the slider reporting a change every frame.
 
-**Agreed by the user on 2026-12-16.** Next: the user implements G2a; at review the assistant wires `mod changes;`, `mod menu;` and the routing test changes.
+**Agreed by the user on 2026-12-16,** then amended the same day (below).
+
+## G2a amendment: fine volume, a number box and pad repeat (proposed 2026-12-16, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
+
+The user asked for a slider in steps of 1, a number box for typing a volume, and, since a pad has no key repeat, repeats for a held D-pad or stick direction in G2a.
+
+**Decisions** (the user's choices on 2026-12-16):
+- **3, amended:** the slider steps by 1, for keys, D-pad, stick and mouse alike. A number box beside it shows the volume as a percentage and takes a typed volume. The hotkeys keep stepping to multiples of 5 (a volume of 37 steps to 40 or 35).
+- **5, amended:** a typed volume is saved once, on Enter or on leaving the box. Escape (or East) while typing cancels the edit and stays on the page.
+- **10, new: pad repeat.** A held D-pad or stick direction repeats in the GUI after 500 ms, then 30 times a second, like Windows' keyboard defaults. Releasing it, pressing another direction (which starts its own delay), or closing the menu stops it. Face buttons never repeat. Keyboard keys keep SDL's own repeat, which already reaches egui.
+- **11, new: text input.** While the GUI is up, SDL's text events reach egui. SDL text input is on only while a text field has focus. Backspace, Delete, Home and End reach egui.
+
+**Found while building the reference** (hints, not requirements):
+- egui's `Context::egui_wants_keyboard_input` is true whenever any widget has focus; `text_edit_focused` says whether a text field has it.
+- On Escape, egui clears the focus, and a `DragValue` whose edit loses focus with Escape pressed discards the typed text. So `back` can cancel an edit by giving egui an Escape key.
+- A `Slider`'s own value box is awkward: in the frame the box gains or loses focus, the slider returns the box's `Response`, so `request_focus` on it focuses the box. A separate `DragValue` beside a `show_value(false)` slider avoids this. `update_while_editing(false)` keeps typed text from changing the volume until it is committed.
+- egui's directional focus takes Up from Mute into the box (it is nearer than the slider), and a focused `DragValue` takes Up and Down to nudge its value, so a pad could be stuck there. The box has to refuse focus that arrives other than from the slider (Tab) or a click.
+- The event loop waits up to 50 ms, too long for 30 repeats a second: ask egui for a repaint when the next repeat is due.
+- `ui.data_mut` holds egui's memory lock, so calling `response.has_focus()` inside it deadlocks.
+
+**Names the new tests use:**
+- `repeat::KeyRepeat` (a new frontend module, `crate::repeat`): `new()`, `press(key: egui::Key, now: Instant)`, `release(key)`, `clear()`, `due(now) -> Option<egui::Key>` (at most one repeat a call) and `next_due() -> Option<Instant>`; the constants `REPEAT_DELAY` and `REPEAT_INTERVAL`. `Gui` keeps one, feeds it the pad's and stick's presses and releases, sends each due repeat to egui as a key press with `repeat: true`, and clears it when the menu closes.
+- `Event::TextInput` gives `Route::Gui` while the GUI is up, and is ignored otherwise.
+- The number box needs no new names; the tests reach it with Tab from the slider.
+
+**Pinned, replacing the volume rules above:**
+- **The volume** is clamped to `MAX_VOLUME` and otherwise kept exactly; it unmutes.
+- **The slider** steps by 1 (50 gives 51 or 49; 99 gives 100). Up from Mute returns to the slider.
+- **The box:** Tab from the slider focuses it with its text selected. A typed volume gives one change with `save: true` on Enter or on leaving the box, and nothing while typing; above 100 gives 100. `Gui::back` while typing cancels the edit and returns true; the volume and the page are unchanged. Text that is not a number, or no text, gives nothing. Backspace, Delete, Home and End edit the text.
+- **Repeat:** the first repeat comes `REPEAT_DELAY` (500 ms) after the press, then one every `REPEAT_INTERVAL` (1/30 s), each measured from when the last was due, so the rate does not depend on the frame rate. After a stall the next comes one interval later, not in a burst. Releasing the held direction or `clear` stops it; releasing another key does not. Pressing a direction, even the held one, starts the delay again. Only the four arrow keys repeat.
+
+**Tests** (now 41 new and 1 amended):
+- `settings/tests/changes.rs` (7): the rounding test becomes `a_volume_change_keeps_any_volume_up_to_the_maximum`.
+- `gui/tests/menu.rs` (18): the slider-step cases move to steps of 1, and 7 are new: `up_from_mute_returns_to_the_slider`, `a_typed_volume_is_saved_once_on_enter`, `a_typed_volume_above_the_maximum_gives_the_maximum`, `leaving_the_box_saves_the_typed_volume`, `escape_while_typing_cancels_the_edit_and_stays_on_the_page`, `text_that_is_not_a_number_saves_nothing`, `backspace_delete_home_and_end_edit_the_typed_volume`.
+- `repeat/tests.rs` (13, committed, unwired: `repeat.rs` ends with `#[cfg(test)] mod tests;`): the delay and rate, nothing before a press, the first repeat, one per interval, the rate at frame times of 1-25 ms, a stall, releasing, releasing another key, `clear`, another direction, the same direction again, other keys, and `next_due`.
+- `routing/tests.rs`, applied at wiring: also `text_goes_to_the_gui_only_while_it_is_up`.
+
+**Not unit-tested** (on the checklist): `Gui`'s use of `KeyRepeat`, which reads the clock; turning SDL text input on and off; the repaint timing; a mouse click into the box.
+
+**Checklist changes:**
+- Item 2 becomes: Left and Right (keys, D-pad, stick) step the volume by 1; holding any of them repeats after half a second, about 30 a second, and stops on release; the sound follows and each step is saved, with no notice. Holding Down on the pad also moves through the menu items.
+- 10. The number box: clicking it or Tab from the slider selects its text; typing a volume and pressing Enter, or clicking away, sets and saves it once; above 100 gives 100; Escape or East while typing restores the old value and stays on the page; Up from Mute and Down from the slider never enter it; dragging the box saves once, on release.
+- 11. Holding a D-pad direction while closing the menu with Guide: reopening it, nothing repeats. Typing letters in a game after using the box does nothing unexpected.
+
+**Validation** (the same scratch worktree, 2026-12-16):
+- **The reference passes all 41 new tests and the amended one: 1,188 passed with 104 ignored** in debug and release (1,167 + 21). fmt and strict Clippy are clean in both. The menu, repeat, routing and settings tests passed 10 runs in debug and 5 in release.
+- **51 of 51 deliberate breaks fail at least one test:** the 20 earlier breaks that still apply, and 31 new:
+  - **The volume (5):** no clamp; rounding to 5; a volume keeping mute; a volume change not saved; a slider step of 5.
+  - **The box (11):** the slider reporting every frame; Up from Mute entering the box; the box unreachable; saving while typing; the box not clamped; Escape leaving mid-edit; Escape not cancelling; text dropped by `Gui`; no Backspace, Delete, Home or End (4).
+  - **Routing (2):** text not routed; text routed with the GUI down.
+  - **Repeat (12):** a 400 ms delay; 20 a second; the rate following the frames; bursts after a stall; repeating one frame early; any release stopping it; releases ignored; `clear` ignored; the same press not restarting; a new direction keeping the old timing; every key repeating; `next_due` unknown.
+  - **Retired** with the rounding: "no rounding", "rounds down" and "a slider step of 1".
+
+**Next:** the user agrees the amendment or asks for changes. At review the assistant wires `mod changes;`, `mod menu;`, the routing test changes; `repeat.rs` carries its own `mod tests;`.
