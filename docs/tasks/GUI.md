@@ -737,7 +737,7 @@ The user implemented G2a with the amendment, asking for help along the way: `Gui
 
 **Next:** G3, the library ([#124](https://github.com/Lorithan/gameboy-emu/issues/124)), in the agreed order, unless the user takes G6 ([#137](https://github.com/Lorithan/gameboy-emu/issues/137)) or G5 ([#136](https://github.com/Lorithan/gameboy-emu/issues/136)) first.
 
-## G5 decisions (proposed 2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
+## G5 decisions (agreed 2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
 
 A player asked for the original Game Boy's green screen. Today the game image is always grey: `display::shade_rgba` maps the four shades to white, #AAAAAA, #555555 and black, and the GUI's theme already uses the four DMG greens.
 
@@ -754,6 +754,7 @@ A player asked for the original Game Boy's green screen. Today the game image is
 7. **The bars:** the clear colour around the game image is the palette's darkest shade: black for grey (as now) and #0F380F for green.
 8. **The settings page:** a "Palette" label and two buttons in a row, Grey and Green, below Theme and above Back. They look and behave like the theme buttons: the current one highlighted, a change applied at once and saved once, no notice.
 9. **No hotkey.** The palette is changed rarely, and M8 decision 7 keeps the hotkeys fixed.
+10. **Game Boy Color, if it comes:** the palette applies only to original Game Boy games; colour games bring their own colours. Colourising original games as the Color does would be a later palette option. It needs the core to report each pixel's layer, which `Frame` does not today.
 
 **Out of G5:** more palettes (Pocket, custom colours), a palette per game, colourising by layer (background, window, sprites), and a hotkey.
 
@@ -767,5 +768,5 @@ A player asked for the original Game Boy's green screen. Today the game image is
 
 A manual check covers both palettes in a game, switching behind the open menu, the bars in a wide window, the setting surviving a restart, and the unknown-value notice.
 
-**Next:** the user agrees or amends these; then the assistant writes the test contract.
+**Agreed by the user on 2026-12-18,** with decision 10 added at their question about Game Boy Color. Next: the assistant writes the G5 test contract.
 
