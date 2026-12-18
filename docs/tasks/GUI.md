@@ -736,3 +736,36 @@ The user implemented G2a with the amendment, asking for help along the way: `Gui
 - The volume cannot be heard while it is changed in the menu, since the menu pauses the game.
 
 **Next:** G3, the library ([#124](https://github.com/Lorithan/gameboy-emu/issues/124)), in the agreed order, unless the user takes G6 ([#137](https://github.com/Lorithan/gameboy-emu/issues/137)) or G5 ([#136](https://github.com/Lorithan/gameboy-emu/issues/136)) first.
+
+## G5 decisions (proposed 2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
+
+A player asked for the original Game Boy's green screen. Today the game image is always grey: `display::shade_rgba` maps the four shades to white, #AAAAAA, #555555 and black, and the GUI's theme already uses the four DMG greens.
+
+1. **Scope:** a choice between two palettes for the game image, grey and green, in `settings.toml` and on the settings page. Only the game image and the bars around it change. The GUI, the picker and the PAUSED label keep the theme.
+2. **The key:** `palette = "grey" | "green"`, default `"grey"`, so the game looks as it does in 0.1.0 until the player chooses. `"gray"` is also accepted when read and is written back as `"grey"`. An unknown value gives `"grey"` with a notice naming it (`palette: "blue" is not "grey" or "green"; using "grey"`) and keeps the other settings, as the theme key does.
+3. **The greens:** the GUI's four, lightest first: #9BBC0F, #8BAC0F, #306230, #0F380F. The grey palette keeps its current values.
+4. **One definition of the greens:** `display` owns both palettes' colours. `theme` builds its `DMG` table from the green ones, so the GUI and the game can't drift apart. The theme's colours stay exactly as they are; the existing theme tests pin them.
+5. **Who owns what:**
+   - `settings`: an `enum Palette { Grey, Green }`, as `Theme` is (`Copy`, `PartialEq`, `Debug`, `Default` = `Grey`, written lower-case), the `Settings::palette` field, and a `SettingChange::Palette` applied through `Settings::apply`.
+   - `display`: the colour of a shade in a palette, and writing a frame through a palette.
+   - `Session`: writes the frame with the palette it is given.
+   - `Application`: hands `settings.palette` to the session and uses the palette for the bars.
+6. **Changing it while paused:** the menu pauses the game, so no new frame arrives to show the change. The session therefore rewrites the image when the palette differs from the one it last wrote, as well as when a new frame completes. The change shows at once, behind the menu.
+7. **The bars:** the clear colour around the game image is the palette's darkest shade: black for grey (as now) and #0F380F for green.
+8. **The settings page:** a "Palette" label and two buttons in a row, Grey and Green, below Theme and above Back. They look and behave like the theme buttons: the current one highlighted, a change applied at once and saved once, no notice.
+9. **No hotkey.** The palette is changed rarely, and M8 decision 7 keeps the hotkeys fixed.
+
+**Out of G5:** more palettes (Pocket, custom colours), a palette per game, colourising by layer (background, window, sprites), and a hotkey.
+
+**Evidence (proposed):** pure tests of:
+- each shade's colour in both palettes;
+- a frame with all four shades written through each palette;
+- the theme still giving its current colours from the shared greens;
+- the key: the default, also when missing; each value; `"gray"`; the round trip; an unknown value;
+- `apply` with a palette change;
+- the page: each palette button gives its palette and is saved, and the buttons' place in the focus order.
+
+A manual check covers both palettes in a game, switching behind the open menu, the bars in a wide window, the setting surviving a restart, and the unknown-value notice.
+
+**Next:** the user agrees or amends these; then the assistant writes the test contract.
+
