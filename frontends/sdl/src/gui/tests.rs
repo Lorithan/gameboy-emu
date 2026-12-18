@@ -57,3 +57,5 @@ fn the_stick_moves_focus() {
         assert_eq!(stick_key(direction), key, "{direction:?}");
     }
 }
+
+mod menu;

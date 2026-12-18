@@ -37,6 +37,10 @@ pub fn route(event: &Sdl3Event, gui_up: bool) -> Route {
             repeat: true,
             ..
         } => Route::Ignore,
+        Sdl3Event::KeyDown {
+            scancode: Some(Scancode::Escape),
+            ..
+        } if gui_up => Route::Back,
         Sdl3Event::GamepadButtonDown {
             button: Button::Guide,
             ..
@@ -71,6 +75,12 @@ pub fn route(event: &Sdl3Event, gui_up: bool) -> Route {
         | Sdl3Event::MouseMotion { .. }
         | Sdl3Event::MouseWheel { .. }
         | Sdl3Event::MouseButtonUp { .. } => Route::Screen,
+        Sdl3Event::TextInput { .. } if gui_up => Route::Gui,
+        Sdl3Event::Unknown { type_, .. }
+            if *type_ == sdl3::sys::events::SDL_EVENT_SYSTEM_THEME_CHANGED.0 =>
+        {
+            Route::App
+        }
         _ => Route::Ignore,
     }
 }

@@ -211,15 +211,12 @@ fn hotkeys_apply_in_both_states() {
     }
 }
 
+/// Amended for #123 G2a (decision 2): while the menu is up, Escape goes
+/// back one page, as East and Start do; on the main page that closes it.
 #[test]
-fn escape_toggles_the_menu_in_both_states() {
-    for gui_up in BOTH {
-        assert_eq!(
-            route(&press(Scancode::Escape), gui_up),
-            Route::Menu,
-            "gui up: {gui_up}"
-        );
-    }
+fn escape_opens_the_menu_and_goes_back_while_it_is_up() {
+    assert_eq!(route(&press(Scancode::Escape), false), Route::Menu);
+    assert_eq!(route(&press(Scancode::Escape), true), Route::Back);
 }
 
 #[test]
@@ -376,4 +373,44 @@ fn clearing_forgets_every_reason() {
         reasons.add(PauseReason::Menu),
         "a cleared set pauses again on the next reason"
     );
+}
+
+fn unknown(type_: u32) -> Event {
+    Event::Unknown {
+        timestamp: 0,
+        type_,
+    }
+}
+
+/// #123 G2a (decision 7): SDL's system theme event, which sdl3 0.22.1 has no
+/// variant for, reaches the application so "system" can follow it.
+#[test]
+fn the_system_theme_event_goes_to_the_application_in_both_states() {
+    let event = unknown(sdl3::sys::events::SDL_EVENT_SYSTEM_THEME_CHANGED.0);
+    for gui_up in BOTH {
+        assert_eq!(route(&event, gui_up), Route::App, "gui up: {gui_up}");
+    }
+}
+
+#[test]
+fn other_unknown_events_are_ignored() {
+    let theme = sdl3::sys::events::SDL_EVENT_SYSTEM_THEME_CHANGED.0;
+    for type_ in [theme - 1, theme + 1, 0x8000] {
+        for gui_up in BOTH {
+            assert_eq!(route(&unknown(type_), gui_up), Route::Ignore, "{type_:#x}");
+        }
+    }
+}
+
+/// #123 G2a (decision 11): typed text reaches egui for the volume box while
+/// the GUI is up; with it down there is nothing to type into.
+#[test]
+fn text_goes_to_the_gui_only_while_it_is_up() {
+    let event = Event::TextInput {
+        timestamp: 0,
+        window_id: 1,
+        text: "37".to_owned(),
+    };
+    assert_eq!(route(&event, true), Route::Gui);
+    assert_eq!(route(&event, false), Route::Ignore);
 }

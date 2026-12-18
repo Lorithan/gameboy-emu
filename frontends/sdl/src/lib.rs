@@ -45,6 +45,7 @@ mod layout;
 mod logging;
 mod notices;
 mod pacing;
+mod repeat;
 mod routing;
 mod saves;
 mod session;
@@ -369,7 +370,8 @@ impl Application {
             self.gui.set_ppp(self.canvas.window().display_scale());
             let notices = self.notice_queue.shown().collect();
             let paused = self.pauses.contains(PauseReason::Player) && in_game;
-            let (mut output, choice) = self.gui.run(size, in_game, paused, notices);
+            let (mut output, choice) = self.gui.run(size, in_game, paused, notices, &self.settings);
+            self.set_text_input();
             let repaint = output
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
@@ -388,6 +390,27 @@ impl Application {
             match choice {
                 Some(MenuChoice::Resume) => self.set_menu(false),
                 Some(MenuChoice::ToPicker) => self.set_screen(Screen::Picker),
+                Some(MenuChoice::Setting { change, save }) => {
+                    match change {
+                        settings::SettingChange::Volume(_) => self.settings.apply(change),
+                        settings::SettingChange::Muted(_) => self.settings.apply(change),
+                        settings::SettingChange::Fullscreen(fullscreen) => {
+                            if fullscreen != self.settings.fullscreen
+                                && self.set_fullscreen(fullscreen)
+                            {
+                                self.settings.apply(change);
+                            }
+                        }
+                        settings::SettingChange::Theme(theme) => {
+                            self.gui
+                                .set_theme(theme.is_dark(sdl3::VideoSubsystem::get_system_theme()));
+                            self.settings.apply(change);
+                        }
+                    }
+                    if save {
+                        self.save_settings();
+                    }
+                }
                 Some(MenuChoice::Quit) => break 'running,
                 None => {}
             }
@@ -467,6 +490,16 @@ impl Application {
                         None
                     }
                 }
+                Sdl3Event::Unknown { type_, .. }
+                    if type_ == sdl3::sys::events::SDL_EVENT_SYSTEM_THEME_CHANGED.0 =>
+                {
+                    self.gui.set_theme(
+                        self.settings
+                            .theme
+                            .is_dark(sdl3::VideoSubsystem::get_system_theme()),
+                    );
+                    None
+                }
                 _ => None,
             },
             Route::Hotkey(hotkey) => self.handle_hotkeys(hotkey),
@@ -475,7 +508,9 @@ impl Application {
                 None
             }
             Route::Back => {
-                self.set_menu(false);
+                if !self.gui.back() {
+                    self.set_menu(false);
+                }
                 None
             }
             Route::Gui => {
@@ -572,10 +607,6 @@ impl Application {
             Hotkey::VolumeUp => self.step_volume(true),
             Hotkey::VolumeDown => self.step_volume(false),
             Hotkey::ToggleMute => {
-                if let Screen::Picker = self.screen {
-                    return None;
-                }
-
                 let message = self.settings.toggle_mute();
                 self.notify(Notice::new_info(NoticeSource::Volume, message));
                 self.save_settings();
@@ -623,28 +654,41 @@ impl Application {
     }
 
     fn step_volume(&mut self, up: bool) {
-        if let Screen::Picker = self.screen {
-            return;
-        }
         let message = self.settings.step_volume(up);
         self.notify(Notice::new_info(NoticeSource::Volume, message));
         self.save_settings();
     }
 
     fn toggle_fullscreen(&mut self) {
-        if let Err(e) = self
-            .canvas
-            .window_mut()
-            .set_fullscreen(!self.settings.fullscreen)
-        {
+        if self.set_fullscreen(!self.settings.fullscreen) {
+            self.settings.fullscreen.toggle();
+            self.save_settings();
+        }
+    }
+
+    fn set_fullscreen(&mut self, fullscreen: bool) -> bool {
+        if let Err(e) = self.canvas.window_mut().set_fullscreen(fullscreen) {
             self.notify(Notice::new_error(
                 NoticeSource::Fullscreen,
                 format!("error toggling fullscreen: {e}"),
             ));
-            return;
+            false
+        } else {
+            true
         }
-        self.settings.fullscreen.toggle();
-        self.save_settings();
+    }
+
+    fn set_text_input(&mut self) {
+        let window = self.canvas.window();
+        let text_input = window.subsystem().text_input();
+        let wanted = self.gui.wants_text();
+        if wanted != text_input.is_active(window) {
+            if wanted {
+                text_input.start(window);
+            } else {
+                text_input.stop(window);
+            }
+        }
     }
 
     fn draw(

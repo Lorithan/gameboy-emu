@@ -13,13 +13,18 @@ use sdl3::{
 
 use crate::{
     Notice, NoticeKind, Sdl3Event,
+    audio::MAX_VOLUME,
     input::{StickChange, StickDirection},
+    repeat::KeyRepeat,
+    settings::{ALL_THEMES, SettingChange, Settings},
     theme::{error_colors, visuals},
 };
 
 pub type GuiTextures<'a> = HashMap<egui::TextureId, Texture<'a>>;
 
 const BACKDROP: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0x0F, 0x38, 0x0F, 160);
+/// The menu box's width, the same on every page so it does not jump.
+const MENU_WIDTH: f32 = 280.0;
 
 pub fn pad_key(button: Button) -> Option<egui::Key> {
     match button {
@@ -50,6 +55,10 @@ fn egui_key(scancode: Scancode) -> Option<egui::Key> {
         Scancode::Return | Scancode::KpEnter => Some(egui::Key::Enter),
         Scancode::Space => Some(egui::Key::Space),
         Scancode::Tab => Some(egui::Key::Tab),
+        Scancode::Backspace => Some(egui::Key::Backspace),
+        Scancode::Delete => Some(egui::Key::Delete),
+        Scancode::Home => Some(egui::Key::Home),
+        Scancode::End => Some(egui::Key::End),
         _ => None,
     }
 }
@@ -78,7 +87,27 @@ fn egui_button(button: MouseButton) -> Option<egui::PointerButton> {
 pub enum MenuChoice {
     Resume,
     ToPicker,
+    Setting { change: SettingChange, save: bool },
     Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Main,
+    Setting,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PageAction {
+    Choice(MenuChoice),
+    Open(Page),
+    Back,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    First,
+    Settings,
 }
 
 pub struct Gui {
@@ -86,8 +115,9 @@ pub struct Gui {
     pending: Vec<egui::Event>,
     ppp: f32,
     start: Instant,
-    menu: bool,
-    focus_first: bool,
+    menu: Option<Page>,
+    focus: Option<Focus>,
+    repeat: KeyRepeat,
 }
 
 impl Gui {
@@ -101,8 +131,9 @@ impl Gui {
             pending: Vec::new(),
             ppp,
             start: Instant::now(),
-            menu: false,
-            focus_first: false,
+            menu: None,
+            focus: None,
+            repeat: KeyRepeat::new(),
         }
     }
 
@@ -112,7 +143,17 @@ impl Gui {
         in_game: bool,
         paused: bool,
         shown: Vec<&Notice>,
+        settings: &Settings,
     ) -> (egui::FullOutput, Option<MenuChoice>) {
+        if let Some(key) = self.repeat.due(Instant::now()) {
+            self.pending.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -128,17 +169,38 @@ impl Gui {
             .native_pixels_per_point = Some(self.ppp);
 
         let show_menu = self.menu;
-        let focus_first = std::mem::take(&mut self.focus_first);
+        let focus = std::mem::take(&mut self.focus);
         let mut choice = None;
+        let mut page_action = None;
         let output = self.ctx.run_ui(raw, |ui| {
-            if show_menu {
-                choice = menu(ui, in_game, focus_first);
-            }
+            page_action = match show_menu {
+                Some(Page::Main) => menu(ui, in_game, focus),
+                Some(Page::Setting) => settings_menu(ui, focus.is_some(), settings),
+                None => None,
+            };
             if paused {
                 paused_label(ui);
             }
             notices(ui, shown.clone(), w as f32 / self.ppp);
+
+            if let Some(due) = self.repeat.next_due() {
+                self.ctx
+                    .request_repaint_after(due.saturating_duration_since(Instant::now()));
+            }
         });
+
+        match page_action {
+            Some(PageAction::Open(page)) => {
+                self.menu = Some(page);
+                self.focus = Some(Focus::First);
+            }
+            Some(PageAction::Choice(menu_choice)) => choice = Some(menu_choice),
+            Some(PageAction::Back) => {
+                self.back();
+            }
+            None => {}
+        }
+
         (output, choice)
     }
 
@@ -148,14 +210,46 @@ impl Gui {
     }
 
     pub fn menu_open(&self) -> bool {
-        self.menu
+        self.menu.is_some()
     }
 
     pub fn set_menu(&mut self, open: bool) {
-        if open && !self.menu {
-            self.focus_first = true;
+        if open && self.menu.is_none() {
+            self.focus = Some(Focus::First);
+            self.menu = Some(Page::Main);
+        } else if !open {
+            self.menu = None;
+            self.repeat.clear();
         }
-        self.menu = open;
+    }
+
+    pub fn back(&mut self) -> bool {
+        if self.ctx.text_edit_focused() {
+            self.pending.push(egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            return true;
+        }
+
+        if self.menu == Some(Page::Setting) {
+            self.menu = Some(Page::Main);
+            self.focus = Some(Focus::Settings);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn set_theme(&mut self, dark: bool) {
+        self.ctx.set_visuals(visuals(dark));
+    }
+
+    pub fn wants_text(&self) -> bool {
+        self.ctx.text_edit_focused()
     }
 
     fn key(&mut self, key: egui::Key, pressed: bool, repeat: bool, modifiers: egui::Modifiers) {
@@ -171,7 +265,7 @@ impl Gui {
     pub fn push(&mut self, event: &Sdl3Event) {
         let ppp = self.ppp;
 
-        match *event {
+        match event {
             Sdl3Event::MouseMotion { x, y, .. } => {
                 self.pending
                     .push(egui::Event::PointerMoved(egui::pos2(x / ppp, y / ppp)));
@@ -182,7 +276,7 @@ impl Gui {
             | Sdl3Event::MouseButtonUp {
                 mouse_btn, x, y, ..
             } => {
-                if let Some(button) = egui_button(mouse_btn) {
+                if let Some(button) = egui_button(*mouse_btn) {
                     self.pending.push(egui::Event::PointerButton {
                         pos: egui::pos2(x / ppp, y / ppp),
                         button,
@@ -194,14 +288,14 @@ impl Gui {
             Sdl3Event::MouseWheel {
                 x, y, direction, ..
             } => {
-                let flip = if direction == MouseWheelDirection::Flipped {
+                let flip = if *direction == MouseWheelDirection::Flipped {
                     -1.0
                 } else {
                     1.0
                 };
                 self.pending.push(egui::Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(x, y) * flip,
+                    delta: egui::vec2(*x, *y) * flip,
                     phase: egui::TouchPhase::Move,
                     source: egui::MouseWheelSource::Wheel,
                     modifiers: egui::Modifiers::NONE,
@@ -213,8 +307,8 @@ impl Gui {
                 repeat,
                 ..
             } => {
-                if let Some(key) = egui_key(scancode) {
-                    self.key(key, true, repeat, egui_modifiers(keymod));
+                if let Some(key) = egui_key(*scancode) {
+                    self.key(key, true, *repeat, egui_modifiers(*keymod));
                 }
             }
             Sdl3Event::KeyUp {
@@ -222,19 +316,25 @@ impl Gui {
                 keymod,
                 ..
             } => {
-                if let Some(key) = egui_key(scancode) {
-                    self.key(key, false, false, egui_modifiers(keymod));
+                if let Some(key) = egui_key(*scancode) {
+                    self.key(key, false, false, egui_modifiers(*keymod));
                 }
             }
             Sdl3Event::GamepadButtonDown { button, .. } => {
-                if let Some(key) = pad_key(button) {
+                if let Some(key) = pad_key(*button) {
+                    self.repeat.press(key, Instant::now());
                     self.key(key, true, false, egui::Modifiers::NONE);
                 }
             }
             Sdl3Event::GamepadButtonUp { button, .. } => {
-                if let Some(key) = pad_key(button) {
+                if let Some(key) = pad_key(*button) {
+                    self.repeat.release(key);
+
                     self.key(key, false, false, egui::Modifiers::NONE);
                 }
+            }
+            Sdl3Event::TextInput { text, .. } => {
+                self.pending.push(egui::Event::Text(text.clone()));
             }
             _ => {}
         }
@@ -242,10 +342,14 @@ impl Gui {
 
     pub fn push_stick(&mut self, change: StickChange) {
         if let Some(direction) = change.released {
-            self.key(stick_key(direction), false, false, egui::Modifiers::NONE);
+            let key = stick_key(direction);
+            self.repeat.release(key);
+            self.key(key, false, false, egui::Modifiers::NONE);
         }
         if let Some(direction) = change.pressed {
-            self.key(stick_key(direction), true, false, egui::Modifiers::NONE);
+            let key = stick_key(direction);
+            self.repeat.press(key, Instant::now());
+            self.key(key, true, false, egui::Modifiers::NONE);
         }
     }
 
@@ -353,20 +457,23 @@ pub fn paint(
     Ok(())
 }
 
-fn menu(ui: &mut egui::Ui, in_game: bool, focus_first: bool) -> Option<MenuChoice> {
+fn menu(ui: &mut egui::Ui, in_game: bool, focus: Option<Focus>) -> Option<PageAction> {
     let mut choice = None;
     egui::Modal::new(egui::Id::unique("menu"))
         .backdrop_color(BACKDROP)
         .frame(egui::Frame::popup(ui.style()).inner_margin(24.0))
         .show(ui.ctx(), |ui| {
-            ui.set_width(220.0);
+            ui.set_width(MENU_WIDTH);
             ui.vertical_centered_justified(|ui| {
                 let mut items = Vec::new();
                 if in_game {
-                    items.push(("Resume", MenuChoice::Resume));
-                    items.push(("Back to picker", MenuChoice::ToPicker));
+                    items.push(("Resume", PageAction::Choice(MenuChoice::Resume)));
+                    items.push(("Settings", PageAction::Open(Page::Setting)));
+                    items.push(("Back to picker", PageAction::Choice(MenuChoice::ToPicker)));
+                } else {
+                    items.push(("Settings", PageAction::Open(Page::Setting)));
                 }
-                items.push(("Quit", MenuChoice::Quit));
+                items.push(("Quit", PageAction::Choice(MenuChoice::Quit)));
 
                 // A click outside the box clears egui's focus; give it back to
                 // the first item so the arrows and the pad keep working.
@@ -374,7 +481,12 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus_first: bool) -> Option<MenuChoic
 
                 for (i, (label, item)) in items.into_iter().enumerate() {
                     let response = ui.button(label);
-                    if i == 0 && (focus_first || nothing_focused) {
+                    let wanted = match focus {
+                        Some(Focus::First) => i == 0,
+                        Some(Focus::Settings) => item == PageAction::Open(Page::Setting),
+                        None => nothing_focused && i == 0,
+                    };
+                    if wanted {
                         response.request_focus();
                     }
                     if response.clicked() {
@@ -385,6 +497,149 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus_first: bool) -> Option<MenuChoic
         });
 
     choice
+}
+
+fn settings_menu(ui: &mut egui::Ui, focus_first: bool, settings: &Settings) -> Option<PageAction> {
+    let mut choice = None;
+
+    let mut volume = settings.volume;
+    let mut muted = settings.muted;
+    let mut fullscreen = settings.fullscreen;
+    egui::Modal::new(egui::Id::unique("menu"))
+        .backdrop_color(BACKDROP)
+        .frame(egui::Frame::popup(ui.style()).inner_margin(24.0))
+        .show(ui.ctx(), |ui| {
+            ui.set_width(MENU_WIDTH);
+            // A click outside the box clears egui's focus; give it back to
+            // the slider so the arrows and the pad keep working.
+            let nothing_focused = ui.ctx().memory(|memory| memory.focused().is_none());
+
+            ui.label("Volume");
+            let (slider, number) = ui
+                .horizontal(|ui| {
+                    // The box is sized for the widest volume, "100%", so the
+                    // menu keeps its width whatever the volume. The slider is
+                    // as tall as the box, so their middles line up, and takes
+                    // the width the box leaves.
+                    let widest = egui::WidgetText::from("100%").into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Extend),
+                        f32::INFINITY,
+                        ui.style().drag_value_text_style.clone(),
+                    );
+                    let padding = ui.spacing().button_padding;
+                    let box_size = widest.size() + 2.0 * padding;
+                    let slider_width =
+                        ui.available_width() - box_size.x - ui.spacing().item_spacing.x;
+
+                    let slider = ui
+                        .scope(|ui| {
+                            ui.spacing_mut().slider_width = slider_width;
+                            // The rail is painted in the inactive fill, which
+                            // is the window's own colour in the dark theme.
+                            let rail = ui.visuals().selection.bg_fill;
+                            let window = ui.visuals().window_fill;
+                            let widgets = &mut ui.visuals_mut().widgets;
+                            widgets.inactive.bg_fill = rail;
+                            // The handle is outlined with the foreground
+                            // stroke, not the focus ring: when focused, give
+                            // it the ring around a hollow middle.
+                            widgets.active.fg_stroke = widgets.active.bg_stroke;
+                            widgets.active.bg_fill = window;
+                            ui.add_sized(
+                                [slider_width, box_size.y],
+                                egui::Slider::new(&mut volume, 0..=MAX_VOLUME)
+                                    .step_by(1.0)
+                                    .show_value(false),
+                            )
+                        })
+                        .inner;
+                    let number = ui.add_sized(
+                        box_size,
+                        egui::DragValue::new(&mut volume)
+                            .range(0..=MAX_VOLUME)
+                            .update_while_editing(false)
+                            .clip_text(true)
+                            .suffix("%"),
+                    );
+                    (slider, number)
+                })
+                .inner;
+
+            // The number box may only be entered from the slider (Tab) or by
+            // a click. egui's arrow navigation also lands in it (Up from Mute),
+            // and a focused box keeps Up and Down for itself, so a pad would
+            // be stuck there: focus that arrives any other way goes to the
+            // slider. The arrival shows a frame after the key, so whether the
+            // box may be entered is remembered from the last frame.
+            let allowed_id = egui::Id::unique("volume box allowed");
+            let allowed = ui
+                .data(|data| data.get_temp::<bool>(allowed_id))
+                .unwrap_or(false);
+            let entered_properly = number.clicked() || (number.has_focus() && allowed);
+            if focus_first || nothing_focused || (number.has_focus() && !entered_properly) {
+                slider.request_focus();
+            }
+            // Read the focus before `data_mut`: it holds egui's memory lock.
+            let allowed = slider.has_focus() || entered_properly;
+            ui.data_mut(|data| data.insert_temp(allowed_id, allowed));
+
+            for response in [&slider, &number] {
+                // A drag is heard live but saved once, when it ends.
+                if response.changed() {
+                    choice = setting(SettingChange::Volume(volume), !response.dragged());
+                } else if response.drag_stopped() {
+                    choice = setting(SettingChange::Volume(volume), true);
+                }
+            }
+
+            ui.add_space(8.0);
+            ui.scope(|ui| {
+                // A focused widget takes the theme's active colours, meant for
+                // a filled button: on a checkbox the filled box reads as
+                // ticked, and the label's text matches the window behind it.
+                // So a focused checkbox keeps its resting look, and only the
+                // focus ring shows that it has focus.
+                let widgets = &mut ui.visuals_mut().widgets;
+                let ring = widgets.active.bg_stroke;
+                widgets.active = widgets.inactive;
+                widgets.active.bg_stroke = ring;
+
+                if ui.checkbox(&mut muted, "Mute").changed() {
+                    choice = setting(SettingChange::Muted(muted), true);
+                }
+                if ui.checkbox(&mut fullscreen, "Fullscreen").changed() {
+                    choice = setting(SettingChange::Fullscreen(fullscreen), true);
+                }
+            });
+
+            ui.add_space(8.0);
+            ui.label("Theme");
+            ui.horizontal(|ui| {
+                // Three equal buttons across the full width.
+                let spacing = ui.spacing().item_spacing.x;
+                let width = (ui.available_width() - 2.0 * spacing) / 3.0;
+                for (theme, label) in ALL_THEMES {
+                    let button = egui::Button::selectable(settings.theme == theme, label)
+                        .min_size(egui::vec2(width, 0.0));
+                    if ui.add(button).clicked() {
+                        choice = setting(SettingChange::Theme(theme), true);
+                    }
+                }
+            });
+
+            ui.add_space(8.0);
+            ui.vertical_centered_justified(|ui| {
+                if ui.button("Back").clicked() {
+                    choice = Some(PageAction::Back);
+                }
+            });
+        });
+    choice
+}
+
+fn setting(change: SettingChange, save: bool) -> Option<PageAction> {
+    Some(PageAction::Choice(MenuChoice::Setting { change, save }))
 }
 
 fn paused_label(ui: &mut egui::Ui) {

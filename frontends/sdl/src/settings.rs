@@ -63,6 +63,12 @@ impl From<toml::de::Error> for ParseError {
     }
 }
 
+pub const ALL_THEMES: [(Theme, &str); 3] = [
+    (Theme::System, "System"),
+    (Theme::Light, "Light"),
+    (Theme::Dark, "Dark"),
+];
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -232,6 +238,26 @@ impl Settings {
             false => String::from("Sound on"),
         }
     }
+
+    pub fn apply(&mut self, change: SettingChange) {
+        match change {
+            SettingChange::Volume(volume) => {
+                self.muted = false;
+                self.volume = volume.min(MAX_VOLUME);
+            }
+            SettingChange::Muted(muted) => self.muted = muted,
+            SettingChange::Fullscreen(fullscreen) => self.fullscreen = fullscreen,
+            SettingChange::Theme(theme) => self.theme = theme,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingChange {
+    Volume(u8),
+    Muted(bool),
+    Fullscreen(bool),
+    Theme(Theme),
 }
 
 pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {

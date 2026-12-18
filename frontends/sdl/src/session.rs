@@ -297,8 +297,6 @@ impl Session {
                         audio.watch.restart(Instant::now());
                         audio.stats.cleared();
                         queued = 0;
-                        // Can't use self.show_notice because we can't borrow self mutably, while
-                        // borrowing self.audio mutable
                         self.notices.push(Notice::new_info(
                             NoticeSource::AudioDevice,
                             String::from("audio device restored"),

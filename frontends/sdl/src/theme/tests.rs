@@ -157,6 +157,25 @@ fn a_hovered_button_looks_different_from_a_resting_one() {
     }
 }
 
+/// A focused widget is outlined in a thick ring that stands out from the
+/// window (the 3:1 floor for non-text contrast) in both modes. The ring is
+/// drawn on a widget's edge, against the window, so it shows on every widget,
+/// including a selected button, whose fill is the selection's.
+#[test]
+fn the_focus_ring_is_thick_and_stands_out_from_the_window() {
+    for dark in BOTH {
+        let v = visuals(dark);
+        let ring = v.widgets.active.bg_stroke;
+        assert!(ring.width >= 2.5, "dark {dark}: {} wide", ring.width);
+        assert_readable(
+            ring.color,
+            v.window_fill,
+            3.0,
+            &format!("dark {dark}, ring"),
+        );
+    }
+}
+
 /// Error notices are red, but red alone fails red-green colour blindness, so
 /// in each mode the fill must also stand apart from an Info box's fill in
 /// lightness (the 3:1 floor for non-text contrast), and its text must be

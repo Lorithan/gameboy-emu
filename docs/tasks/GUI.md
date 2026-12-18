@@ -633,7 +633,7 @@ Found before proposing:
 **Manual checklist after the implementation** (release; the user's `settings.toml` backed up and restored):
 1. Escape in a game shows Resume, Settings, Back to picker, Quit; on the picker, Settings and Quit. Settings opens the page with the slider focused, showing the current volume.
 2. Left and Right (keys, D-pad, stick) step the volume by 5; the sound follows; `settings.toml` changes with each step; no notice.
-3. Dragging the slider with the mouse changes the sound live, and `settings.toml` is written once, when the button is released.
+3. Dragging the slider with the mouse moves the volume live, and `settings.toml` is written once, when the button is released. (Corrected 2026-12-18: this said the sound changes live, which cannot be heard, since the menu pauses emulation.)
 4. Mute and Fullscreen work with the mouse, keys and pad; fullscreen switches at once and the page stays usable.
 5. The theme buttons switch the theme at once, the current one highlighted, and it is saved. With System, switching Windows between light and dark while running follows it.
 6. Escape or East on the page goes back to the main menu with Settings focused; again closes the menu; Guide closes it from the page.
@@ -703,3 +703,36 @@ The user asked for a slider in steps of 1, a number box for typing a volume, and
   - **Retired** with the rounding: "no rounding", "rounds down" and "a slider step of 1".
 
 **Agreed by the user on 2026-12-17.** Next: the user implements G2a. At review the assistant wires `mod changes;`, `mod menu;`, the routing test changes; `repeat.rs` carries its own `mod tests;`.
+
+## G2a result (2026-12-18, [#123](https://github.com/Lorithan/gameboy-emu/issues/123))
+
+The user implemented G2a with the amendment, asking for help along the way: `Gui::menu` became `Option<Page>`; the assistant wrote the settings page's layout and focus guard at the user's request, fixed its looks (a fixed width, the slider lined up with the box, a visible rail in the dark theme, readable focused labels), added a 3 px focus ring and restructured `theme::visuals` into two tables (its output unchanged apart from the ring). Review rounds fixed: `KeyRepeat` assigning to a copy, firing one frame late, drifting with the frame rate, bursting after a stall and repeating any key; the stick not feeding the repeat; closing the menu not clearing it; the repaint request made after the pass, where egui drops it; going back focusing Resume rather than Settings; SDL text input never started; a failed fullscreen switch still recorded and saved, and the hotkey keeping its own copy of the window call.
+
+**Checked:**
+- fmt and strict Clippy clean in debug and release; **1,189 passed, 0 failed, 104 ignored** in debug and release (the reference's 1,188 plus the focus-ring theme test); the menu, repeat, routing and settings tests passed 5 further debug runs; all twenty fixture scripts pass.
+- **Manual checklist** (release; the assistant drove keys and the mouse with screenshots and a watcher counting saves; the pad, the hold repeat and the Windows theme by the user). The user's `settings.toml` was backed up and restored byte for byte.
+  1. ✅ The main page in a game and on the picker; Settings opens on the slider at the current volume.
+  2. ✅ Left and Right step by 1, one save each, no notice. (user) Holding a key, the D-pad or the stick repeats after half a second, fast, and stops on release; holding Down on the pad moves through the items.
+  3. ✅ A drag from 100 to 34 is saved once, on release. The checklist also asked to hear the sound change during the drag, which cannot be done: the menu pauses emulation, so nothing plays while the slider is visible (the item is corrected above).
+  4. ✅ Mute and Fullscreen with Space and with clicks, one save each; fullscreen switches at once and the page stays usable. (user) With South.
+  5. ✅ Each theme button, by click and by keys, switches at once, is highlighted and saved. (user) With System, switching Windows between light and dark is followed.
+  6. ✅ Escape on the page and the Back button return to the main page with Settings focused; Escape again closes the menu. (user) East the same; Guide closes the menu from the page.
+  7. ✅ On the picker Ctrl+-, Ctrl+= and Ctrl+M show their notices and are saved; with the page open Ctrl+- moves the slider and the box to 95%.
+  8. ✅ A read-only `settings.toml`: each of two changes gives one "could not save settings: Access is denied" Error.
+  9. ✅ No egui lines and nothing logged twice; the only notices come from the hotkeys.
+  10. ✅ Tab selects the box's text; typed digits save nothing until Enter, then once; 150 gives 100; Escape while typing keeps the old value and the page; Up from Mute and Down from the slider never enter the box; a click in, typing and clicking away saves once; dragging the box saves once; letters are ignored. (user) East while typing restores the old value and stays on the page.
+  11. ✅ Letters typed in a game after using the box only drive the game. (user) A D-pad direction held while closing with Guide does not repeat on reopening.
+
+**Outcomes and departures:**
+- **The page uses a separate `DragValue`** beside a `Slider` with `show_value(false)`: the slider's own value box shares its focus, so focus could not be given to the slider alone.
+- **A focus guard keeps egui's arrow navigation out of the box** (a focused box keeps Up and Down); it may be entered only from the slider or by a click, remembered across frames in egui's temporary data.
+- **`Gui` asks for focus with `Option<Focus>`** (`First` or `Settings`) for one frame, in place of the `focus_first` flag.
+- **`KeyRepeat` stores when the next repeat is due**; after a stall it counts from now.
+- **Focused widgets show a 3 px ring** (`FOCUS_RING_WIDTH`), at least 3:1 against the window in both themes; a focused checkbox keeps its resting fill and a focused slider handle is hollow.
+- **The menu box is 280 points wide on both pages.**
+
+**Known limits, accepted:**
+- A click that lands on no widget clears egui's focus and the guard returns it to the slider (the first item on the main page).
+- The volume cannot be heard while it is changed in the menu, since the menu pauses the game.
+
+**Next:** G3, the library ([#124](https://github.com/Lorithan/gameboy-emu/issues/124)), in the agreed order, unless the user takes G6 ([#137](https://github.com/Lorithan/gameboy-emu/issues/137)) or G5 ([#136](https://github.com/Lorithan/gameboy-emu/issues/136)) first.
