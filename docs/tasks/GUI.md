@@ -960,7 +960,7 @@ A manual check at 100% and 150% display scale covers:
 **Decision 3 stands.** The requested size is the pixel size divided by the pixel density. On Windows the density is 1; the division covers platforms where it isn't. The pure tests use density 1 for the measured case and 2 for the general one.
 
 
-## G6 test contract (proposed 2026-12-19, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
+## G6 test contract (agreed 2026-12-19, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
 
 **Names the tests pin:**
 - A new module, `scale` (`frontends/sdl/src/scale.rs`), with three pure functions:
@@ -1074,4 +1074,4 @@ A manual check at 100% and 150% display scale covers:
   - **The page (13):** no row; one button short; one extra; always up to 10; starting at 1×; a button not saved; the saved scale giving nothing; the window's current scale giving nothing; a button giving the next scale; a button giving a palette; the largest never set; the row above the palette row; the row below Back.
 - **What a first draft got wrong:** it pinned that Down from Grey lands on 2×. Run alone it landed on 3× every time, because egui chooses the narrow button nearest the wide one's middle. The contract now pins only that Down from a palette button lands in the row.
 
-**Proposed.** Next: the user agrees to the contract or asks for changes, including the fullscreen highlight rule; then the user implements G6.
+**Agreed by the user on 2026-12-19,** with the fullscreen highlight rule. Next: the user implements G6. At review the assistant connects the tests and applies the three amendments.
