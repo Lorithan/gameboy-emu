@@ -770,3 +770,66 @@ A manual check covers both palettes in a game, switching behind the open menu, t
 
 **Agreed by the user on 2026-12-18,** with decision 10 added at their question about Game Boy Color. Next: the assistant writes the G5 test contract.
 
+## G5 test contract (proposed 2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
+
+**Names the tests pin:**
+- `settings::Palette { Grey, Green }`: `Copy`, `PartialEq`, `Debug`, `Default` = `Grey`, written lower-case, `"gray"` read as `Grey`. Also the `Settings::palette` field and `SettingChange::Palette(Palette)`.
+- `display::shade_rgba(palette: Palette, shade: Shade) -> [u8; 4]` and `display::write_rgba32(frame: &Frame, palette: Palette, out: &mut [u8; RGBA_LEN])`. Both gain a palette argument.
+- `theme::DMG` keeps its name and order, darkest first.
+- `Session::take_frame(&mut self, palette: Palette, out: &mut [u8; RGBA_LEN]) -> bool`.
+
+**Hints:**
+- serde can accept a second spelling for a variant, and the theme key's parsing is the model for the notice.
+- A `const` table can be built from another `const` table through a `const fn`.
+- The session already remembers which frame it last wrote; the palette it last wrote can sit beside that.
+- The bars' colour is a shade like any other.
+
+**Behaviour pinned:**
+- Grey keeps 0.1.0's colours. Green is #9BBC0F, #8BAC0F, #306230 and #0F380F from White to Black. Both are opaque.
+- Writing a frame through a palette gives each pixel its shade's colour in that palette, and replaces every pixel of the buffer.
+- The theme's `DMG` equals the game's greens, darkest first.
+- The key:
+  - the default is grey, also when the key is missing;
+  - `"grey"`, `"green"` and `"gray"` are read;
+  - it round-trips and is written by name, and `"gray"` is written back as `"grey"`;
+  - an unknown value gives grey with a notice naming the key and the value, and keeps volume, mute, fullscreen and theme;
+  - an unknown palette and an unknown theme are both named.
+- `apply` with a palette change sets the palette and nothing else.
+- `take_frame` writes the first frame in the palette given. It doesn't write the same frame in the same palette again, and leaves the buffer untouched. While paused, a new palette rewrites the same frame, and so does a change back.
+- The page: below the theme buttons, Grey then Green in a row, then Back. Each palette button gives its palette and is saved, also when it is the current one. Up from Grey reaches the theme row's first button.
+
+**Tests** (17 new, 3 amended; committed unwired):
+- `display/tests/palette.rs` (4): green lightest first, grey unchanged, a frame through each palette, a second palette replacing every pixel.
+- `theme/tests/greens.rs` (1): the theme's greens are the game's.
+- `settings/tests/palette.rs` (7): the default, each value, the round trip, `"gray"` written back, an unknown value, an unknown palette and theme together, `apply`.
+- `session/tests/palette.rs` (3): the first frame in each palette, no rewrite of the same frame and palette, a new palette rewriting while paused.
+- `gui/tests/menu/palette.rs` (2): each palette button, and the row's place between the theme row and Back.
+
+**Applied at wiring:**
+- The `mod` lines in `display/tests.rs`, `theme/tests.rs`, `settings/tests.rs`, `session/tests.rs` and `gui/tests/menu.rs`.
+- Three amended tests:
+  - `display/tests.rs`: its three tests that call `shade_rgba` or `write_rgba32` pass `Palette::Grey`;
+  - `menu.rs`: `the_back_item_returns_to_the_main_page` reaches Back with five Downs instead of four.
+
+**Not unit-tested** (on the checklist): the bars' colour, `Application` applying a change, how the page looks, and the picker and the PAUSED label being unchanged.
+
+**Manual checklist after the implementation** (release; the user's `settings.toml` backed up and restored):
+1. With no `palette` key, a game is grey as in 0.1.0, with black bars.
+2. On the settings page, Green turns the game green behind the open menu at once, and the bars #0F380F. Grey turns it back. Each is saved, with no notice.
+3. After a restart the palette is kept; `palette = "gray"` in the file gives grey and is written back as `"grey"` on the next save.
+4. `palette = "blue"` gives grey and a notice naming it; the other settings are kept.
+5. The picker, the menu and PAUSED look the same in either palette, in both themes.
+6. The page's Palette row works with the mouse, the keys and the pad, and the page keeps its width.
+7. The log has no egui warnings and nothing twice.
+
+**Validation** (a throwaway reference in a scratch worktree on `fb760e5`, with its own build folder, 2026-12-18):
+- **The reference passes all 17 new tests and the 3 amended ones: 1,206 passed with 104 ignored** in debug and release (1,189 + 17). fmt and strict Clippy are clean in both. The new and menu tests passed 5 more runs in debug and 1 in release.
+- **30 of 30 deliberate breaks fail at least one test:**
+  - **The key and `apply` (12):** the default green, in the enum or in `Settings::default`; a missing key giving green; no `"gray"`; grey written as `"gray"`; an unknown value giving green; no notice; a notice without the value; the palette notice replacing the theme's; `apply` ignoring the palette; `apply` touching the theme; the palette never written.
+  - **The colours (7):** two greens swapped; a green one off; a grey changed; green not opaque; the palettes swapped; `write_rgba32` ignoring the palette; one pixel left grey.
+  - **The theme (2):** its own greens, one off; the greens taken lightest first.
+  - **The session (4):** a palette change not rewriting; writing every call; the palette not remembered; the session always writing grey.
+  - **The page (5):** no palette row; the buttons swapped; a button not saved; the current palette giving nothing; a palette button giving a theme change.
+
+**Next:** the user agrees or amends this contract; then the user implements G5.
+
