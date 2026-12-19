@@ -1166,3 +1166,57 @@ Three existing tests were amended: the `Menu` helper sets the largest scale and 
 9. No egui warnings in the log.
 
 **Noted, not changed:** SDL centres the drawable area, not the whole window, so the window sits half the title-bar difference above centre (11.5 pixels at 100%, 17 at 150%). The title bar stays on screen at 9×.
+
+## G3 decisions (proposed 2026-12-19, [#124](https://github.com/Lorithan/gameboy-emu/issues/124))
+
+Already agreed in M8 decision 6: `.gb` and `.gbc` files whose header passes the check; Game Boy Color-only and unsupported cartridges greyed out with the reason; the file name, not the header title; a case-insensitive sort; subfolders scanned; a missing folder giving a notice and the folder chooser; the folder saved in `settings.toml` and chosen with SDL's folder dialog; Ctrl+O and dropping a file kept as fallbacks. G0 decision 8: "Back to picker" becomes "Back to library".
+
+Found before proposing:
+- **The core already has the check, and no core change is needed.** `memory::Header::parse` is public and reads only the first 0x150 bytes. It refuses, in order: a file shorter than the header, a bad header checksum, unknown ROM or RAM size codes, a Game Boy Color-only flag (any 0x143 value with bit 7 set other than 0x80), then an unsupported cartridge type or an invalid type and size combination. The one check outside it, the file's length against the header's ROM size, is in `Cartridge::from_bytes`, which reads the whole file; the file's length from its metadata answers the same question.
+- The core does not check the Nintendo logo, and ROMs without it load (the boot ROM is skipped).
+- sdl3 0.22.1's `show_open_folder_dialog(default_location, allow_many, window, callback)` works like the file dialog but returns nothing: every failure arrives in the callback.
+- On Windows, std reports junctions as well as symbolic links as links, and `DirEntry::file_type` does not follow them. A walk that enters only `is_dir()` entries never enters a linked folder, so it cannot loop.
+- Since the G6 amendment the GUI's screen is 640×576 points at every whole scale, so the library has one size to lay out for.
+- The picker is still hand-drawn (`layout.rs`, `PickerLayout`): an "Open ROM" button, with Enter or O opening the file dialog. Routing treats only the menu as a GUI layer (`route(&event, gui.menu_open())`); the architecture names the library screen as one too.
+
+1. **Scope:** a `library` key, a library screen in egui that replaces the picker as the home screen, the scan, launching from the list, choosing the folder, rescanning and a missing folder.
+   **Out of G3:** recent games and favourites (M8 decision 2), search or type-ahead (no text entry), header titles, box art, archives (`.zip`), scanning in the background, and watching the folder for changes.
+2. **The key:** `library = "F:\\Games\\Game Boy"`, a string. A missing key means no folder. A value that is not a string gives no folder, with a notice naming it, and keeps the other settings (the `volume` rule). The path is saved as the dialog gives it. A folder whose path cannot be written as UTF-8 is used for the rest of the run, with an Error notice saying it won't be remembered.
+3. **What counts as a game:** the extension is `.gb` or `.gbc` in any case, and the first 0x150 bytes give a header with a correct checksum. A file that is too short or fails the checksum is not a Game Boy ROM, or is damaged, and is not listed. Every other matching file is listed. There is no logo check, since the core doesn't need the logo.
+4. **Greyed entries and their reasons,** in the player's words:
+   - a Game Boy Color-only flag: "Game Boy Color only";
+   - an unsupported cartridge type: "Unsupported cartridge (type 0x22)";
+   - an unknown ROM or RAM size code, or a type and size combination the core refuses: "Invalid cartridge header";
+   - a file length that is not the header's ROM size: "File size doesn't match its header";
+   - a file that could not be read (access denied, an I/O error): "Could not be read".
+
+   The reasons match what loading would refuse, so a playable entry loads. If a load fails anyway (the file changed after the scan), the usual Error notice is shown and the library stays. A greyed entry shows its reason in its row, takes no focus and does nothing when clicked.
+5. **Subfolders:**
+   - scanned up to **8 levels** below the chosen folder; deeper folders are left out;
+   - linked folders (symbolic links and junctions) are **not entered**, but the chosen folder may itself be one; linked files are read through;
+   - a subfolder that cannot be read is skipped, and each scan logs one warning with how many were skipped and the first;
+   - the scan stops after **10,000 entries** (files and folders), keeps what it found and shows an Info notice saying the folder is too large. That bounds a scan of a whole drive chosen by mistake.
+6. **The row:** the file name without its extension; below it, in dimmer text, the subfolder it is in relative to the library folder, when it is not at the top. Two files with the same name in the same folder (`Tetris.gb` and `Tetris.gbc`) look alike apart from a greyed reason, an accepted limit.
+7. **Order:** by the name shown, case-insensitively (Unicode lower case); ties by the subfolder, likewise, then by the extension, then by the exact path, so the order is total and repeatable. Greyed entries sort with the rest, not at the end. Numbers sort as text ("Game 10" before "Game 2"); natural number order is the alternative.
+8. **When the folder is scanned:** at launch when a folder is set (also with a ROM on the command line, so "Back to library" has a list); when a folder is chosen; on returning to the library from a game; and with a Rescan button. The scan runs on the main thread, and is logged at info with the folder, the counts (games, greyed, files skipped) and the time taken. If the manual check finds a noticeable pause, a background scan becomes a follow-up.
+9. **A missing folder:** if the folder is not found, is not a folder, or cannot be read when a scan starts, an Error notice (a new `Library` source) names the folder and why. The list is emptied, and the screen says the folder wasn't found and focuses "Choose folder…". The setting is kept, so plugging a drive back in and pressing Rescan, or relaunching, brings the list back. The OS dialog is not opened by itself: decision 6's "the folder chooser" is read as the focused button.
+10. **The screen,** in egui, replacing `PickerLayout` and `layout.rs`:
+    - **At the top:** the folder (shortened from the left with "…" if it doesn't fit), then "Choose folder…", "Rescan" and "Open file…" buttons.
+    - **Below:** a scrolling list of the rows, each as wide as the list.
+    - **With no folder set:** "Choose a folder with your Game Boy games", with "Choose folder…" focused and "Open file…" beside it.
+    - **With no games found:** "No games found in" and the folder, with the same buttons.
+    - **Focus:** on first showing, the first playable game, or "Choose folder…" when there is none. Returning from a game focuses that game and scrolls to it; a rescan keeps the focused game if it is still there.
+    - **Input:** the arrows, WASD, the D-pad and the stick move focus (with the existing pad repeat); Enter, Space and South launch; a click launches; the wheel scrolls. Escape and Guide open the menu (Settings, Quit). East does nothing here.
+    - Dropping a file and Ctrl+O still open a file from anywhere; Enter and O no longer open the file dialog by themselves.
+11. **Routing:** the library screen is a GUI layer, so its events go to egui (`route`'s `gui_up` is true on the library or with the menu open). Hotkeys still apply.
+12. **Choosing the folder:** SDL's folder dialog, starting in the current folder if there is one, under the Dialog pause reason like the file dialog, and never two dialogs at once. A chosen folder is saved once and scanned; Cancel changes nothing; a failure is an Error notice from the Dialog source. Only the library screen offers it, not the settings page.
+13. **The menu:** "Back to picker" becomes "Back to library", and the screen's name in the code follows (`Screen::Library`).
+14. **Evidence (proposed):**
+    - **Pure tests of the scan** in a temporary folder, with files generated by a test helper (a header with a correct checksum, sized to match), never ROMs: which files are listed and which are not; each greyed reason; subfolders and the depth limit; the entry limit; a linked folder not entered (a junction, if the test can make one without privileges); an unreadable file; the order, including ties; a missing folder, a file given as the folder.
+    - **The key:** missing, read, written, not a string.
+    - **The screen through egui,** with the menu tests' helper: a click and Enter launch a game, a greyed row doesn't; the three empty states and their focus; the buttons' choices; the focus on return.
+    - **Routing:** the library as a GUI layer, hotkeys still applying.
+    - `layout.rs`'s tests go with the module.
+    - **Manual checklist:** the folder dialog; the user's own library; a missing folder (a USB drive pulled out) and Rescan after plugging it back; a generated library of a few thousand files for the scan time, scrolling and CPU; the pad; 2× and fullscreen; the log lines.
+
+**Choices for the user** beyond accepting the recommendations above: natural number order (7); the limits of 8 levels and 10,000 entries (5); rescanning on every return to the library (8); and a missing folder focusing the button rather than opening the dialog (9).
