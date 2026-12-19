@@ -898,7 +898,7 @@ The user first used a different argument order and then switched to the contract
 
 **Next:** G3, the library ([#124](https://github.com/Lorithan/gameboy-emu/issues/124)), in the agreed order, unless the user takes G6 ([#137](https://github.com/Lorithan/gameboy-emu/issues/137)) first.
 
-## G6 decisions (proposed 2026-12-18, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
+## G6 decisions (agreed 2026-12-18, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
 
 The window always opens at 640×576, four times the Game Boy's 160×144. A window resized by hand letterboxes the game, because the image is drawn at the largest whole scale that fits (F2). G6 lets the player pick a whole multiple, so the window is sharp with no bars, in one step. It reverses M8 decision 2's exclusion of scale options for the window size only.
 
@@ -932,5 +932,5 @@ A manual check at 100% and 150% display scale covers:
 - a hand resize;
 - a saved scale too large for the display.
 
-**Next:** the user agrees or amends these; then the display-scale trial (decision 3) and the test contract.
+**Agreed by the user on 2026-12-18,** as proposed. Next: the display-scale trial (decision 3), then the test contract.
 
