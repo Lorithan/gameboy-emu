@@ -833,3 +833,32 @@ A manual check covers both palettes in a game, switching behind the open menu, t
 
 **Agreed by the user on 2026-12-18.** Next: the user implements G5. At review the assistant applies the wiring and the three amended tests.
 
+## G5 amendment: notices stand apart from a green game (agreed 2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
+
+At review, the user found that the menu and the notices blend into a game drawn in green. Screenshots showed the menu box is still clear, because the backdrop dims the game and the box has a shadow. Notices have neither. A light-theme Info notice is filled with #9BBC0F, the game's lightest shade, so only its thin outline marks it. A dark-theme notice sinks the same way into a dark scene. The user chose a thicker outline and a shadow.
+
+- **11, new: notices stand apart.** Every notice has a 3-point outline and the theme's popup shadow, as the menu box has. An Info notice keeps the window's fill and text. Its outline is the DMG shade at the other end: the darkest in the light theme, the lightest in the dark theme. An Error keeps its colours, with its outline at the new width. Each outline is at least 3:1 against its fill, so the fill or the outline contrasts with whatever the game shows. The menu box is unchanged.
+
+**Names:** `theme::info_colors(dark: bool) -> (Color32, Color32, Color32)` (fill, text, outline), as `theme::error_colors` gives for an Error, and `gui::notice_style` taking its colours from the two.
+
+**Tests** (5 new, committed unwired):
+- `theme/tests/notices.rs` (3), wired with `mod notices;` at the end of `theme/tests.rs`: the Info fill and text are the window's; the Info outline is the other end's shade; every outline is at least 3:1 against its fill.
+- `gui/tests/notice_frame.rs` (2), wired with `mod notice_frame;` at the end of `gui/tests.rs`: each frame's fill, outline and text come from the theme; each has an outline at least 2.5 points wide and the popup shadow.
+
+**Checklist addition:** 8. In green, an Info and an Error notice over light and dark parts of a game stand apart, in both themes.
+
+**Validation** (the same scratch worktree, 2026-12-18):
+- **1,211 passed with 104 ignored** in debug and release (1,206 + 5). fmt and strict Clippy are clean in both.
+- **9 of 9 deliberate breaks fail at least one test:**
+  - an Info outline equal to its fill;
+  - the dark Info outline left as the old window border;
+  - a changed Info fill;
+  - a changed Info text colour;
+  - the old 2-point width;
+  - no shadow;
+  - the outline drawn in the fill colour;
+  - Info taking the Error colours;
+  - an Error outline equal to its fill.
+
+**Agreed by the user on 2026-12-18,** when they chose this fix. Next: the user implements it alongside G5.
+
