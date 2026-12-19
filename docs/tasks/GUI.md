@@ -934,3 +934,28 @@ A manual check at 100% and 150% display scale covers:
 
 **Agreed by the user on 2026-12-18,** as proposed. Next: the display-scale trial (decision 3), then the test contract.
 
+### G6 display-scale trial (2026-12-19)
+
+**The setup:**
+- A throwaway SDL example in a scratch worktree at `5267dbb`, with nothing added to the repository.
+- It builds the window exactly as the emulator does: 640×576, centred, resizable, without the high-pixel-density flag.
+- It reports the window's size, size in pixels, pixel density and display scale, the borders, and the display's usable bounds, bounds and content scale. It reports them after building the window, after `set_size(320, 288)` and after `set_size(1120, 1008)`.
+- The machine is Windows 11 with a 2560×1440 display.
+
+| | 100% | 150% |
+|---|---|---|
+| Size against size in pixels, at all three sizes | equal | equal |
+| Pixel density | 1 | 1 |
+| Display scale and content scale | 1.0 | 1.5 |
+| Borders (top, left, bottom, right) | 31, 8, 8, 8 | 45, 11, 11, 11 |
+| Usable bounds | 2560×1392 | 2560×1368 |
+| Display bounds | 2560×1440 | 2560×1440 |
+| Largest scale that fits | 9× (1353 ÷ 144) | 9× (1312 ÷ 144) |
+
+**Findings:**
+- On Windows, SDL's window sizes, borders and display bounds are all in physical pixels at either display scale.
+- `set_size(w, h)` gives a drawable area of exactly w×h pixels, so 160n×144n gives a sharp n× image at 150% too. The display scale only shows up in `display_scale()`, which already sizes the GUI (F5).
+- The density stays 1 because the window is not created high-density.
+
+**Decision 3 stands.** The requested size is the pixel size divided by the pixel density. On Windows the density is 1; the division covers platforms where it isn't. The pure tests use density 1 for the measured case and 2 for the general one.
+
