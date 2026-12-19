@@ -1,23 +1,37 @@
 use gameboy_emu::video::{Frame, Shade};
 
+use crate::settings::Palette;
+
 pub const RGBA_LEN: usize = Frame::WIDTH * Frame::HEIGHT * 4;
 
-pub fn shade_rgba(shade: Shade) -> [u8; 4] {
-    match shade {
-        Shade::White => [0xFF, 0xFF, 0xFF, 0xFF],
-        Shade::LightGray => [0xAA, 0xAA, 0xAA, 0xFF],
-        Shade::DarkGray => [0x55, 0x55, 0x55, 0xFF],
-        Shade::Black => [0x00, 0x00, 0x00, 0xFF],
+pub(crate) const GREYS: [[u8; 4]; 4] = [
+    [0xFF, 0xFF, 0xFF, 0xFF],
+    [0xAA, 0xAA, 0xAA, 0xFF],
+    [0x55, 0x55, 0x55, 0xFF],
+    [0x00, 0x00, 0x00, 0xFF],
+];
+
+pub(crate) const GREENS: [[u8; 4]; 4] = [
+    [0x9B, 0xBC, 0x0F, 0xFF],
+    [0x8B, 0xAC, 0x0F, 0xFF],
+    [0x30, 0x62, 0x30, 0xFF],
+    [0x0F, 0x38, 0x0F, 0xFF],
+];
+
+pub fn shade_rgba(palette: Palette, shade: Shade) -> [u8; 4] {
+    match palette {
+        Palette::Grey => GREYS[shade as usize],
+        Palette::Green => GREENS[shade as usize],
     }
 }
 
-pub fn write_rgba32(frame: &Frame, out: &mut [u8; RGBA_LEN]) {
+pub fn write_rgba32(frame: &Frame, palette: Palette, out: &mut [u8; RGBA_LEN]) {
     for (i, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let x = i % Frame::WIDTH;
         let y = i / Frame::WIDTH;
         let shade = frame.pixel(x, y);
 
-        let color = shade_rgba(shade);
+        let color = shade_rgba(palette, shade);
         pixel.copy_from_slice(&color);
     }
 }

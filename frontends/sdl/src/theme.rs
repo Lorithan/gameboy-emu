@@ -1,10 +1,16 @@
 use egui::{Color32, Stroke, style::WidgetVisuals};
 
+use crate::display::GREENS;
+
+const fn color([r, g, b, _]: [u8; 4]) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
 const DMG: [Color32; 4] = [
-    Color32::from_rgb(0x0F, 0x38, 0x0F),
-    Color32::from_rgb(0x30, 0x62, 0x30),
-    Color32::from_rgb(0x8B, 0xAC, 0x0F),
-    Color32::from_rgb(0x9B, 0xBC, 0x0F),
+    color(GREENS[3]),
+    color(GREENS[2]),
+    color(GREENS[1]),
+    color(GREENS[0]),
 ];
 
 const DEEP_RED: Color32 = Color32::from_rgb(0x7A, 0x1F, 0x1F);
@@ -19,6 +25,14 @@ pub fn error_colors(dark: bool) -> (Color32, Color32, Color32) {
         (LIGHT_RED, DMG[0], DEEP_RED)
     } else {
         (DEEP_RED, DMG[3], LIGHT_RED)
+    }
+}
+
+pub fn info_colors(dark: bool) -> (Color32, Color32, Color32) {
+    if dark {
+        (DMG[0], DMG[3], DMG[3])
+    } else {
+        (DMG[3], DMG[0], DMG[0])
     }
 }
 

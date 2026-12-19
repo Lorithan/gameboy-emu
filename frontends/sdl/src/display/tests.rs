@@ -2,6 +2,7 @@
 //! (docs/tasks/FRONTEND.md). Written ahead of implementation.
 
 use super::{RGBA_LEN, integer_viewport, shade_rgba, write_rgba32};
+use crate::settings::Palette;
 use gameboy_emu::{
     memory::Cartridge,
     system::{MachineStep, System},
@@ -60,10 +61,22 @@ fn rendered_system() -> System {
 
 #[test]
 fn shades_map_to_the_dmg_acid2_greys_with_opaque_alpha() {
-    assert_eq!(shade_rgba(Shade::White), [0xFF, 0xFF, 0xFF, 0xFF]);
-    assert_eq!(shade_rgba(Shade::LightGray), [0xAA, 0xAA, 0xAA, 0xFF]);
-    assert_eq!(shade_rgba(Shade::DarkGray), [0x55, 0x55, 0x55, 0xFF]);
-    assert_eq!(shade_rgba(Shade::Black), [0x00, 0x00, 0x00, 0xFF]);
+    assert_eq!(
+        shade_rgba(Palette::Grey, Shade::White),
+        [0xFF, 0xFF, 0xFF, 0xFF]
+    );
+    assert_eq!(
+        shade_rgba(Palette::Grey, Shade::LightGray),
+        [0xAA, 0xAA, 0xAA, 0xFF]
+    );
+    assert_eq!(
+        shade_rgba(Palette::Grey, Shade::DarkGray),
+        [0x55, 0x55, 0x55, 0xFF]
+    );
+    assert_eq!(
+        shade_rgba(Palette::Grey, Shade::Black),
+        [0x00, 0x00, 0x00, 0xFF]
+    );
 }
 
 #[test]
@@ -74,7 +87,7 @@ fn the_buffer_holds_four_bytes_per_pixel() {
 #[test]
 fn a_blank_frame_overwrites_every_byte_with_white() {
     let mut out = [0x12; RGBA_LEN];
-    write_rgba32(&Frame::new(), &mut out);
+    write_rgba32(&Frame::new(), Palette::Grey, &mut out);
     assert!(out.iter().all(|&byte| byte == 0xFF));
 }
 
@@ -104,12 +117,16 @@ fn every_pixel_is_written_in_row_major_order() {
 
     // Two writes into the same buffer: the second must fully replace the first.
     let mut out = [0x12; RGBA_LEN];
-    write_rgba32(&Frame::new(), &mut out);
-    write_rgba32(frame, &mut out);
+    write_rgba32(&Frame::new(), Palette::Grey, &mut out);
+    write_rgba32(frame, Palette::Grey, &mut out);
     for y in 0..H {
         for x in 0..W {
             let i = (y * W + x) * 4;
-            assert_eq!(out[i..i + 4], shade_rgba(frame.pixel(x, y)), "x {x}, y {y}");
+            assert_eq!(
+                out[i..i + 4],
+                shade_rgba(Palette::Grey, frame.pixel(x, y)),
+                "x {x}, y {y}"
+            );
         }
     }
 }
@@ -162,3 +179,5 @@ fn every_window_size_gets_a_maximal_centred_integer_scale() {
         }
     }
 }
+
+mod palette;

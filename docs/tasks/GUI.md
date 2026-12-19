@@ -862,3 +862,39 @@ At review, the user found that the menu and the notices blend into a game drawn 
 
 **Agreed by the user on 2026-12-18,** when they chose this fix. Next: the user implements it alongside G5.
 
+## G5 result (2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
+
+The user implemented G5 and the amendment, with hints on building `DMG` in a `const` (a `const fn` taking one colour, since `array::map` isn't `const`) and on redrawing after a palette change. Review rounds fixed:
+- a saved palette that could not be read back: `toml::Value::to_string` keeps a string's quotes, so every saved file reloaded with a notice and green was never read;
+- "pallete" in the notice;
+- no redraw on a palette change while paused;
+- black bars in green;
+- the greens defined twice;
+- the Palette buttons sized for three;
+- the dark Info outline left as the old window border, and the outline at the old width.
+
+The user first used a different argument order and then switched to the contract's.
+
+**Checked:**
+- fmt and strict Clippy clean in debug and release; **1,211 passed, 0 failed, 104 ignored** in debug and release (the reference's count); all twenty fixture scripts pass.
+- **Manual checklist** (release; the assistant drove keys and the mouse, took screenshots, sampled pixels and counted saves with a watcher; the user checked the pad). The user's `settings.toml` was backed up and restored byte for byte.
+  1. ✅ With no key, the game is grey and the bars are #000000; nothing is written.
+  2. ✅ Green behind the open menu recolours the game at once, and the bars become #0F380F; Grey turns it back. Each is saved once, with no notice.
+  3. ✅ Green survives a restart. `"gray"` is read as grey and written back as `"grey"`.
+  4. ✅ `"blue"` gives grey and an Error notice naming it, logged once.
+  5. ✅ The picker, the menu and PAUSED are unchanged in green, in both themes.
+  6. ✅ The Palette row works with the keys and the mouse, one save each; Back works. (user) With the pad.
+  7. ✅ No egui lines or warnings.
+  8. ✅ In green, Info and Error notices stand apart in both themes: a 3-point outline at the other end's shade and the popup shadow.
+
+**Outcomes and departures:**
+- **`display` holds `GREYS` and `GREENS`** as `[[u8; 4]; 4]`, lightest first. `theme` builds `DMG` from `GREENS` through a `const fn`.
+- **`NOTICE_OUTLINE_WIDTH` (3.0) is private to `gui`,** its only user; the contract pinned only a width of at least 2.5.
+- **`Session` remembers `last_palette`** beside `last_frame`.
+
+**Known limits, accepted:**
+- `notice_style` builds the same `Stroke` in both arms of its `match`.
+- The menu box is unchanged in green: the backdrop and its shadow keep it apart.
+
+**Next:** G3, the library ([#124](https://github.com/Lorithan/gameboy-emu/issues/124)), in the agreed order, unless the user takes G6 ([#137](https://github.com/Lorithan/gameboy-emu/issues/137)) first.
+

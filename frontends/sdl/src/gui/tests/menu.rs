@@ -187,7 +187,7 @@ fn the_back_item_returns_to_the_main_page() {
     for in_game in [false, true] {
         let mut menu = Menu::open(in_game);
         menu.enter_settings();
-        assert_eq!(menu.keys(&[Down, Down, Down, Down, Return]), None);
+        assert_eq!(menu.keys(&[Down, Down, Down, Down, Down, Return]), None);
         assert!(!menu.gui.back(), "on the main page, in game: {in_game}");
         assert_eq!(menu.keys(&[Return]), None, "Settings has focus");
         assert!(menu.gui.back(), "in game: {in_game}");
@@ -374,3 +374,5 @@ fn backspace_delete_home_and_end_edit_the_typed_volume() {
         );
     }
 }
+
+mod palette;

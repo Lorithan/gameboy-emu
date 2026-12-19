@@ -6,6 +6,7 @@ use super::Stopwatch;
 
 mod clock;
 mod notices;
+mod palette;
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)

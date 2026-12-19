@@ -6,7 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gameboy_emu::{memory::Cartridge, video::Frame};
+use gameboy_emu::{
+    memory::Cartridge,
+    video::{Frame, Shade},
+};
 use sdl3::{
     EventPump, GamepadSubsystem, Sdl,
     audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
@@ -23,7 +26,7 @@ use sdl3::{
 };
 
 use crate::{
-    display::{RGBA_LEN, integer_viewport},
+    display::{RGBA_LEN, integer_viewport, shade_rgba},
     gui::{Gui, GuiTextures, MenuChoice},
     hotkeys::Hotkey,
     input::{Input, Stick},
@@ -406,6 +409,7 @@ impl Application {
                                 .set_theme(theme.is_dark(sdl3::VideoSubsystem::get_system_theme()));
                             self.settings.apply(change);
                         }
+                        settings::SettingChange::Palette(_) => self.settings.apply(change),
                     }
                     if save {
                         self.save_settings();
@@ -708,10 +712,16 @@ impl Application {
                 layout.draw(&mut self.canvas)?;
             }
             Screen::Running(session) => {
-                self.canvas.set_draw_color(Color::RGB(0, 0, 0));
+                let clear_color = shade_rgba(self.settings.palette, Shade::Black);
+
+                self.canvas.set_draw_color(Color::RGB(
+                    clear_color[0],
+                    clear_color[1],
+                    clear_color[2],
+                ));
                 self.canvas.clear();
 
-                if session.take_frame(&mut self.rgba) {
+                if session.take_frame(self.settings.palette, &mut self.rgba) {
                     texture.update(None, &*self.rgba, Frame::WIDTH * 4)?;
                 }
 

@@ -21,6 +21,7 @@ use crate::{
     input::{Control, Input, Stick},
     pacing::{MCYCLES_PER_FRAME, QueuePacer, TimedPacer},
     saves::SaveFile,
+    settings::Palette,
 };
 
 #[cfg(test)]
@@ -123,6 +124,7 @@ pub struct Session {
     system: System,
     timed_pacer: TimedPacer,
     last_frame: u64,
+    last_palette: Palette,
     paused: bool,
     stopwatch: Stopwatch,
     frame_count: u64,
@@ -185,6 +187,7 @@ impl Session {
             system,
             timed_pacer,
             last_frame,
+            last_palette: Palette::Grey,
             paused: false,
             stopwatch,
             save_file,
@@ -355,10 +358,11 @@ impl Session {
         Ok(())
     }
 
-    pub fn take_frame(&mut self, out: &mut [u8; RGBA_LEN]) -> bool {
-        if self.last_frame != self.system.frames_completed() {
+    pub fn take_frame(&mut self, palette: Palette, out: &mut [u8; RGBA_LEN]) -> bool {
+        if self.last_frame != self.system.frames_completed() || palette != self.last_palette {
+            self.last_palette = palette;
             self.last_frame = self.system.frames_completed();
-            write_rgba32(self.system.frame(), out);
+            write_rgba32(self.system.frame(), palette, out);
             true
         } else {
             false

@@ -16,8 +16,8 @@ use crate::{
     audio::MAX_VOLUME,
     input::{StickChange, StickDirection},
     repeat::KeyRepeat,
-    settings::{ALL_THEMES, SettingChange, Settings},
-    theme::{error_colors, visuals},
+    settings::{ALL_PALETTES, ALL_THEMES, SettingChange, Settings},
+    theme::{error_colors, info_colors, visuals},
 };
 
 pub type GuiTextures<'a> = HashMap<egui::TextureId, Texture<'a>>;
@@ -25,6 +25,7 @@ pub type GuiTextures<'a> = HashMap<egui::TextureId, Texture<'a>>;
 const BACKDROP: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0x0F, 0x38, 0x0F, 160);
 /// The menu box's width, the same on every page so it does not jump.
 const MENU_WIDTH: f32 = 280.0;
+const NOTICE_OUTLINE_WIDTH: f32 = 3.0;
 
 pub fn pad_key(button: Button) -> Option<egui::Key> {
     match button {
@@ -629,6 +630,20 @@ fn settings_menu(ui: &mut egui::Ui, focus_first: bool, settings: &Settings) -> O
             });
 
             ui.add_space(8.0);
+            ui.label("Palette");
+            ui.horizontal(|ui| {
+                let spacing = ui.spacing().item_spacing.x;
+                let width = (ui.available_width() - spacing) / 2.0;
+                for (palette, label) in ALL_PALETTES {
+                    let button = egui::Button::selectable(settings.palette == palette, label)
+                        .min_size(egui::vec2(width, 0.0));
+                    if ui.add(button).clicked() {
+                        choice = setting(SettingChange::Palette(palette), true);
+                    }
+                }
+            });
+
+            ui.add_space(8.0);
             ui.vertical_centered_justified(|ui| {
                 if ui.button("Back").clicked() {
                     choice = Some(PageAction::Back);
@@ -677,24 +692,20 @@ fn notices(ui: &mut egui::Ui, shown: Vec<&Notice>, max_width: f32) {
 
 fn notice_style(kind: NoticeKind, visuals: &Visuals) -> (egui::Frame, egui::Color32) {
     let (fill, text, border) = match kind {
-        NoticeKind::Info => (
-            visuals.window_fill,
-            visuals.text_color(),
-            visuals.window_stroke,
-        ),
+        NoticeKind::Info => {
+            let (fill, text, border) = info_colors(visuals.dark_mode);
+            (fill, text, egui::Stroke::new(NOTICE_OUTLINE_WIDTH, border))
+        }
         NoticeKind::Error => {
             let (fill, text, border) = error_colors(visuals.dark_mode);
-            (
-                fill,
-                text,
-                egui::Stroke::new(visuals.window_stroke.width, border),
-            )
+            (fill, text, egui::Stroke::new(NOTICE_OUTLINE_WIDTH, border))
         }
     };
     let frame = egui::Frame::new()
         .fill(fill)
         .stroke(border)
         .corner_radius(4)
+        .shadow(visuals.popup_shadow)
         .inner_margin(egui::Margin::symmetric(12, 6));
 
     (frame, text)

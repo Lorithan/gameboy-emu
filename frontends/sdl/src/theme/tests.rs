@@ -194,3 +194,7 @@ fn error_notices_are_readable_and_stand_apart_from_info_notices() {
         );
     }
 }
+
+mod greens;
+
+mod notices;

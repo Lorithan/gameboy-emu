@@ -69,6 +69,8 @@ pub const ALL_THEMES: [(Theme, &str); 3] = [
     (Theme::Dark, "Dark"),
 ];
 
+pub const ALL_PALETTES: [(Palette, &str); 2] = [(Palette::Grey, "Grey"), (Palette::Green, "Green")];
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -76,6 +78,15 @@ pub enum Theme {
     Dark,
     #[default]
     System,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Palette {
+    #[default]
+    #[serde(alias = "gray")]
+    Grey,
+    Green,
 }
 
 impl Theme {
@@ -95,6 +106,7 @@ struct RawSettings {
     muted: bool,
     fullscreen: bool,
     theme: Option<toml::Value>,
+    palette: Option<toml::Value>,
 
     bindings: Option<toml::Value>,
 
@@ -110,6 +122,7 @@ impl Default for RawSettings {
             fullscreen: false,
             bindings: Default::default(),
             theme: Default::default(),
+            palette: Default::default(),
             unknown_keys: Default::default(),
         }
     }
@@ -122,6 +135,7 @@ pub struct Settings {
     pub muted: bool,
     pub fullscreen: bool,
     pub theme: Theme,
+    pub palette: Palette,
 
     /// Written by hand in `to_text`, with the invalid table if there is one.
     #[serde(skip)]
@@ -142,6 +156,7 @@ impl Default for Settings {
             fullscreen: false,
             bindings: Default::default(),
             theme: Theme::System,
+            palette: Palette::Grey,
             invalid_bindings: None,
             unknown_keys: Default::default(),
         }
@@ -189,12 +204,27 @@ impl Settings {
             None => Theme::System,
         };
 
+        let palette = match settings.palette {
+            Some(palette) => match Palette::deserialize(palette.clone()) {
+                Ok(palette) => palette,
+                Err(_) => {
+                    notices.push(format!(
+                        "palette: {} is not \"grey\" or \"green\"; using \"grey\"",
+                        palette
+                    ));
+                    Palette::Grey
+                }
+            },
+            None => Palette::Grey,
+        };
+
         let setting = Settings {
             volume: settings.volume as u8,
             muted: settings.muted,
             fullscreen: settings.fullscreen,
             bindings,
             theme,
+            palette,
             invalid_bindings,
             unknown_keys: settings.unknown_keys,
         };
@@ -248,6 +278,7 @@ impl Settings {
             SettingChange::Muted(muted) => self.muted = muted,
             SettingChange::Fullscreen(fullscreen) => self.fullscreen = fullscreen,
             SettingChange::Theme(theme) => self.theme = theme,
+            SettingChange::Palette(palette) => self.palette = palette,
         }
     }
 }
@@ -258,6 +289,7 @@ pub enum SettingChange {
     Muted(bool),
     Fullscreen(bool),
     Theme(Theme),
+    Palette(Palette),
 }
 
 pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {

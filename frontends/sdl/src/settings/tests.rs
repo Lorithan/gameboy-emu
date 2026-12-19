@@ -659,3 +659,5 @@ fn a_file_with_bad_bindings_loads_with_a_notice_and_is_left_untouched() {
 mod theme;
 
 mod changes;
+
+mod palette;
