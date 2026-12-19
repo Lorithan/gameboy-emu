@@ -898,3 +898,39 @@ The user first used a different argument order and then switched to the contract
 
 **Next:** G3, the library ([#124](https://github.com/Lorithan/gameboy-emu/issues/124)), in the agreed order, unless the user takes G6 ([#137](https://github.com/Lorithan/gameboy-emu/issues/137)) first.
 
+## G6 decisions (proposed 2026-12-18, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
+
+The window always opens at 640×576, four times the Game Boy's 160×144. A window resized by hand letterboxes the game, because the image is drawn at the largest whole scale that fits (F2). G6 lets the player pick a whole multiple, so the window is sharp with no bars, in one step. It reverses M8 decision 2's exclusion of scale options for the window size only.
+
+1. **Scope:** a `scale` key in `settings.toml` and a "Window size" row on the settings page. It sets the windowed size at launch and at once when chosen, on the picker and in a game. Fullscreen, the game's drawing and the GUI's size are unchanged.
+2. **The key:** `scale = 2` to `10`, a whole number, default `4`, so the window opens as it does today. Anything else gives 4 with a notice naming it, and keeps the other settings. 1× is not offered: 160×144 is too small for the menu.
+3. **What a scale means:** the window's drawable area, not counting the title bar and borders, is exactly 160·n × 144·n **pixels**. Pixels rather than points keep the image sharp at any display scale. The size is requested through SDL, allowing for the window's pixel density. Before the test contract, a short trial at 100% and 150% display scale confirms what `set_size` takes on Windows; if it differs from this, the decision is updated.
+4. **What fits:** a scale fits when the drawable area plus the window's borders fits inside the usable bounds (the taskbar left out) of the display the window is on. The largest that fits is a pure function of those bounds, the borders, the pixel density and the 10× ceiling.
+5. **A saved scale that no longer fits** (a smaller display, a higher display scale): the window opens at the largest scale that fits, without a notice. The setting is kept, so the window is restored on a display where it fits. Below 2× there is nothing to choose; the window opens at 2× anyway, and SDL keeps it on screen as best it can.
+6. **The row:** "Window size", then one button per scale from 2× to the largest that fits, labelled "2×", "3×" and so on, wrapping onto a second line if needed. They work like the theme and palette buttons: the scale in use is highlighted, and a change is applied at once and saved once, with no notice. The row sits between Palette and Back.
+7. **Applying a scale:** the window takes the new size and is centred again on its display, so growing it doesn't push it off screen. While fullscreen, choosing a scale saves it, and it takes effect on leaving fullscreen.
+8. **Leaving fullscreen** returns the window to the size of the current scale, not to whatever size it had before.
+9. **Resizing by hand** stays allowed and doesn't change the setting. While the window isn't at a whole scale, no button is highlighted. The next launch or choice returns it to a whole scale. There is no "custom" entry.
+10. **Moving to another display or changing the display scale** doesn't resize the window. The row's choices follow the display the window is on now.
+11. **No hotkey,** as M8 decision 7 keeps the hotkeys fixed.
+
+**Out of G6:** 1×; non-integer sizes; remembering the window's position; snapping to a whole scale while resizing by hand; a scale for fullscreen (it always fills the display, drawn at the largest whole scale).
+
+**Evidence (proposed):** pure tests of:
+- the largest scale that fits, given usable bounds, borders, pixel density and the ceiling, including bounds below 2×;
+- the scales offered;
+- the window size requested for a scale and a pixel density;
+- the key: the default, also when missing; each of 2 to 10; out of range, not a whole number, not a number; the round trip;
+- `apply` with a scale change;
+- the page row: each button gives its scale and is saved, the row's place, and the highlighted scale.
+
+A manual check at 100% and 150% display scale covers:
+- the window's drawable size in pixels;
+- no bars;
+- centring;
+- leaving fullscreen;
+- a hand resize;
+- a saved scale too large for the display.
+
+**Next:** the user agrees or amends these; then the display-scale trial (decision 3) and the test contract.
+
