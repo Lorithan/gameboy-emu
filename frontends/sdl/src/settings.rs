@@ -182,21 +182,16 @@ impl Settings {
         }
 
         let scale = match settings.scale {
-            Some(scale) => match scale.as_integer() {
-                Some(scale) => {
-                    if !(2..=10).contains(&scale) {
-                        notices.push(format!("scale cannot exceed bounds 2-10, found: {scale}",));
-                        4
-                    } else {
-                        scale as u8
-                    }
-                }
-                None => {
-                    notices.push(format!("scale must be an integer value; found: {scale}"));
-                    4
+            None => Settings::default().scale,
+            Some(value) => match value.as_integer() {
+                Some(n @ 2..=10) => n as u8,
+                _ => {
+                    notices.push(format!(
+                        "scale: {value} is not a whole number from 2 to 10; using 4"
+                    ));
+                    Settings::default().scale
                 }
             },
-            None => 4,
         };
 
         let mut invalid_bindings = None;
