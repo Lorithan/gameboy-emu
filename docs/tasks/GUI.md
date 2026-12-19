@@ -1075,3 +1075,46 @@ A manual check at 100% and 150% display scale covers:
 - **What a first draft got wrong:** it pinned that Down from Grey lands on 2×. Run alone it landed on 3× every time, because egui chooses the narrow button nearest the wide one's middle. The contract now pins only that Down from a palette button lands in the row.
 
 **Agreed by the user on 2026-12-19,** with the fullscreen highlight rule. Next: the user implements G6. At review the assistant connects the tests and applies the three amendments.
+
+## G6 amendment: the GUI follows the image, and the row becomes a stepper (proposed 2026-12-19, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
+
+**What was found:** during implementation, the user noticed the menu doesn't grow with the window. Measuring the settings page at today's GUI size showed a bigger problem. The page is 519 points tall with one line of scale buttons, 566 with two (2× to 9×) and 613 with three (2× to 10×), shadow included. A 4× window is 576 pixels tall, so the page only just fits at 4×. At 3× (432) and 2× (288) it overflows. Decision 1 kept the GUI's size fixed, and decision 2 assumed the menu fits at 2×; neither was measured. The user chose to scale the GUI with the image, and a stepper for the row.
+
+**Changed decisions:**
+- **1, amended: the GUI follows the game image.** The GUI scale is the display scale × the image's whole scale ÷ 4. The image's whole scale is the largest whole multiple of 160×144 that fits the drawable area: the scale it is drawn at, at least 1. It is worked out every frame from the drawable size, so it holds for:
+  - **a window at a chosen scale:** n× gives n ÷ 4;
+  - **fullscreen:** the display's size, for example 10× on a 2560×1440 display, so 2.5;
+  - **a window resized by hand:** the whole scale the image lands on.
+
+  At 4× nothing changes. The menu, the notices and PAUSED all follow it. The picker's own drawing is unchanged.
+- **2, amended: the window's minimum size is 2×.** The minimum is set to the 2× size (320×288 pixels), since 2× is the smallest scale offered. A smaller window would only shrink the GUI further.
+- **6, replaced: the row is a stepper.** "Window size", then one line: a "−" button, the scale, and a "+" button.
+  - **The value shown:** the scale in use, as `current_scale` gives it ("4×"). When the window isn't at a whole scale, it shows "Custom".
+  - **Stepping:** "−" gives the scale below and "+" the scale above, each applied at once and saved once, with no notice. The step starts from the scale in use, or from the saved scale (capped at the largest) when it shows Custom.
+  - **The limits:** at 2×, "−" gives nothing, and at the largest, "+" gives nothing. The buttons stay focusable, so the focus doesn't jump.
+  - **Navigation:** Left and Right move between "−" and "+", and South or Enter presses. Pressing doesn't move the focus, so repeated presses keep stepping.
+  - **Its place:** the row stays between Palette and Back.
+
+**Names the tests pin:**
+- `scale::gui_scale(display_scale: f32, pixels: (u32, u32)) -> f32`.
+- `Gui::run` and the `Menu` test helper are unchanged, apart from the helper gaining a drawable size it passes to `run`, so a test can set a window between scales.
+
+**Tests (proposed):**
+- **`scale/tests.rs`, `gui_scale`:**
+  - 4× gives the display scale, at 100% and 150%;
+  - 2× gives half, and 9× gives 2.25;
+  - a 2560×1440 drawable gives 2.5;
+  - a hand-resized 700×600 gives 1;
+  - a drawable below 1× still gives a quarter.
+- **`gui/tests/menu/fit.rs`:** at the GUI scale for 2×, the whole settings page lies inside the window, for every largest scale from 2 to 10, in a game and on the picker. The same check is run for the main page.
+- **`gui/tests/menu/scale.rs` replaced:**
+  - "−" and "+" give the scale below and above the one in use, saved;
+  - at 2× "−" gives nothing, and at the largest "+" gives nothing;
+  - a window between scales steps from the saved scale, capped at the largest;
+  - while fullscreen, it steps from the saved scale;
+  - the row sits between Palette and Back: Down from a palette button lands on "−" or "+", Up from either reaches the palette row, and Down from either reaches Back.
+
+**Checklist changes:**
+- Items 2 and 8 also check that the menu keeps the same share of the window at each scale, and stays sharp.
+- Item 5 also checks the menu at fullscreen size.
+- A new item: the window can't be made smaller than 2× by hand.
