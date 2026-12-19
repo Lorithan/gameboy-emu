@@ -959,3 +959,119 @@ A manual check at 100% and 150% display scale covers:
 
 **Decision 3 stands.** The requested size is the pixel size divided by the pixel density. On Windows the density is 1; the division covers platforms where it isn't. The pure tests use density 1 for the measured case and 2 for the general one.
 
+
+## G6 test contract (proposed 2026-12-19, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
+
+**Names the tests pin:**
+- A new module, `scale` (`frontends/sdl/src/scale.rs`), with three pure functions:
+  - `largest_scale(usable: (u32, u32), borders: (u16, u16, u16, u16), density: f32) -> u8`: the usable bounds' width and height, the borders in SDL's order (top, left, bottom, right), and the pixel density. It gives the largest scale whose drawable area fits, from 2 to 10.
+  - `window_size(scale: u8, density: f32) -> (u32, u32)`: the size to ask SDL for, rounded to the nearest whole unit.
+  - `current_scale(pixels: (u32, u32), fullscreen: bool, saved: u8) -> Option<u8>`: the scale to highlight, given the drawable size in pixels.
+- `Settings::scale: u8` and `SettingChange::Scale(u8)`.
+- `Gui::set_largest_scale(&mut self, largest: u8)`. The application calls it whenever the largest scale may change; the row offers 2× up to that.
+
+**One rule this contract adds, for agreement:** while fullscreen, the saved scale is highlighted. Decision 9 says nothing is highlighted when the window isn't at a whole scale, which would include fullscreen. But decision 7 lets the player pick a scale while fullscreen, and without a highlight they couldn't see which one they picked.
+
+**Hints:**
+- The theme key's parsing is the model for the notice; `toml::Value` can say whether it holds an integer.
+- Work in pixels: the room inside the borders, times the density, divided by 160 and by 144, then round down.
+- `Gui::run` is already given the drawable size in pixels.
+- egui can lay out buttons that wrap onto further lines.
+- SDL gives the usable bounds through the window's display, and the borders through the window; the borders are only known once the window is shown.
+
+**Behaviour pinned:**
+- The largest scale:
+  - the trial's machine fits 9× at 100% and at 150%;
+  - each border counts, to the pixel, in width and in height;
+  - the result is never above 10 or below 2;
+  - the density counts.
+- The size asked for is 160n × 144n divided by the density, at densities 1, 2 and 1.5.
+- `current_scale`:
+  - a window exactly at 2× to 10× is at that scale;
+  - any other size is at none: one pixel off, wrong proportions, 1×, 11×, a display's size;
+  - while fullscreen, it is the saved scale.
+- The key:
+  - the default is 4, also when the key is missing;
+  - 2 to 10 are each read;
+  - the value is written as a number and round-trips;
+  - 1, 11, 0, −3, 300, 4.5, `"big"`, `"7"` and `true` each give 4 with a notice naming the key and the value, and keep volume, mute, fullscreen, theme and palette;
+  - an invalid scale and an invalid palette are both named.
+- `apply` with a scale change sets the scale and nothing else.
+- The page:
+  - below the palette row, one button per scale from 2× to the largest, then Back;
+  - Tab steps through them in order, also when they wrap, which is covered at 9× and 10×;
+  - each button gives its scale and is saved, also when it is the saved one or the window's current one;
+  - Down from either palette button lands in the row;
+  - Up from any scale button reaches the palette row;
+  - Down from any scale button reaches Back.
+
+  Which button Down from a wide palette button lands on depends on the buttons' widths, so that isn't pinned.
+
+**Tests** (18 new, 3 amended; committed unwired):
+- `scale/tests.rs` (9), wired with `#[cfg(test)] mod tests;` at the end of `scale.rs`:
+  - the trial's machine;
+  - the borders;
+  - the ceiling;
+  - too small for 2×;
+  - the density;
+  - the size asked for;
+  - a window at a whole scale;
+  - a window between scales;
+  - fullscreen.
+- `settings/tests/scale.rs` (6):
+  - the default;
+  - each value;
+  - the round trip;
+  - an invalid value;
+  - an invalid scale and palette together;
+  - `apply`.
+- `gui/tests/menu/scale.rs` (3):
+  - each button;
+  - the buttons stopping at the largest, then Back;
+  - the row's place.
+
+**Applied at wiring:**
+- The `mod scale;` lines at the end of `settings/tests.rs` and `gui/tests/menu.rs`.
+- Three amendments:
+  - the `Menu` test helper sets the largest scale to 4 before opening the menu;
+  - `menu.rs`'s `the_back_item_returns_to_the_main_page` reaches Back with six Downs instead of five;
+  - `palette.rs`'s `the_palette_row_sits_between_the_theme_row_and_back` does the same.
+
+**Not unit-tested** (on the checklist):
+- `Application` resizing and centring the window;
+- the size at launch;
+- leaving fullscreen;
+- a saved scale too large for the display;
+- moving to another display;
+- the highlight as drawn;
+- how the row looks.
+
+**Manual checklist after the implementation** (release build; the user's `settings.toml` backed up first and restored after; the drawable size measured from the window's client area):
+1. **No `scale` key, at 100%:** the window opens with a 640×576 drawable area, as before. The row shows 2× to 9× and 4× is highlighted.
+2. **Choosing 2×, 9× and then 4×:** each gives a drawable area of exactly 160n×144n pixels with no bars, and re-centres the window. Each is saved once, with no notice, and the highlight follows.
+3. **Restart and invalid values:**
+   - after a restart, the scale is kept;
+   - `scale = 11` gives 4 and a notice naming it, and the other settings are kept;
+   - `scale = "big"` does the same.
+4. **`scale = 10` saved:** the window opens at 9× with no notice, the file keeps 10, and 9× is highlighted.
+5. **Fullscreen:**
+   - choosing 6× while fullscreen saves it and highlights it, and the window stays fullscreen;
+   - leaving fullscreen gives 6×;
+   - after a hand resize, going fullscreen and back returns to the chosen scale.
+6. **A hand resize:** nothing is highlighted and the setting is unchanged. The next launch returns to the saved scale.
+7. **Controls:** the keys, the mouse and the pad reach every button, and Down from the scale row reaches Back. The row wraps and the page keeps its width.
+8. **At 150% display scale:** repeat items 1, 2 and 4. The row is 2× to 9×, the drawable areas are exact in pixels, and the image is sharp.
+9. **The log** has no egui warnings and nothing logged twice.
+
+**Validation** (a throwaway reference in a scratch worktree on `b2e8fef`, with its own build folder, 2026-12-19):
+- **The reference passes all 18 new tests and the 3 amended ones: 1,229 passed with 104 ignored** in debug and release (1,211 + 18). fmt and strict Clippy are clean in both.
+- The scale and menu tests passed 5 more runs in debug.
+- **48 of 48 deliberate breaks fail at least one test:**
+  - **The largest scale (11):** the side borders ignored; the top and bottom ignored; only the top counted; the density ignored; the density divided; rounding instead of rounding down; the width alone; the height alone; a ceiling of 11; no ceiling; no floor of 2.
+  - **The size asked for (4):** the density ignored; the density multiplied; width and height swapped; one unit off.
+  - **The current scale (7):** the height ignored; a width that isn't a multiple of 160 accepted; 1× allowed; 11× allowed; fullscreen ignored; fullscreen giving none; fullscreen giving 4.
+  - **The key and `apply` (13):** the default 5, in `Settings::default` or for a missing key; an invalid value giving 5; the range from 1; the range to 11; no notice; a notice without the value; a string read as a number; a fraction rounded down; the scale notice replacing the others; `apply` ignoring the scale; `apply` touching the palette; the scale never written.
+  - **The page (13):** no row; one button short; one extra; always up to 10; starting at 1×; a button not saved; the saved scale giving nothing; the window's current scale giving nothing; a button giving the next scale; a button giving a palette; the largest never set; the row above the palette row; the row below Back.
+- **What a first draft got wrong:** it pinned that Down from Grey lands on 2×. Run alone it landed on 3× every time, because egui chooses the narrow button nearest the wide one's middle. The contract now pins only that Down from a palette button lands in the row.
+
+**Proposed.** Next: the user agrees to the contract or asks for changes, including the fullscreen highlight rule; then the user implements G6.
