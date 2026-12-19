@@ -105,6 +105,7 @@ struct RawSettings {
     volume: i64,
     muted: bool,
     fullscreen: bool,
+    scale: Option<toml::Value>,
     theme: Option<toml::Value>,
     palette: Option<toml::Value>,
 
@@ -120,6 +121,7 @@ impl Default for RawSettings {
             volume: i64::from(MAX_VOLUME),
             muted: false,
             fullscreen: false,
+            scale: None,
             bindings: Default::default(),
             theme: Default::default(),
             palette: Default::default(),
@@ -136,6 +138,7 @@ pub struct Settings {
     pub fullscreen: bool,
     pub theme: Theme,
     pub palette: Palette,
+    pub scale: u8,
 
     /// Written by hand in `to_text`, with the invalid table if there is one.
     #[serde(skip)]
@@ -157,6 +160,7 @@ impl Default for Settings {
             bindings: Default::default(),
             theme: Theme::System,
             palette: Palette::Grey,
+            scale: 4,
             invalid_bindings: None,
             unknown_keys: Default::default(),
         }
@@ -176,6 +180,24 @@ impl Settings {
                 "volume cannot exceed bounds 0-{MAX_VOLUME}, found: {volume}",
             ));
         }
+
+        let scale = match settings.scale {
+            Some(scale) => match scale.as_integer() {
+                Some(scale) => {
+                    if !(2..=10).contains(&scale) {
+                        notices.push(format!("scale cannot exceed bounds 2-10, found: {scale}",));
+                        4
+                    } else {
+                        scale as u8
+                    }
+                }
+                None => {
+                    notices.push(format!("scale must be an integer value; found: {scale}"));
+                    4
+                }
+            },
+            None => 4,
+        };
 
         let mut invalid_bindings = None;
         let bindings = match settings.bindings {
@@ -225,6 +247,7 @@ impl Settings {
             bindings,
             theme,
             palette,
+            scale,
             invalid_bindings,
             unknown_keys: settings.unknown_keys,
         };
@@ -279,6 +302,7 @@ impl Settings {
             SettingChange::Fullscreen(fullscreen) => self.fullscreen = fullscreen,
             SettingChange::Theme(theme) => self.theme = theme,
             SettingChange::Palette(palette) => self.palette = palette,
+            SettingChange::Scale(scale) => self.scale = scale,
         }
     }
 }
@@ -290,6 +314,7 @@ pub enum SettingChange {
     Fullscreen(bool),
     Theme(Theme),
     Palette(Palette),
+    Scale(u8),
 }
 
 pub fn load(file_path: impl AsRef<Path>) -> (Settings, Option<String>) {

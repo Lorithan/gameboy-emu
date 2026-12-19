@@ -661,3 +661,5 @@ mod theme;
 mod changes;
 
 mod palette;
+
+mod scale;

@@ -8,7 +8,7 @@
 //! display-scale trial). The borders are SDL's order: top, left, bottom,
 //! right. Scales run from 2 to 10.
 
-use super::{current_scale, largest_scale, window_size};
+use super::{current_scale, gui_scale, largest_scale, window_size};
 
 /// The trial's machine: 2560x1440, the taskbar left out of the usable bounds.
 const AT_100: ((u32, u32), (u16, u16, u16, u16)) = ((2560, 1392), (31, 8, 8, 8));
@@ -101,5 +101,46 @@ fn while_fullscreen_the_saved_scale_is_current() {
     for saved in [2, 4, 9] {
         assert_eq!(current_scale((2560, 1440), true, saved), Some(saved));
         assert_eq!(current_scale((640, 576), true, saved), Some(saved));
+    }
+}
+
+// --- The GUI's scale (amendment: the GUI follows the image) ---
+//
+// The image's whole scale over 4, from the drawable size in pixels, so 4x
+// is the GUI's old size. Windows' display scale is left out: the window is
+// sized in pixels, so the GUI keeps its share of the window at any display
+// scale.
+
+#[test]
+fn the_gui_follows_the_image_scale() {
+    for (pixels, scale) in [
+        ((640, 576), 1.0),
+        ((320, 288), 0.5),
+        ((480, 432), 0.75),
+        ((1440, 1296), 2.25),
+        ((1600, 1440), 2.5),
+    ] {
+        assert_eq!(gui_scale(pixels), scale, "{pixels:?}");
+    }
+}
+
+#[test]
+fn fullscreen_and_hand_sizes_use_the_whole_scale_the_image_lands_on() {
+    for (pixels, scale) in [
+        // 2560x1440: 16x across, 10x down.
+        ((2560, 1440), 2.5),
+        ((1920, 1080), 1.75),
+        ((700, 600), 1.0),
+        ((641, 1000), 1.0),
+        ((1000, 575), 0.75),
+    ] {
+        assert_eq!(gui_scale(pixels), scale, "{pixels:?}");
+    }
+}
+
+#[test]
+fn a_window_below_one_times_still_gives_a_quarter() {
+    for pixels in [(160, 144), (100, 100), (0, 0)] {
+        assert_eq!(gui_scale(pixels), 0.25, "{pixels:?}");
     }
 }

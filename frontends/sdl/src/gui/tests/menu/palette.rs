@@ -38,6 +38,9 @@ fn the_palette_row_sits_between_the_theme_row_and_back() {
 
     let mut menu = Menu::open(true);
     menu.enter_settings();
-    assert_eq!(menu.keys(&[Down, Down, Down, Down, Down, Return]), None);
+    assert_eq!(
+        menu.keys(&[Down, Down, Down, Down, Down, Down, Return]),
+        None
+    );
     assert!(!menu.gui.back(), "Back went to the main page");
 }

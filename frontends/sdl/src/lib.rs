@@ -22,7 +22,7 @@ use sdl3::{
     mouse::MouseButton,
     pixels::{Color, PixelFormat},
     render::{Canvas, FRect, Texture},
-    video::{FullscreenType, Window},
+    video::{FullscreenType, Window, WindowPos},
 };
 
 use crate::{
@@ -33,6 +33,7 @@ use crate::{
     layout::PickerLayout,
     notices::NoticeQueue,
     routing::{PauseReason, PauseReasons, Route},
+    scale::{gui_scale, largest_scale, window_size},
     session::Session,
     settings::Settings,
 };
@@ -51,6 +52,7 @@ mod pacing;
 mod repeat;
 mod routing;
 mod saves;
+mod scale;
 mod session;
 mod settings;
 mod theme;
@@ -213,18 +215,27 @@ impl Application {
             .resizable()
             .build()?;
 
-        let ppp = window.display_scale();
-        let gui = Gui::new(
+        // Sized before going fullscreen, so leaving it finds the right size.
+        let largest = largest_fitting_scale(&window).unwrap_or(MAX_SCALE);
+        if let Err(e) = size_to_scale(&mut window, settings.scale, largest) {
+            notice_queue.push(window_size_error(e));
+        }
+
+        let ppp = gui_scale(window.size_in_pixels());
+        let mut gui = Gui::new(
             ppp,
             settings
                 .theme
                 .is_dark(sdl3::VideoSubsystem::get_system_theme()),
         );
+        gui.set_largest_scale(largest);
 
         if window.set_fullscreen(settings.fullscreen).is_err() {
             settings.fullscreen = window.fullscreen_state() != FullscreenType::Off;
         }
-        window.set_minimum_size(160, 144)?;
+        // 2x is the smallest scale offered; smaller would only shrink the GUI.
+        let (min_w, min_h) = window_size(2, window.pixel_density());
+        window.set_minimum_size(min_w, min_h)?;
 
         let canvas = window.into_canvas();
         log::info!("renderer {}", canvas.renderer_name);
@@ -370,7 +381,15 @@ impl Application {
 
             let size = self.canvas.output_size()?;
             let in_game = matches!(self.screen, Screen::Running(_));
-            self.gui.set_ppp(self.canvas.window().display_scale());
+            self.gui.set_ppp(gui_scale(size));
+            // The display, its scale or the taskbar may have changed. A
+            // fullscreen window has no borders, so it keeps the last windowed
+            // answer.
+            if !self.settings.fullscreen
+                && let Some(largest) = largest_fitting_scale(self.canvas.window())
+            {
+                self.gui.set_largest_scale(largest);
+            }
             let notices = self.notice_queue.shown().collect();
             let paused = self.pauses.contains(PauseReason::Player) && in_game;
             let (mut output, choice) = self.gui.run(size, in_game, paused, notices, &self.settings);
@@ -395,8 +414,9 @@ impl Application {
                 Some(MenuChoice::ToPicker) => self.set_screen(Screen::Picker),
                 Some(MenuChoice::Setting { change, save }) => {
                     match change {
-                        settings::SettingChange::Volume(_) => self.settings.apply(change),
-                        settings::SettingChange::Muted(_) => self.settings.apply(change),
+                        settings::SettingChange::Volume(_)
+                        | settings::SettingChange::Muted(_)
+                        | settings::SettingChange::Palette(_) => self.settings.apply(change),
                         settings::SettingChange::Fullscreen(fullscreen) => {
                             if fullscreen != self.settings.fullscreen
                                 && self.set_fullscreen(fullscreen)
@@ -404,12 +424,19 @@ impl Application {
                                 self.settings.apply(change);
                             }
                         }
+                        settings::SettingChange::Scale(_) => {
+                            // While fullscreen the choice is only saved; it
+                            // takes effect on leaving fullscreen.
+                            self.settings.apply(change);
+                            if !self.settings.fullscreen {
+                                self.resize_to_scale();
+                            }
+                        }
                         settings::SettingChange::Theme(theme) => {
                             self.gui
                                 .set_theme(theme.is_dark(sdl3::VideoSubsystem::get_system_theme()));
                             self.settings.apply(change);
                         }
-                        settings::SettingChange::Palette(_) => self.settings.apply(change),
                     }
                     if save {
                         self.save_settings();
@@ -678,6 +705,12 @@ impl Application {
             ));
             false
         } else {
+            if !fullscreen {
+                // Let SDL finish restoring the old windowed size first, so it
+                // doesn't undo ours.
+                self.canvas.window().sync();
+                self.resize_to_scale();
+            }
             true
         }
     }
@@ -861,4 +894,50 @@ impl Application {
     pub fn report_log_error(&mut self, message: String) {
         self.notify(Notice::new_error(NoticeSource::Log, message));
     }
+
+    /// Sizes the window to the saved scale, or the largest that fits, and
+    /// centres it on its display.
+    fn resize_to_scale(&mut self) {
+        let window = self.canvas.window_mut();
+        let largest = largest_fitting_scale(window).unwrap_or(MAX_SCALE);
+        let result = size_to_scale(window, self.settings.scale, largest);
+        self.gui.set_largest_scale(largest);
+        if let Err(e) = result {
+            self.notify(window_size_error(e));
+        }
+    }
+}
+
+/// The largest scale SDL's answers allow, if there is no answer to go on.
+const MAX_SCALE: u8 = 10;
+
+/// The largest scale that fits on the window's display, or `None` if SDL
+/// cannot say where the window is or how much room the display has.
+fn largest_fitting_scale(window: &Window) -> Option<u8> {
+    let bounds = window.get_display().ok()?.get_usable_bounds().ok()?;
+    Some(largest_scale(
+        (bounds.width(), bounds.height()),
+        window.border_size().unwrap_or_default(),
+        window.pixel_density(),
+    ))
+}
+
+/// Sizes the window to a scale, no larger than `largest`, and centres it.
+/// The size comes first, so the centring uses it.
+fn size_to_scale(
+    window: &mut Window,
+    scale: u8,
+    largest: u8,
+) -> Result<(), sdl3::IntegerOrSdlError> {
+    let (w, h) = window_size(scale.min(largest), window.pixel_density());
+    window.set_size(w, h)?;
+    window.set_position(WindowPos::Centered, WindowPos::Centered);
+    Ok(())
+}
+
+fn window_size_error(e: sdl3::IntegerOrSdlError) -> Notice {
+    Notice::new_error(
+        NoticeSource::Settings,
+        format!("could not resize the window: {e}"),
+    )
 }

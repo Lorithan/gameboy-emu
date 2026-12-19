@@ -64,6 +64,8 @@ struct Menu {
     gui: Gui,
     in_game: bool,
     settings: Settings,
+    /// The drawable size in pixels given to `Gui::run`.
+    size: (u32, u32),
 }
 
 impl Menu {
@@ -73,7 +75,9 @@ impl Menu {
             gui: Gui::new(1.0, true),
             in_game,
             settings: Settings::default(),
+            size: SIZE,
         };
+        menu.gui.set_largest_scale(4);
         menu.gui.set_menu(true);
         menu.frame();
         menu
@@ -82,7 +86,7 @@ impl Menu {
     fn frame(&mut self) -> Option<MenuChoice> {
         let (mut output, choice) =
             self.gui
-                .run(SIZE, self.in_game, false, Vec::new(), &self.settings);
+                .run(self.size, self.in_game, false, Vec::new(), &self.settings);
         // No painter here: egui asserts that texture changes are handled.
         output.textures_delta.clear();
         choice
@@ -187,7 +191,10 @@ fn the_back_item_returns_to_the_main_page() {
     for in_game in [false, true] {
         let mut menu = Menu::open(in_game);
         menu.enter_settings();
-        assert_eq!(menu.keys(&[Down, Down, Down, Down, Down, Return]), None);
+        assert_eq!(
+            menu.keys(&[Down, Down, Down, Down, Down, Down, Return]),
+            None
+        );
         assert!(!menu.gui.back(), "on the main page, in game: {in_game}");
         assert_eq!(menu.keys(&[Return]), None, "Settings has focus");
         assert!(menu.gui.back(), "in game: {in_game}");
@@ -376,3 +383,7 @@ fn backspace_delete_home_and_end_edit_the_typed_volume() {
 }
 
 mod palette;
+
+mod scale;
+
+mod fit;

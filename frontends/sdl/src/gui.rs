@@ -16,6 +16,7 @@ use crate::{
     audio::MAX_VOLUME,
     input::{StickChange, StickDirection},
     repeat::KeyRepeat,
+    scale::current_scale,
     settings::{ALL_PALETTES, ALL_THEMES, SettingChange, Settings},
     theme::{error_colors, info_colors, visuals},
 };
@@ -26,6 +27,8 @@ const BACKDROP: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0x0F
 /// The menu box's width, the same on every page so it does not jump.
 const MENU_WIDTH: f32 = 280.0;
 const NOTICE_OUTLINE_WIDTH: f32 = 3.0;
+/// The smallest window scale offered.
+const MIN_SCALE: u8 = 2;
 
 pub fn pad_key(button: Button) -> Option<egui::Key> {
     match button {
@@ -119,6 +122,9 @@ pub struct Gui {
     menu: Option<Page>,
     focus: Option<Focus>,
     repeat: KeyRepeat,
+    /// The largest window scale that fits on the display, the last one the
+    /// row offers.
+    largest_scale: u8,
 }
 
 impl Gui {
@@ -135,6 +141,7 @@ impl Gui {
             menu: None,
             focus: None,
             repeat: KeyRepeat::new(),
+            largest_scale: Settings::default().scale,
         }
     }
 
@@ -170,13 +177,17 @@ impl Gui {
             .native_pixels_per_point = Some(self.ppp);
 
         let show_menu = self.menu;
+        let scales = Scales {
+            largest: self.largest_scale,
+            current: current_scale((w, h), settings.fullscreen, settings.scale),
+        };
         let focus = std::mem::take(&mut self.focus);
         let mut choice = None;
         let mut page_action = None;
         let output = self.ctx.run_ui(raw, |ui| {
             page_action = match show_menu {
                 Some(Page::Main) => menu(ui, in_game, focus),
-                Some(Page::Setting) => settings_menu(ui, focus.is_some(), settings),
+                Some(Page::Setting) => settings_menu(ui, focus.is_some(), settings, scales),
                 None => None,
             };
             if paused {
@@ -354,6 +365,10 @@ impl Gui {
         }
     }
 
+    pub fn set_largest_scale(&mut self, largest: u8) {
+        self.largest_scale = largest;
+    }
+
     pub(crate) fn set_ppp(&mut self, ppp: f32) {
         self.ppp = ppp
     }
@@ -500,7 +515,19 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus: Option<Focus>) -> Option<PageAc
     choice
 }
 
-fn settings_menu(ui: &mut egui::Ui, focus_first: bool, settings: &Settings) -> Option<PageAction> {
+/// The window scales the settings page offers, and the one to highlight.
+#[derive(Debug, Clone, Copy)]
+struct Scales {
+    largest: u8,
+    current: Option<u8>,
+}
+
+fn settings_menu(
+    ui: &mut egui::Ui,
+    focus_first: bool,
+    settings: &Settings,
+    scales: Scales,
+) -> Option<PageAction> {
     let mut choice = None;
 
     let mut volume = settings.volume;
@@ -644,6 +671,40 @@ fn settings_menu(ui: &mut egui::Ui, focus_first: bool, settings: &Settings) -> O
             });
 
             ui.add_space(8.0);
+            ui.label("Window size");
+            ui.horizontal(|ui| {
+                // "-" and "+" take a quarter of the width each, the scale
+                // the half between them.
+                let spacing = ui.spacing().item_spacing.x;
+                let button_width = (ui.available_width() - 2.0 * spacing) / 4.0;
+                let step_button =
+                    |label| egui::Button::new(label).min_size(egui::vec2(button_width, 0.0));
+
+                let minus = ui.add(step_button("\u{2212}"));
+                let value = match scales.current {
+                    Some(scale) => scale_label(scale),
+                    None => String::from("Custom"),
+                };
+                ui.add_sized(
+                    [
+                        ui.available_width() - button_width - spacing,
+                        minus.rect.height(),
+                    ],
+                    egui::Label::new(value),
+                );
+                let plus = ui.add(step_button("+"));
+
+                // Between scales, step from the saved one, as far as it fits.
+                let from = scales.current.unwrap_or(settings.scale.min(scales.largest));
+                if minus.clicked() && from > MIN_SCALE {
+                    choice = setting(SettingChange::Scale(from - 1), true);
+                }
+                if plus.clicked() && from < scales.largest {
+                    choice = setting(SettingChange::Scale(from + 1), true);
+                }
+            });
+
+            ui.add_space(8.0);
             ui.vertical_centered_justified(|ui| {
                 if ui.button("Back").clicked() {
                     choice = Some(PageAction::Back);
@@ -651,6 +712,10 @@ fn settings_menu(ui: &mut egui::Ui, focus_first: bool, settings: &Settings) -> O
             });
         });
     choice
+}
+
+fn scale_label(scale: u8) -> String {
+    format!("{scale}\u{d7}")
 }
 
 fn setting(change: SettingChange, save: bool) -> Option<PageAction> {

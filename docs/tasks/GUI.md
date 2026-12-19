@@ -1076,17 +1076,17 @@ A manual check at 100% and 150% display scale covers:
 
 **Agreed by the user on 2026-12-19,** with the fullscreen highlight rule. Next: the user implements G6. At review the assistant connects the tests and applies the three amendments.
 
-## G6 amendment: the GUI follows the image, and the row becomes a stepper (proposed 2026-12-19, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
+## G6 amendment: the GUI follows the image, and the row becomes a stepper (agreed 2026-12-19, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
 
 **What was found:** during implementation, the user noticed the menu doesn't grow with the window. Measuring the settings page at today's GUI size showed a bigger problem. The page is 519 points tall with one line of scale buttons, 566 with two (2× to 9×) and 613 with three (2× to 10×), shadow included. A 4× window is 576 pixels tall, so the page only just fits at 4×. At 3× (432) and 2× (288) it overflows. Decision 1 kept the GUI's size fixed, and decision 2 assumed the menu fits at 2×; neither was measured. The user chose to scale the GUI with the image, and a stepper for the row.
 
 **Changed decisions:**
-- **1, amended: the GUI follows the game image.** The GUI scale is the display scale × the image's whole scale ÷ 4. The image's whole scale is the largest whole multiple of 160×144 that fits the drawable area: the scale it is drawn at, at least 1. It is worked out every frame from the drawable size, so it holds for:
+- **1, amended: the GUI follows the game image.** The GUI scale is the image's whole scale ÷ 4. Windows' display scale is left out (see below). The image's whole scale is the largest whole multiple of 160×144 that fits the drawable area: the scale it is drawn at, at least 1. It is worked out every frame from the drawable size, so it holds for:
   - **a window at a chosen scale:** n× gives n ÷ 4;
   - **fullscreen:** the display's size, for example 10× on a 2560×1440 display, so 2.5;
   - **a window resized by hand:** the whole scale the image lands on.
 
-  At 4× nothing changes. The menu, the notices and PAUSED all follow it. The picker's own drawing is unchanged.
+  At 4× nothing changes at 100% display scale. The menu, the notices and PAUSED all follow it. The picker's own drawing is unchanged.
 - **2, amended: the window's minimum size is 2×.** The minimum is set to the 2× size (320×288 pixels), since 2× is the smallest scale offered. A smaller window would only shrink the GUI further.
 - **6, replaced: the row is a stepper.** "Window size", then one line: a "−" button, the scale, and a "+" button.
   - **The value shown:** the scale in use, as `current_scale` gives it ("4×"). When the window isn't at a whole scale, it shows "Custom".
@@ -1096,12 +1096,12 @@ A manual check at 100% and 150% display scale covers:
   - **Its place:** the row stays between Palette and Back.
 
 **Names the tests pin:**
-- `scale::gui_scale(display_scale: f32, pixels: (u32, u32)) -> f32`.
+- `scale::gui_scale(pixels: (u32, u32)) -> f32`.
 - `Gui::run` and the `Menu` test helper are unchanged, apart from the helper gaining a drawable size it passes to `run`, so a test can set a window between scales.
 
 **Tests (proposed):**
 - **`scale/tests.rs`, `gui_scale`:**
-  - 4× gives the display scale, at 100% and 150%;
+  - 4× gives 1;
   - 2× gives half, and 9× gives 2.25;
   - a 2560×1440 drawable gives 2.5;
   - a hand-resized 700×600 gives 1;
@@ -1118,3 +1118,51 @@ A manual check at 100% and 150% display scale covers:
 - Items 2 and 8 also check that the menu keeps the same share of the window at each scale, and stays sharp.
 - Item 5 also checks the menu at fullscreen size.
 - A new item: the window can't be made smaller than 2× by hand.
+
+**Agreed by the user on 2026-12-19, with one change found before implementing.** As proposed, the GUI scale was the display scale × the image's scale ÷ 4. But Windows' display scale doesn't change the window, whose size is in pixels (the display-scale trial). At 150% it would still multiply the GUI: the settings page would be about 778 pixels tall in a 576-pixel 4× window. That overflows at every size, and it already did before G6. The user chose to leave the display scale out. The GUI is then always the same share of the window, at any display scale, and bigger text comes from choosing a bigger window. `Gui::new` and the per-frame `set_ppp` take `gui_scale` of the drawable size.
+
+At the user's request, the assistant implements the amendment as well as the earlier wiring.
+
+## G6 result (2026-12-19, [#137](https://github.com/Lorithan/gameboy-emu/issues/137))
+
+**Who wrote what:**
+- **The user:** the three functions in `scale.rs` (`largest_scale`, `window_size`, `current_scale`) and the `scale` key in `settings.rs`.
+- **The assistant, at the user's request:** the rest. That is `gui_scale`, the GUI's stepper row, and in `lib.rs`:
+  - sizing the window at startup, before going fullscreen;
+  - resizing and re-centring when a scale is chosen and when leaving fullscreen, which waits for SDL to finish the switch first;
+  - refreshing the largest scale every frame unless fullscreen;
+  - the GUI scale at startup and every frame;
+  - the 2× minimum size.
+
+**Review rounds fixed:**
+- The range check tested the volume instead of the scale.
+- `scale` read as an integer, which would have rejected the whole file over a value like `4.5`.
+- The range was `1..=10`, and the non-integer notice didn't name the value.
+- In `lib.rs`: `?` on the display lookup would have stopped startup, the largest scale was computed but never used, and the window wasn't re-centred.
+
+**The amendment:** the user found the menu didn't grow with the window. Measuring showed the settings page overflowed 2× and 3× windows. The GUI now follows the image, and the row became a stepper (see "G6 amendment").
+
+**Tests:** 26 new, all wired in:
+- `scale/tests.rs` (12);
+- `settings/tests/scale.rs` (6);
+- `gui/tests/menu/scale.rs` (6, the stepper);
+- `gui/tests/menu/fit.rs` (2).
+
+Three existing tests were amended: the `Menu` helper sets the largest scale and has a drawable size, and two tests reach Back with six Downs. 12 of 12 deliberate breaks of the amendment fail at least one test.
+
+**Checks:**
+- **1,237 passed with 104 ignored** in debug and release; fmt and strict Clippy clean in both.
+- All 20 fixture scripts pass.
+
+**Manual checklist** (release build; scripted keys, with the drawable size read from the window's client area; the user's `settings.toml` restored byte for byte after each run). Every item passes at 100% and at 150% display scale, with identical numbers:
+1. With no key, the window opens with a 640×576 drawable area, showing "4×".
+2. Stepping down to 2× and up to 9× gives exactly 160n×144n each time, re-centred and saved once. "−" at 2× and "+" at 9× do nothing and save nothing. The page fits at 2× and keeps its share of the window at 9×.
+3. A restart keeps the scale. `scale = 11` and `"big"` give 4× and a notice naming the value.
+4. A saved `scale = 10` opens at 9× with no notice. The row shows 9× and the file keeps 10.
+5. In fullscreen, "+" saves 6×, shows it, and stays fullscreen. The menu there is 2.5 times its old size. Leaving fullscreen gives 960×864, also after a hand resize.
+6. A hand resize shows "Custom" and keeps the setting. Windows can't size the window below 320×288. A relaunch returns to the saved scale.
+7. The user checked the stepper with the mouse and the pad.
+8. At 150%, the same numbers, and the page is identical to the 100% run, so it no longer depends on the display scale.
+9. No egui warnings in the log.
+
+**Noted, not changed:** SDL centres the drawable area, not the whole window, so the window sits half the title-bar difference above centre (11.5 pixels at 100%, 17 at 150%). The title bar stays on screen at 9×.
