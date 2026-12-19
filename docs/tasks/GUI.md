@@ -770,7 +770,7 @@ A manual check covers both palettes in a game, switching behind the open menu, t
 
 **Agreed by the user on 2026-12-18,** with decision 10 added at their question about Game Boy Color. Next: the assistant writes the G5 test contract.
 
-## G5 test contract (proposed 2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
+## G5 test contract (agreed 2026-12-18, [#136](https://github.com/Lorithan/gameboy-emu/issues/136))
 
 **Names the tests pin:**
 - `settings::Palette { Grey, Green }`: `Copy`, `PartialEq`, `Debug`, `Default` = `Grey`, written lower-case, `"gray"` read as `Grey`. Also the `Settings::palette` field and `SettingChange::Palette(Palette)`.
@@ -831,5 +831,5 @@ A manual check covers both palettes in a game, switching behind the open menu, t
   - **The session (4):** a palette change not rewriting; writing every call; the palette not remembered; the session always writing grey.
   - **The page (5):** no palette row; the buttons swapped; a button not saved; the current palette giving nothing; a palette button giving a theme change.
 
-**Next:** the user agrees or amends this contract; then the user implements G5.
+**Agreed by the user on 2026-12-18.** Next: the user implements G5. At review the assistant applies the wiring and the three amended tests.
 
