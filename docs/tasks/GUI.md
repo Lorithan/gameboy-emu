@@ -1167,7 +1167,7 @@ Three existing tests were amended: the `Menu` helper sets the largest scale and 
 
 **Noted, not changed:** SDL centres the drawable area, not the whole window, so the window sits half the title-bar difference above centre (11.5 pixels at 100%, 17 at 150%). The title bar stays on screen at 9×.
 
-## G3 decisions (proposed 2026-12-19, [#124](https://github.com/Lorithan/gameboy-emu/issues/124))
+## G3 decisions (agreed 2026-12-26, [#124](https://github.com/Lorithan/gameboy-emu/issues/124))
 
 Already agreed in M8 decision 6: `.gb` and `.gbc` files whose header passes the check; Game Boy Color-only and unsupported cartridges greyed out with the reason; the file name, not the header title; a case-insensitive sort; subfolders scanned; a missing folder giving a notice and the folder chooser; the folder saved in `settings.toml` and chosen with SDL's folder dialog; Ctrl+O and dropping a file kept as fallbacks. G0 decision 8: "Back to picker" becomes "Back to library".
 
@@ -1197,15 +1197,15 @@ Found before proposing:
    - a subfolder that cannot be read is skipped, and each scan logs one warning with how many were skipped and the first;
    - the scan stops after **10,000 entries** (files and folders), keeps what it found and shows an Info notice saying the folder is too large. That bounds a scan of a whole drive chosen by mistake.
 6. **The row:** the file name without its extension; below it, in dimmer text, the subfolder it is in relative to the library folder, when it is not at the top. Two files with the same name in the same folder (`Tetris.gb` and `Tetris.gbc`) look alike apart from a greyed reason, an accepted limit.
-7. **Order:** by the name shown, case-insensitively (Unicode lower case); ties by the subfolder, likewise, then by the extension, then by the exact path, so the order is total and repeatable. Greyed entries sort with the rest, not at the end. Numbers sort as text ("Game 10" before "Game 2"); natural number order is the alternative.
-8. **When the folder is scanned:** at launch when a folder is set (also with a ROM on the command line, so "Back to library" has a list); when a folder is chosen; on returning to the library from a game; and with a Rescan button. The scan runs on the main thread, and is logged at info with the folder, the counts (games, greyed, files skipped) and the time taken. If the manual check finds a noticeable pause, a background scan becomes a follow-up.
+7. **Order:** by the name shown, case-insensitively (Unicode lower case); ties by the subfolder, likewise, then by the extension, then by the exact path, so the order is total and repeatable. Greyed entries sort with the rest, not at the end. Numbers sort as text ("Game 10" before "Game 2"): games have titles, not numbers (the user, 2026-12-26).
+8. **When the folder is scanned,** as rarely as possible (the user, 2026-12-26): at launch when a folder is set (also with a ROM on the command line, so "Back to library" has a list); when a folder is chosen; and with a Rescan button. Returning from a game keeps the list as it was; a game removed since the scan gives the usual load Error notice. The scan runs on the main thread, and is logged at info with the folder, the counts (games, greyed, files skipped) and the time taken. If the manual check finds a noticeable pause, a background scan becomes a follow-up.
 9. **A missing folder:** if the folder is not found, is not a folder, or cannot be read when a scan starts, an Error notice (a new `Library` source) names the folder and why. The list is emptied, and the screen says the folder wasn't found and focuses "Choose folder…". The setting is kept, so plugging a drive back in and pressing Rescan, or relaunching, brings the list back. The OS dialog is not opened by itself: decision 6's "the folder chooser" is read as the focused button.
 10. **The screen,** in egui, replacing `PickerLayout` and `layout.rs`:
-    - **At the top:** the folder (shortened from the left with "…" if it doesn't fit), then "Choose folder…", "Rescan" and "Open file…" buttons.
+    - **At the top:** the folder (shortened from the left with "…" if it doesn't fit), then "Choose folder…", "Rescan" and "Open ROM…" buttons. "Open ROM…" is in every state, the no-folder one included: it opens the file dialog and launches one ROM without setting up a library (the user, 2026-12-26).
     - **Below:** a scrolling list of the rows, each as wide as the list.
-    - **With no folder set:** "Choose a folder with your Game Boy games", with "Choose folder…" focused and "Open file…" beside it.
+    - **With no folder set:** "Choose a folder with your Game Boy games", with "Choose folder…" focused and "Open ROM…" beside it.
     - **With no games found:** "No games found in" and the folder, with the same buttons.
-    - **Focus:** on first showing, the first playable game, or "Choose folder…" when there is none. Returning from a game focuses that game and scrolls to it; a rescan keeps the focused game if it is still there.
+    - **Focus:** on first showing, the first playable game, or "Choose folder…" when there is none. Returning from a game focuses that game and scrolls to it, when it came from the list; a rescan keeps the focused game if it is still there.
     - **Input:** the arrows, WASD, the D-pad and the stick move focus (with the existing pad repeat); Enter, Space and South launch; a click launches; the wheel scrolls. Escape and Guide open the menu (Settings, Quit). East does nothing here.
     - Dropping a file and Ctrl+O still open a file from anywhere; Enter and O no longer open the file dialog by themselves.
 11. **Routing:** the library screen is a GUI layer, so its events go to egui (`route`'s `gui_up` is true on the library or with the menu open). Hotkeys still apply.
@@ -1219,4 +1219,6 @@ Found before proposing:
     - `layout.rs`'s tests go with the module.
     - **Manual checklist:** the folder dialog; the user's own library; a missing folder (a USB drive pulled out) and Rescan after plugging it back; a generated library of a few thousand files for the scan time, scrolling and CPU; the pad; 2× and fullscreen; the log lines.
 
-**Choices for the user** beyond accepting the recommendations above: natural number order (7); the limits of 8 levels and 10,000 entries (5); rescanning on every return to the library (8); and a missing folder focusing the button rather than opening the dialog (9).
+**Agreed by the user on 2026-12-26,** with plain-text order (7), the limits as proposed ("maybe even more than enough", 5), no rescan on returning from a game (8), the focused button for a missing folder (9), and an "Open ROM…" button in every state (10).
+
+**Raised, not in G3:** where save files live. They stay next to the ROM (`saves::save_path`, M5) unless the user decides otherwise: the scan ignores `.sav` files, so they don't touch the list. A central saves folder would need a key for same-named ROMs in different subfolders, would lose saves when the library moves, and would need the existing saves moved. Reasons to revisit, as a later slice: a read-only library folder, and `Tetris.gb` and `Tetris.gbc` in one folder sharing `Tetris.sav` (a collision today).
