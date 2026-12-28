@@ -1209,6 +1209,7 @@ Found before proposing:
     - **Input:** the arrows, WASD, the D-pad and the stick move focus (with the existing pad repeat); Enter, Space and South launch; a click launches; the wheel scrolls. Escape and Guide open the menu (Settings, Quit). East does nothing here.
     - Dropping a file and Ctrl+O still open a file from anywhere; Enter and O no longer open the file dialog by themselves.
 11. **Routing:** the library screen is a GUI layer, so its events go to egui (`route`'s `gui_up` is true on the library or with the menu open). Hotkeys still apply.
+    - *Amended 2026-12-28 (the user):* one flag can't tell the library from the menu. With `gui_up` true, Escape would go back instead of opening the menu, and East and Start would go back with nothing to go back to. `route` takes a `Layer { Game, Library, Menu }` instead, which `Application` works out from the screen and whether the menu is open. On the library, Escape and Guide open the menu, East and Start are ignored, and other input goes to egui. In a game and in the menu, routing is unchanged.
 12. **Choosing the folder:** SDL's folder dialog, starting in the current folder if there is one, under the Dialog pause reason like the file dialog, and never two dialogs at once. A chosen folder is saved once and scanned; Cancel changes nothing; a failure is an Error notice from the Dialog source. Only the library screen offers it, not the settings page.
 13. **The menu:** "Back to picker" becomes "Back to library", and the screen's name in the code follows (`Screen::Library`).
 14. **Evidence (proposed):**
@@ -1241,6 +1242,7 @@ Found before proposing:
   - `MenuChoice` gains `Launch(PathBuf)`, `ChooseFolder`, `Rescan` and `OpenRom`; `ToPicker` becomes `ToLibrary`. `MenuChoice` and the private `PageAction` lose `Copy` (a `PathBuf`).
   - `Gui::focus_game(&mut self, path: &Path)`: the library focuses that game when next shown, if it is listed and playable; `Application` calls it when a game launched from the list ends.
 - **`NoticeSource::Library`** for the missing-folder Error and the too-large Info (no test).
+- **`routing`** (amended 2026-12-28): `enum Layer { Game, Library, Menu }` (`Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`), replacing `route`'s `gui_up: bool`: `route(event, layer)`.
 
 **Behaviour pinned beyond the decisions:**
 - **Depth:** a game in a folder 8 levels below the library is listed; 9 levels is not, and a folder too deep is not "skipped".
@@ -1265,11 +1267,12 @@ Found before proposing:
 - **`gui/tests/library.rs` (14)**, wired in with `mod library;` in `gui/tests.rs`, driving egui as the menu tests do: "Choose folder…" focused with no folder, a missing folder, no games, or only greyed games; the top row's buttons in each state; the first game focused and launched; greyed games never focused; Up reaching the buttons; Down reaching the 60th game; `focus_game` (after drawing, before the first frame, and on a greyed or missing game); a rescan keeping the game or falling back to the first playable; the menu taking the keys and the game keeping its focus; every state, with a long folder and long names, fitting a 2× window.
 - **Amended (`gui/tests/menu.rs`, `menu/fit.rs`):** the `Menu` helper draws the menu over a library of two games when not in a game (so every menu test also checks that the menu, not the list, takes the keys) and passes a `View`; `ToPicker` becomes `ToLibrary`; `on_the_picker_settings_is_the_first_item` becomes `on_the_library_…`; `fit.rs` passes the view.
 - **Removed:** `layout/tests.rs` (14) with `layout.rs`, which only the picker used.
+- **Routing (`routing/tests.rs`, amended 2026-12-28): 1 new, 11 amended.** Every test takes a `Layer` in place of the flag: the ones that held "in both states" now hold on all three layers, and those for a GUI layer hold on the library and the menu. Escape opens the menu on the library; O alone goes to egui there. New: on the library, East and Start do nothing.
 
-After the implementation: **1,273 passed** (1,237 + 50 − 14).
+After the implementation: **1,274 passed** (1,237 + 50 + 1 − 14).
 
 **Not tested automatically, and why:**
-- **The wiring in `Application`:** when it scans, the folder dialog, the notices, the log lines, `focus_game` on return, the routing with the library as a GUI layer, and East doing nothing there. The checklist covers them.
+- **The wiring in `Application`:** when it scans, the folder dialog, the notices, the log lines, `focus_game` on return, and the `Layer` it passes to `route`. The checklist covers them.
 - **Clicks**, the wheel, the pad and the rows' look (the folder line, the reason, the greyed style).
 - **Scrolling to the focused row.** egui moves the focus to a row outside the view without scrolling, so a missing `scroll_to_me` survives the tests (below).
 - **Linked files** read through: making a file symlink needs Developer Mode or administrator rights.
@@ -1292,3 +1295,4 @@ After the implementation: **1,273 passed** (1,237 + 50 − 14).
   - **The key (6 of 6):** never read; any value read as a path; no notice; a notice without the value; never written; a non-UTF-8 path written lossily.
   - **The screen (10 of 12):** greyed rows focusable; the first game focused even if greyed; Rescan with no folder; Open ROM before Rescan; `focus_game` ignored, or honoured for a greyed game; ids by position; closing the menu not refocusing; a folder that widens the screen instead of shortening; "Back to library" giving Resume.
   - **Survived (2):** the library asking for focus while the menu is open (the menu already holds it whenever the tests look; a review item), and no scrolling to the focused row (checklist item 4 and 6).
+- **The routing amendment** (2026-12-28, the same worktree with a reference `Layer`): the 22 routing tests pass, fmt and strict Clippy are clean, and **8 of 8 deliberate breaks** fail at least one test: Escape going back on the library; East and Start going back, reaching the game, or Start opening the menu on the library; the library or the menu not a GUI layer; East and Start ignored in the menu or in a game.
