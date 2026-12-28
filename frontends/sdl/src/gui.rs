@@ -1,10 +1,12 @@
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::{Component, MAIN_SEPARATOR, Path, PathBuf},
     time::Instant,
 };
 
-use egui::{Color32, TextFormat, TextStyle, Visuals, text::LayoutJob};
+use egui::{
+    Color32, Sense, StrokeKind, TextStyle, Visuals, text::LayoutJob, text::TextWrapping, vec2,
+};
 use sdl3::{
     gamepad::Button,
     keyboard::{Mod, Scancode},
@@ -635,39 +637,16 @@ fn library_page(
                 }
             });
 
-            let font_id = TextStyle::Button.resolve(ui.style());
-
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
                     // full-width rows
                     for game in games {
-                        let mut job = LayoutJob::default();
-                        job.append(
-                            &game.name,
-                            0.0,
-                            TextFormat::simple(font_id.clone(), Color32::PLACEHOLDER),
-                        );
-                        if let Some(folder) = &game.folder {
-                            job.append(
-                                &folder.display().to_string(),
-                                12.0,
-                                TextFormat::simple(font_id.clone(), ui.visuals().weak_text_color()),
-                            );
-                        }
-                        if let Some(reason) = game.unplayable {
-                            job.append(
-                                &reason.to_string(),
-                                12.0,
-                                TextFormat::simple(font_id.clone(), ui.visuals().weak_text_color()),
-                            );
-                        }
                         let response = ui
                             .push_id(&game.path, |ui| {
-                                // Disabled = greyed, can't be focused or clicked.
-                                ui.add_enabled(
-                                    game.unplayable.is_none(),
-                                    egui::Button::new(job).truncate(),
-                                )
+                                ui.add_enabled_ui(game.unplayable.is_none(), |ui| {
+                                    game_card(ui, game)
+                                })
+                                .inner
                             })
                             .inner;
                         if want_focus && target.as_deref() == Some(game.path.as_path()) {
@@ -958,7 +937,57 @@ fn set_sizes(ctx: &egui::Context) {
     });
 }
 
-use std::path::{Component, MAIN_SEPARATOR};
+/// One game as a card: the name, then, dimmer, why it's greyed and its subfolder.
+fn game_card(ui: &mut egui::Ui, game: &Game) -> egui::Response {
+    let padding = ui.spacing().button_padding;
+    let font_id = TextStyle::Button.resolve(ui.style());
+    let row_height = ui.text_style_height(&TextStyle::Button);
+
+    // The second line: the reason first, then the folder.
+    let details: Vec<String> = game
+        .unplayable
+        .map(|r| r.to_string())
+        .into_iter()
+        .chain(game.folder.as_ref().map(|f| f.display().to_string()))
+        .collect();
+    let lines = if details.is_empty() { 1.0 } else { 2.0 };
+
+    // 1. Reserve the space and react to the mouse and keyboard.
+    let size = vec2(ui.available_width(), lines * row_height + 2.0 * padding.y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+
+    // 2. Paint only if it's on screen (most of 3,000 rows aren't).
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response); // inactive, hovered or active (focused)
+        let frame = rect.expand(visuals.expansion);
+        ui.painter().rect(
+            frame,
+            visuals.corner_radius,
+            visuals.weak_bg_fill,
+            visuals.bg_stroke,
+            StrokeKind::Inside,
+        );
+
+        let text = visuals.text_color();
+        let dim = text.gamma_multiply(ui.visuals().weak_text_alpha);
+        let width = rect.width() - 2.0 * padding.x;
+        let line = |s: String, color| {
+            let mut job = LayoutJob::simple_singleline(s, font_id.clone(), color);
+            job.wrap = TextWrapping::truncate_at_width(width); // cut with "…"
+            ui.painter().layout_job(job)
+        };
+
+        let top_left = rect.min + padding;
+        ui.painter()
+            .galley(top_left, line(game.name.clone(), text), text);
+        if !details.is_empty() {
+            let second = top_left + vec2(0.0, row_height);
+            ui.painter()
+                .galley(second, line(details.join("  ·  "), dim), dim);
+        }
+    }
+    response
+}
 
 /// `folder` as text that fits `max` points, dropping folders from the front
 /// behind "…" (`…\Game Boy\Homebrew`).
