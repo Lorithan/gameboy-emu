@@ -1369,3 +1369,62 @@ After the implementation: **1,274 passed** (1,237 + 50 + 1 − 14).
 - **Hidden mismatches:** a few things can hide from the tests while the screenshots catch them. Here that was the focus moving without the view following, a reason cut off, and text unreadable in one state.
 
 **Follow-ups:** G3b background scan [#138](https://github.com/Lorithan/gameboy-emu/issues/138) (next); idle CPU [#139](https://github.com/Lorithan/gameboy-emu/issues/139) (unordered).
+
+## G3b decisions (proposed 2026-12-28, [#138](https://github.com/Lorithan/gameboy-emu/issues/138))
+
+**Why:** G3's checklist measured a 16 s first scan of 3,000 freshly written files (87 ms once they had been opened), with the window black throughout, because the scan at launch runs before the first frame (G3 decision 8). A cold USB drive or a slow network folder could do the same with a real library.
+
+**No new dependencies.** `std::thread` and `std::sync::mpsc`, as the file dialog already uses.
+
+1. **The scan runs on its own thread.**
+   - `library::scan` is unchanged: it is a plain function with no shared state.
+   - A scan starts by spawning a thread that runs it and sends the result back on a channel of its own, separate from the dialog channel. The main loop drains it every frame, beside `dialog_rx`.
+   - On the library screen the loop already wakes at least every 50 ms, so a result is picked up within 50 ms; in a game, every frame.
+   - The thread is the only new concurrency. It reads files and sends one message. It touches no `Application` state, no `NoticeQueue` and no SDL.
+2. **What the thread sends:** the scan's id, the folder, the `io::Result<Scan>` and the time taken. The main thread does the rest, as `scan_library` does now:
+   - the log line with the counts and the time;
+   - the too-large Info or the missing-folder Error;
+   - setting `Library`.
+
+   The skipped-folders warning stays inside `library::scan`. The `log` crate is safe to call from any thread.
+3. **Every scan has an id, and only the newest scan's result is used.** `Application` keeps the folder and id of the scan in progress, if any.
+   - A result whose id isn't the current one is dropped unread. It was superseded by a newer scan.
+   - A superseded thread is not stopped. It runs to its end, at most 10,000 entries (G3 decision 5), and its message is dropped.
+4. **During a scan:**
+   - **"Choose folder…"** stays available. A newly chosen folder starts a new scan that supersedes the old one, so a wrong or slow folder can be replaced without waiting.
+   - **"Rescan"** is hidden. The scan in progress gives the newer list anyway, and hiding it stops threads piling up.
+   - **"Open ROM…", the menu, the hotkeys and the game** all keep working. A ROM given on the command line starts at once, no longer after the scan.
+5. **The screen while scanning:**
+   - The top row shows the folder being scanned, with "Scanning…" in dimmer text below the buttons.
+   - **Rescan of the same folder:** the current list stays shown and usable until the new one arrives. A fast scan then changes nothing visible, with no flash of an empty screen.
+   - **A different folder, or the first scan:** no list, just "Scanning…".
+   - A **spinner** is optional. egui's `Spinner` repaints every frame while shown, but only during a scan.
+6. **The focus when the list arrives:**
+   - **A new folder, or the scan at launch:** `focus_first_game`, as G decided, unless a game is running. In that case nothing changes, and "Back to library" focuses the game as now.
+   - **A rescan:** the focused game is kept (G3 decision 10).
+   - **While scanning:** "Choose folder…" has the focus when there is no list.
+   - **The menu open when the list arrives:** the menu keeps the keys, and closing it focuses as above.
+7. **The notices:**
+   - The last scan's Library notice is still removed when a scan starts (G3), so Rescan clears a stale Error at once.
+   - A superseded scan gives no notice.
+8. **Quitting during a scan:** the window closes at once. The thread is not joined, because joining could wait as long as the slow scan itself. The process ends with it, which is safe for a thread that only reads files. The session's save is flushed as now, before quitting.
+9. **The data (proposed):**
+   - `Library` stays the result of the last scan used: `NoFolder`, `Missing` or `Scanned`. No `Scanning` variant, because a rescan keeps showing the old list.
+   - The scan in progress is separate: `Option<(id, folder)>` in `Application`.
+   - `View::Library` gains it, `View::Library { library, scanning: Option<&Path> }`, so the screen can draw §5.
+   - Starting a scan is one function in `library`, such as `spawn_scan(id, folder, sender)`, and the result is a small struct. The names are the user's choice within that shape.
+10. **Evidence (proposed):**
+    - **A real thread on a temporary folder:** `spawn_scan` sends one result with its id, folder and games; a missing folder sends the error.
+    - **The screen through egui**, as in G3:
+      - "Scanning…" with no list, and with the old list kept;
+      - Rescan hidden while scanning, and "Choose folder…" and "Open ROM…" there;
+      - the focus on arrival after a new folder, and after a rescan;
+      - every state fitting a 2× window.
+    - **The stale-result rule** if it lives in a small type of its own; otherwise review, plus the manual check.
+    - **Manual checklist:**
+      - a freshly generated library, scanned cold: the window draws at once and the menu, Quit and Open ROM work during the scan;
+      - Choose folder during a slow scan, and the new folder's list wins;
+      - Rescan hidden, then back;
+      - a ROM on the command line starting at once;
+      - the log line and notices unchanged;
+      - quitting mid-scan closes at once.
