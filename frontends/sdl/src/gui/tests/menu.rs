@@ -3,7 +3,8 @@
 //!
 //! These drive egui itself: each step presses one key and runs one frame.
 //! The menu opens on its main page: Resume, Settings, Back to library, Quit
-//! in a game, Settings and Quit on the library (renamed by #124 G3).
+//! in a game, Back, Settings and Quit on the library (renamed by #124 G3;
+//! Back added 2026-12-28). Back closes the menu as Resume does.
 //! Amended for G3: off a game the menu is drawn over a library with games,
 //! so every test here also checks that the menu, not the list, takes the
 //! keys. Choosing Settings shows the
@@ -154,12 +155,8 @@ impl Menu {
 
     /// From the main page in a game or on the library, onto the settings page.
     fn enter_settings(&mut self) {
-        let keys: &[Scancode] = if self.in_game {
-            &[Scancode::Down, Scancode::Return]
-        } else {
-            &[Scancode::Return]
-        };
-        assert_eq!(self.keys(keys), None, "opening the page chooses nothing");
+        let keys = [Scancode::Down, Scancode::Return];
+        assert_eq!(self.keys(&keys), None, "opening the page chooses nothing");
     }
 }
 
@@ -186,10 +183,17 @@ fn in_a_game_settings_is_the_second_item() {
 }
 
 #[test]
-fn on_the_library_settings_is_the_first_item() {
+fn on_the_library_back_is_the_first_item_and_closes_the_menu() {
     let mut menu = Menu::open(false);
-    assert_eq!(menu.keys(&[Return]), None);
+    assert_eq!(menu.keys(&[Return]), Some(MenuChoice::Resume));
+}
+
+#[test]
+fn on_the_library_settings_is_the_second_item() {
+    let mut menu = Menu::open(false);
+    assert_eq!(menu.keys(&[Down, Return]), None);
     assert!(menu.gui.back(), "on the settings page");
+    assert!(!menu.gui.back(), "then on the main page");
 }
 
 #[test]
@@ -207,7 +211,7 @@ fn the_items_around_settings_are_unchanged() {
         Some(MenuChoice::Quit)
     );
     let mut menu = Menu::open(false);
-    assert_eq!(menu.keys(&[Down, Return]), Some(MenuChoice::Quit));
+    assert_eq!(menu.keys(&[Down, Down, Return]), Some(MenuChoice::Quit));
 }
 
 #[test]
@@ -239,18 +243,20 @@ fn the_back_item_returns_to_the_main_page() {
 
 #[test]
 fn reopening_the_menu_starts_on_the_main_page() {
-    let mut menu = Menu::open(true);
-    menu.enter_settings();
-    menu.gui.set_menu(false);
-    menu.frame();
-    menu.gui.set_menu(true);
-    menu.frame();
-    assert!(!menu.gui.back());
-    assert_eq!(
-        menu.keys(&[Return]),
-        Some(MenuChoice::Resume),
-        "Resume has focus"
-    );
+    for in_game in [false, true] {
+        let mut menu = Menu::open(in_game);
+        menu.enter_settings();
+        menu.gui.set_menu(false);
+        menu.frame();
+        menu.gui.set_menu(true);
+        menu.frame();
+        assert!(!menu.gui.back(), "in game: {in_game}");
+        assert_eq!(
+            menu.keys(&[Return]),
+            Some(MenuChoice::Resume),
+            "Resume or Back has focus, in game: {in_game}"
+        );
+    }
 }
 
 #[test]

@@ -141,6 +141,10 @@ impl NoticeQueue {
     pub fn shown(&self) -> impl Iterator<Item = &Notice> {
         self.queue.iter().take(3).map(|(n, _)| n)
     }
+
+    pub fn remove(&mut self, source: NoticeSource) {
+        self.queue.retain(|(n, _)| n.source() != source);
+    }
 }
 
 #[cfg(test)]

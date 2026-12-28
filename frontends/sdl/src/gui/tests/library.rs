@@ -305,8 +305,8 @@ fn the_menu_takes_the_keys_and_the_game_keeps_its_focus() {
     assert_eq!(home.press(Down), None);
     home.gui.set_menu(true);
     home.frame();
-    // Settings, Quit: Down then Enter quits rather than launching.
-    assert_eq!(home.keys(&[Down, Return]), Some(MenuChoice::Quit));
+    // Back, Settings, Quit: two Downs then Enter quits rather than launching.
+    assert_eq!(home.keys(&[Down, Down, Return]), Some(MenuChoice::Quit));
     home.gui.set_menu(false);
     home.frame();
     assert_eq!(home.keys(&[Return]), launch("Beta"));

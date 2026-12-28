@@ -304,6 +304,7 @@ impl Application {
     /// Scans `folder` for the library and logs the result. Notices go to
     /// `notices`, so `new` can call this before `Application` exists.
     fn scan_library(folder: PathBuf, notices: &mut NoticeQueue) -> Library {
+        notices.remove(NoticeSource::Library);
         let start = Instant::now();
         match library::scan(&folder) {
             Ok(scan) => {

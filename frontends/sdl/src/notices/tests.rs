@@ -9,6 +9,9 @@
 //!
 //! The queue never reads the clock, so every test drives it with its own
 //! `Instant`s, and reads it only after an update.
+//!
+//! #124 G3 adds removing by source: a scan clears the last scan's Library
+//! notice, shown or waiting, before it reports its own.
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +19,9 @@ use super::NoticeQueue;
 use crate::{Notice, NoticeKind, NoticeSource};
 
 use NoticeKind::{Error, Info};
-use NoticeSource::{AudioDevice, Dialog, Fullscreen, Game, Gamepad, Log, Save, Settings, Volume};
+use NoticeSource::{
+    AudioDevice, Dialog, Fullscreen, Game, Gamepad, Library, Log, Save, Settings, Volume,
+};
 
 fn info(source: NoticeSource, message: &str) -> Notice {
     Notice::new_info(source, String::from(message))
@@ -430,4 +435,80 @@ fn an_info_from_a_waiting_source_drops_the_waiting_error() {
     assert_eq!(messages(&queue), ["game", "save", "log"]);
     queue.update(t + ms(5_000));
     assert!(messages(&queue).is_empty(), "{:?}", messages(&queue));
+}
+
+// ---- Removing by source (#124 G3) ----
+
+#[test]
+fn removing_a_source_takes_its_notice_away_and_keeps_the_rest_in_order() {
+    let t = Instant::now();
+    let mut queue = NoticeQueue::default();
+    queue.push(info(Gamepad, "Gamepad connected"));
+    queue.push(error(Library, "can't open the library folder"));
+    queue.push(info(Volume, "Volume 55%"));
+    queue.update(t);
+    queue.remove(Library);
+    queue.update(t + ms(10));
+    assert_eq!(messages(&queue), ["Gamepad connected", "Volume 55%"]);
+}
+
+#[test]
+fn removing_a_source_with_no_notice_changes_nothing() {
+    let t = Instant::now();
+    let mut queue = three_errors(t);
+    queue.remove(Library);
+    queue.update(t + ms(10));
+    assert_eq!(messages(&queue), ["game", "save", "log"]);
+    queue.update(t + ms(4_999));
+    assert_eq!(
+        messages(&queue),
+        ["game", "save", "log"],
+        "timers untouched"
+    );
+    queue.update(t + ms(5_000));
+    assert!(messages(&queue).is_empty());
+}
+
+#[test]
+fn a_waiting_error_takes_a_removed_place_and_its_timer_starts_then() {
+    let t = Instant::now();
+    let mut queue = three_errors(t);
+    queue.push(error(Settings, "settings"));
+    queue.update(t + ms(10));
+    queue.remove(Save);
+    queue.update(t + ms(1_000));
+    assert_eq!(messages(&queue), ["game", "log", "settings"]);
+    queue.update(t + ms(5_000));
+    assert_eq!(messages(&queue), ["settings"], "the others expired");
+    queue.update(t + ms(5_999));
+    assert_eq!(messages(&queue), ["settings"], "5 s from shown, not pushed");
+    queue.update(t + ms(6_000));
+    assert!(messages(&queue).is_empty());
+}
+
+#[test]
+fn removing_a_source_takes_its_waiting_notice_away_too() {
+    let t = Instant::now();
+    let mut queue = three_errors(t);
+    queue.push(error(Library, "can't open the library folder"));
+    queue.update(t + ms(10));
+    queue.remove(Library);
+    queue.update(t + ms(5_000));
+    assert!(messages(&queue).is_empty(), "{:?}", messages(&queue));
+}
+
+#[test]
+fn a_notice_pushed_after_a_removal_is_shown_with_a_fresh_timer() {
+    // A rescan that still can't find the folder: remove, then the new Error.
+    let t = Instant::now();
+    let mut queue = NoticeQueue::default();
+    queue.push(error(Library, "can't open the library folder (first)"));
+    queue.update(t);
+    queue.remove(Library);
+    queue.push(error(Library, "can't open the library folder (rescan)"));
+    queue.update(t + ms(4_000));
+    queue.update(t + ms(8_999));
+    assert_eq!(messages(&queue), ["can't open the library folder (rescan)"]);
+    queue.update(t + ms(9_000));
+    assert!(messages(&queue).is_empty());
 }

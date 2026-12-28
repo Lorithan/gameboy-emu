@@ -528,6 +528,7 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus: Option<Focus>) -> Option<PageAc
                     items.push(("Settings", PageAction::Open(Page::Setting)));
                     items.push(("Back to library", PageAction::Choice(MenuChoice::ToLibrary)));
                 } else {
+                    items.push(("Back", PageAction::Choice(MenuChoice::Resume)));
                     items.push(("Settings", PageAction::Open(Page::Setting)));
                 }
                 items.push(("Quit", PageAction::Choice(MenuChoice::Quit)));
@@ -665,10 +666,13 @@ fn library_page(
                         if want_focus && target.as_deref() == Some(game.path.as_path()) {
                             response.request_focus();
                         }
-                        if response.gained_focus() {
-                            response.scroll_to_me(None); // keep the focused row in view
-                        }
                         if response.has_focus() {
+                            // Arrow and pad moves never report gained_focus (egui applies them
+                            // between frames), so notice the change of game ourselves.
+                            let moved_here = remembered.as_deref() != Some(game.path.as_path());
+                            if moved_here || response.gained_focus() {
+                                response.scroll_to_me(None); // keep the focused row in view
+                            }
                             *remembered = Some(game.path.clone());
                         }
                         if response.clicked() {
