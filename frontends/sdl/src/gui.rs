@@ -1,6 +1,10 @@
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
-use egui::Visuals;
+use egui::{Color32, TextFormat, TextStyle, Visuals, text::LayoutJob};
 use sdl3::{
     gamepad::Button,
     keyboard::{Mod, Scancode},
@@ -15,6 +19,7 @@ use crate::{
     Notice, NoticeKind, Sdl3Event,
     audio::MAX_VOLUME,
     input::{StickChange, StickDirection},
+    library::{Game, Library},
     repeat::KeyRepeat,
     scale::current_scale,
     settings::{ALL_PALETTES, ALL_THEMES, SettingChange, Settings},
@@ -87,12 +92,16 @@ fn egui_button(button: MouseButton) -> Option<egui::PointerButton> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuChoice {
     Resume,
-    ToPicker,
+    ToLibrary,
     Setting { change: SettingChange, save: bool },
     Quit,
+    ChooseFolder,
+    Rescan,
+    OpenRom,
+    Launch(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,7 +110,7 @@ enum Page {
     Setting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum PageAction {
     Choice(MenuChoice),
     Open(Page),
@@ -112,6 +121,12 @@ enum PageAction {
 enum Focus {
     First,
     Settings,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum View<'a> {
+    Game,
+    Library(&'a Library),
 }
 
 pub struct Gui {
@@ -125,6 +140,10 @@ pub struct Gui {
     /// The largest window scale that fits on the display, the last one the
     /// row offers.
     largest_scale: u8,
+    /// The library's focused game, kept while the menu or a game hides it.
+    library_game: Option<PathBuf>,
+    /// Focus `library_game` on the next frame, whatever has focus.
+    refocus: bool,
 }
 
 impl Gui {
@@ -142,13 +161,15 @@ impl Gui {
             focus: None,
             repeat: KeyRepeat::new(),
             largest_scale: Settings::default().scale,
+            library_game: None,
+            refocus: false,
         }
     }
 
     pub fn run(
         &mut self,
         (w, h): (u32, u32),
-        in_game: bool,
+        view: View<'_>,
         paused: bool,
         shown: Vec<&Notice>,
         settings: &Settings,
@@ -184,7 +205,15 @@ impl Gui {
         let focus = std::mem::take(&mut self.focus);
         let mut choice = None;
         let mut page_action = None;
+        let in_game = matches!(view, View::Game);
+        let refocus = std::mem::take(&mut self.refocus);
+        let mut library_choice = None;
+        let library_game = &mut self.library_game;
         let output = self.ctx.run_ui(raw, |ui| {
+            if let View::Library(library) = view {
+                library_choice =
+                    library_page(ui, library, library_game, refocus, show_menu.is_some());
+            }
             page_action = match show_menu {
                 Some(Page::Main) => menu(ui, in_game, focus),
                 Some(Page::Setting) => settings_menu(ui, focus.is_some(), settings, scales),
@@ -213,6 +242,10 @@ impl Gui {
             None => {}
         }
 
+        if choice.is_none() {
+            choice = library_choice;
+        }
+
         (output, choice)
     }
 
@@ -230,6 +263,9 @@ impl Gui {
             self.focus = Some(Focus::First);
             self.menu = Some(Page::Main);
         } else if !open {
+            if self.menu.is_some() {
+                self.refocus = true;
+            }
             self.menu = None;
             self.repeat.clear();
         }
@@ -372,6 +408,11 @@ impl Gui {
     pub(crate) fn set_ppp(&mut self, ppp: f32) {
         self.ppp = ppp
     }
+
+    pub fn focus_game(&mut self, path: &Path) {
+        self.library_game = Some(path.to_path_buf());
+        self.refocus = true;
+    }
 }
 
 pub fn apply_textures<'a>(
@@ -485,7 +526,7 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus: Option<Focus>) -> Option<PageAc
                 if in_game {
                     items.push(("Resume", PageAction::Choice(MenuChoice::Resume)));
                     items.push(("Settings", PageAction::Open(Page::Setting)));
-                    items.push(("Back to picker", PageAction::Choice(MenuChoice::ToPicker)));
+                    items.push(("Back to library", PageAction::Choice(MenuChoice::ToLibrary)));
                 } else {
                     items.push(("Settings", PageAction::Open(Page::Setting)));
                 }
@@ -520,6 +561,124 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus: Option<Focus>) -> Option<PageAc
 struct Scales {
     largest: u8,
     current: Option<u8>,
+}
+
+fn library_page(
+    ui: &mut egui::Ui,
+    library: &Library,
+    remembered: &mut Option<PathBuf>,
+    refocus: bool,
+    menu_open: bool,
+) -> Option<MenuChoice> {
+    let mut choice = None;
+    let nothing_focused = ui.ctx().memory(|memory| memory.focused().is_none());
+
+    // The three empty states share the layout; only the text differs.
+    let (heading, folder, games): (&str, Option<&Path>, &[Game]) = match library {
+        Library::NoFolder => ("Choose a folder with your Game Boy games", None, &[]),
+        Library::Missing(folder) => ("Folder not found:", Some(folder), &[]),
+        Library::Scanned { folder, games } if games.is_empty() => {
+            ("No games found in", Some(folder.as_path()), &[])
+        }
+        Library::Scanned { folder, games } => ("", Some(folder.as_path()), games),
+    };
+
+    // The remembered game if it's still listed and playable, else the first playable one.
+    let playable = |path: &Path| {
+        games
+            .iter()
+            .any(|g| g.path == path && g.unplayable.is_none())
+    };
+    let target = remembered.clone().filter(|p| playable(p)).or_else(|| {
+        games
+            .iter()
+            .find(|g| g.unplayable.is_none())
+            .map(|g| g.path.clone())
+    });
+
+    // Move the focus only when asked to, or when nothing has it, and never under the menu.
+    let want_focus = !menu_open && (refocus || nothing_focused);
+
+    egui::Frame::new()
+        .fill(ui.visuals().panel_fill)
+        .inner_margin(16.0)
+        .show(ui, |ui| {
+            ui.set_min_size(ui.available_size()); // fill the window
+            if !heading.is_empty() {
+                ui.label(heading);
+            }
+            if let Some(folder) = folder {
+                let text = shorten_left(ui, folder, ui.available_width());
+                ui.add(egui::Label::new(text).truncate());
+            }
+            ui.horizontal(|ui| {
+                let choose = ui.button("Choose folder\u{2026}");
+                if want_focus && target.is_none() {
+                    choose.request_focus(); // no playable game: focus the button instead
+                }
+                if choose.clicked() {
+                    choice = Some(MenuChoice::ChooseFolder);
+                }
+                if folder.is_some() && ui.button("Rescan").clicked() {
+                    choice = Some(MenuChoice::Rescan);
+                }
+                if ui.button("Open ROM\u{2026}").clicked() {
+                    choice = Some(MenuChoice::OpenRom);
+                }
+            });
+
+            let font_id = TextStyle::Button.resolve(ui.style());
+
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+                    // full-width rows
+                    for game in games {
+                        let mut job = LayoutJob::default();
+                        job.append(
+                            &game.name,
+                            0.0,
+                            TextFormat::simple(font_id.clone(), Color32::PLACEHOLDER),
+                        );
+                        if let Some(folder) = &game.folder {
+                            job.append(
+                                &folder.display().to_string(),
+                                12.0,
+                                TextFormat::simple(font_id.clone(), ui.visuals().weak_text_color()),
+                            );
+                        }
+                        if let Some(reason) = game.unplayable {
+                            job.append(
+                                &reason.to_string(),
+                                12.0,
+                                TextFormat::simple(font_id.clone(), ui.visuals().weak_text_color()),
+                            );
+                        }
+                        let response = ui
+                            .push_id(&game.path, |ui| {
+                                // Disabled = greyed, can't be focused or clicked.
+                                ui.add_enabled(
+                                    game.unplayable.is_none(),
+                                    egui::Button::new(job).truncate(),
+                                )
+                            })
+                            .inner;
+                        if want_focus && target.as_deref() == Some(game.path.as_path()) {
+                            response.request_focus();
+                        }
+                        if response.gained_focus() {
+                            response.scroll_to_me(None); // keep the focused row in view
+                        }
+                        if response.has_focus() {
+                            *remembered = Some(game.path.clone());
+                        }
+                        if response.clicked() {
+                            choice = Some(MenuChoice::Launch(game.path.clone()));
+                        }
+                    }
+                });
+            });
+        });
+    choice
 }
 
 fn settings_menu(
@@ -786,6 +945,54 @@ fn set_sizes(ctx: &egui::Context) {
             }
         }
     });
+}
+
+use std::path::{Component, MAIN_SEPARATOR};
+
+/// `folder` as text that fits `max` points, dropping folders from the front
+/// behind "…" (`…\Game Boy\Homebrew`).
+fn shorten_left(ui: &egui::Ui, folder: &Path, max: f32) -> String {
+    let font_id = TextStyle::Body.resolve(ui.style());
+    let width = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font_id.clone(), Color32::PLACEHOLDER)
+            .size()
+            .x
+    };
+
+    let full = folder.display().to_string();
+    if width(&full) <= max {
+        return full;
+    }
+
+    // Only the folder names: on Windows, `F:` and the root `\` are separate
+    // components and would come out as stray separators.
+    let names: Vec<String> = folder
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+
+    for start in 1..names.len() {
+        let text = format!(
+            "\u{2026}{MAIN_SEPARATOR}{}",
+            names[start..].join(std::path::MAIN_SEPARATOR_STR)
+        );
+        if width(&text) <= max {
+            return text;
+        }
+    }
+    // Even the last folder alone is too wide: keep its end.
+    let last = names.last().cloned().unwrap_or(full);
+    let mut text = last.as_str();
+    while width(&format!("\u{2026}{text}")) > max && !text.is_empty() {
+        let mut chars = text.chars();
+        chars.next();
+        text = chars.as_str();
+    }
+    format!("\u{2026}{text}")
 }
 
 #[cfg(test)]

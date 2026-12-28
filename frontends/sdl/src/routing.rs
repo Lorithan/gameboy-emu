@@ -6,6 +6,14 @@ use sdl3::keyboard::Scancode;
 use crate::hotkeys::Hotkey;
 use crate::{Sdl3Event, hotkeys};
 
+/// What the input is going to: a game, the library, or the menu over either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    Game,
+    Library,
+    Menu,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
     App,
@@ -17,7 +25,8 @@ pub enum Route {
     Ignore,
 }
 
-pub fn route(event: &Sdl3Event, gui_up: bool) -> Route {
+pub fn route(event: &Sdl3Event, layer: Layer) -> Route {
+    let gui_up = layer != Layer::Game;
     match event {
         Sdl3Event::Quit { .. }
         | Sdl3Event::DropFile { .. }
@@ -40,7 +49,7 @@ pub fn route(event: &Sdl3Event, gui_up: bool) -> Route {
         Sdl3Event::KeyDown {
             scancode: Some(Scancode::Escape),
             ..
-        } if gui_up => Route::Back,
+        } if layer == Layer::Menu => Route::Back,
         Sdl3Event::GamepadButtonDown {
             button: Button::Guide,
             ..
@@ -52,7 +61,11 @@ pub fn route(event: &Sdl3Event, gui_up: bool) -> Route {
         Sdl3Event::GamepadButtonDown {
             button: Button::Start | Button::East,
             ..
-        } if gui_up => Route::Back,
+        } if layer == Layer::Menu => Route::Back,
+        Sdl3Event::GamepadButtonDown {
+            button: Button::Start | Button::East,
+            ..
+        } if layer == Layer::Library => Route::Ignore,
         Sdl3Event::GamepadButtonDown { .. }
         | Sdl3Event::GamepadButtonUp { .. }
         | Sdl3Event::GamepadAxisMotion { .. }

@@ -13,13 +13,14 @@ use gameboy_emu::{
 use sdl3::{
     EventPump, GamepadSubsystem, Sdl,
     audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
-    dialog::{DialogError, DialogFileFilter, show_open_file_dialog},
+    dialog::{
+        DialogCallback, DialogError, DialogFileFilter, show_open_file_dialog,
+        show_open_folder_dialog,
+    },
     event::WindowEvent,
     filesystem::get_pref_path,
     gamepad::Gamepad,
     joystick::JoystickId,
-    keyboard::Scancode,
-    mouse::MouseButton,
     pixels::{Color, PixelFormat},
     render::{Canvas, FRect, Texture},
     video::{FullscreenType, Window, WindowPos},
@@ -27,12 +28,12 @@ use sdl3::{
 
 use crate::{
     display::{RGBA_LEN, integer_viewport, shade_rgba},
-    gui::{Gui, GuiTextures, MenuChoice},
+    gui::{Gui, GuiTextures, MenuChoice, View},
     hotkeys::Hotkey,
     input::{Input, Stick},
-    layout::PickerLayout,
+    library::Library,
     notices::NoticeQueue,
-    routing::{PauseReason, PauseReasons, Route},
+    routing::{Layer, PauseReason, PauseReasons, Route},
     scale::{gui_scale, largest_scale, window_size},
     session::Session,
     settings::Settings,
@@ -45,7 +46,7 @@ mod display;
 mod gui;
 mod hotkeys;
 mod input;
-mod layout;
+mod library;
 mod logging;
 mod notices;
 mod pacing;
@@ -62,7 +63,7 @@ pub use notices::{Notice, NoticeKind, NoticeSource};
 pub use sdl3::event::Event as Sdl3Event;
 
 enum Screen {
-    Picker,
+    Library,
     Running(Box<Session>),
 }
 
@@ -72,46 +73,22 @@ impl Screen {
         event: &sdl3::event::Event,
         input: &mut Input,
         gamepads: &mut HashMap<JoystickId, (Gamepad, Stick)>,
-        size: (u32, u32),
-    ) -> Option<Action> {
-        match self {
-            Screen::Picker => match event {
-                Sdl3Event::MouseButtonDown {
-                    mouse_btn: MouseButton::Left,
-                    x,
-                    y,
-                    ..
-                } => {
-                    let layout = PickerLayout::new(size.0, size.1);
-                    layout
-                        .button
-                        .area
-                        .contains(*x, *y)
-                        .then_some(Action::OpenDialog)
-                }
-                Sdl3Event::KeyDown {
-                    scancode: Some(Scancode::Return | Scancode::O),
-                    ..
-                } => Some(Action::OpenDialog),
-                _ => None,
-            },
-            Screen::Running(session) => {
-                session.handle_input(event, input, gamepads);
-                None
-            }
+    ) {
+        if let Screen::Running(session) = self {
+            session.handle_input(event, input, gamepads);
         }
     }
 
     fn update(&mut self, audio: Option<(&AudioStream, f32)>) -> Result<(), Box<dyn Error>> {
         match self {
-            Screen::Picker => Ok(()),
+            Screen::Library => Ok(()),
             Screen::Running(session) => session.update(audio),
         }
     }
 
     fn wake_at(&self) -> Option<Instant> {
         match self {
-            Screen::Picker => None,
+            Screen::Library => None,
             Screen::Running(session) => session.wake_at(),
         }
     }
@@ -131,7 +108,8 @@ enum ControlFlow {
 }
 
 enum DialogOutcome {
-    Chosen(PathBuf),
+    RomChosen(PathBuf),
+    FolderChosen(PathBuf),
     Cancelled,
     Failed(String),
 }
@@ -158,6 +136,7 @@ pub struct Application {
     gamepads: HashMap<JoystickId, (Gamepad, Stick)>,
     pauses: PauseReasons,
     notice_queue: NoticeQueue,
+    library: Library,
 }
 
 impl Application {
@@ -255,6 +234,13 @@ impl Application {
 
         let (dialog_sx, dialog_rx) = mpsc::channel();
 
+        let library = match settings.library {
+            Some(ref library_path) => {
+                Self::scan_library(library_path.to_path_buf(), &mut notice_queue)
+            }
+            None => Library::NoFolder,
+        };
+
         Ok(Self {
             _sdl: sdl_context,
             canvas,
@@ -263,7 +249,7 @@ impl Application {
             gamepad_system,
             input: input_handler,
             rgba,
-            screen: Screen::Picker,
+            screen: Screen::Library,
             dialog_sx,
             dialog_rx,
             audio,
@@ -272,6 +258,7 @@ impl Application {
             notice_queue,
             gamepads: HashMap::new(),
             pauses: PauseReasons::default(),
+            library,
         })
     }
 
@@ -314,6 +301,45 @@ impl Application {
         }
     }
 
+    /// Scans `folder` for the library and logs the result. Notices go to
+    /// `notices`, so `new` can call this before `Application` exists.
+    fn scan_library(folder: PathBuf, notices: &mut NoticeQueue) -> Library {
+        let start = Instant::now();
+        match library::scan(&folder) {
+            Ok(scan) => {
+                let greyed = scan.games.iter().filter(|g| g.unplayable.is_some()).count();
+                log::info!(
+                    "library {}: {} games ({greyed} greyed), {} folders skipped, in {:.0?}",
+                    folder.display(),
+                    scan.games.len(),
+                    scan.skipped.len(),
+                    start.elapsed()
+                );
+                if scan.stopped {
+                    notices.push(Notice::new_info(
+                        NoticeSource::Library,
+                        format!(
+                            "{} is too large: only the first {} entries were scanned",
+                            folder.display(),
+                            library::MAX_ENTRIES
+                        ),
+                    ));
+                }
+                Library::Scanned {
+                    folder,
+                    games: scan.games,
+                }
+            }
+            Err(e) => {
+                notices.push(Notice::new_error(
+                    NoticeSource::Library,
+                    format!("can't open the library folder {}: {e}", folder.display()),
+                ));
+                Library::Missing(folder)
+            }
+        }
+    }
+
     pub fn with_rom_path(rom_path: impl AsRef<Path>) -> Result<Self, Box<dyn Error>> {
         let mut new_app = Self::new()?;
         let screen = new_app.load(rom_path.as_ref());
@@ -337,18 +363,34 @@ impl Application {
 
             while let Ok(outcome) = self.dialog_rx.try_recv() {
                 match outcome {
-                    DialogOutcome::Chosen(path_buf) => {
+                    DialogOutcome::RomChosen(path_buf) => {
                         self.pauses.remove(PauseReason::Dialog);
                         let new_screen = self.load(&path_buf);
                         self.set_screen(new_screen);
+                    }
+                    DialogOutcome::FolderChosen(folder) => {
+                        self.resume_from(PauseReason::Dialog);
+                        if folder.to_str().is_some() {
+                            self.settings.library = Some(folder.clone());
+                            self.save_settings();
+                        } else {
+                            self.notify(Notice::new_error(
+                                NoticeSource::Library,
+                                format!(
+                                    "{} can't be saved as the library (its name isn't UTF-8); it is used until you quit",
+                                    folder.display()
+                                ),
+                            ));
+                        }
+                        self.library = Self::scan_library(folder, &mut self.notice_queue);
                     }
                     DialogOutcome::Cancelled => self.resume_from(PauseReason::Dialog),
                     DialogOutcome::Failed(error) => {
                         self.notify(Notice::new_error(NoticeSource::Dialog, error));
                         match &mut self.screen {
-                            Screen::Picker => {
+                            Screen::Library => {
                                 self.pauses.remove(PauseReason::Dialog);
-                                let screen = Screen::Picker;
+                                let screen = Screen::Library;
                                 self.set_screen(screen);
                             }
                             Screen::Running(_) => self.resume_from(PauseReason::Dialog),
@@ -367,7 +409,7 @@ impl Application {
                     let error =
                         Notice::new_error(NoticeSource::Game, format!("emulation stopped: {e}"));
                     self.notify(error);
-                    self.set_screen(Screen::Picker);
+                    self.set_screen(Screen::Library);
                 }
             }
 
@@ -392,7 +434,11 @@ impl Application {
             }
             let notices = self.notice_queue.shown().collect();
             let paused = self.pauses.contains(PauseReason::Player) && in_game;
-            let (mut output, choice) = self.gui.run(size, in_game, paused, notices, &self.settings);
+            let view = match self.screen {
+                Screen::Library => View::Library(&self.library),
+                Screen::Running(_) => View::Game,
+            };
+            let (mut output, choice) = self.gui.run(size, view, paused, notices, &self.settings);
             self.set_text_input();
             let repaint = output
                 .viewport_output
@@ -411,7 +457,7 @@ impl Application {
 
             match choice {
                 Some(MenuChoice::Resume) => self.set_menu(false),
-                Some(MenuChoice::ToPicker) => self.set_screen(Screen::Picker),
+                Some(MenuChoice::ToLibrary) => self.set_screen(Screen::Library),
                 Some(MenuChoice::Setting { change, save }) => {
                     match change {
                         settings::SettingChange::Volume(_)
@@ -443,6 +489,27 @@ impl Application {
                     }
                 }
                 Some(MenuChoice::Quit) => break 'running,
+                Some(MenuChoice::ChooseFolder) => {
+                    self.open_folder_dialog();
+                }
+                Some(MenuChoice::Launch(rom)) => {
+                    let screen = self.load(&rom);
+                    self.set_screen(screen);
+                }
+                Some(MenuChoice::OpenRom) => {
+                    self.open_dialogue();
+                }
+                Some(MenuChoice::Rescan) => {
+                    let folder = match &self.library {
+                        Library::Scanned { folder, .. } | Library::Missing(folder) => {
+                            Some(folder.clone())
+                        }
+                        Library::NoFolder => None,
+                    };
+                    if let Some(folder) = folder {
+                        self.library = Self::scan_library(folder, &mut self.notice_queue);
+                    }
+                }
                 None => {}
             }
 
@@ -469,7 +536,14 @@ impl Application {
 
     fn handle_event(&mut self, mut event: Sdl3Event) -> ControlFlow {
         event.convert_coords(&self.canvas);
-        let action = match routing::route(&event, self.gui.menu_open()) {
+        let layer = if self.gui.menu_open() {
+            Layer::Menu
+        } else if matches!(self.screen, Screen::Library) {
+            Layer::Library
+        } else {
+            Layer::Game
+        };
+        let action = match routing::route(&event, layer) {
             Route::App => match event {
                 Sdl3Event::Quit { .. } => Some(Action::Quit),
                 Sdl3Event::DropFile { filename, .. } => Some(Action::Load(filename.into())),
@@ -511,15 +585,11 @@ impl Application {
                             NoticeSource::Gamepad,
                             String::from("Gamepad disconnected"),
                         ));
-                        self.screen.handle_input(
-                            &event,
-                            &mut self.input,
-                            &mut self.gamepads,
-                            self.canvas.output_size().unwrap_or((0, 0)),
-                        )
-                    } else {
-                        None
+                        self.screen
+                            .handle_input(&event, &mut self.input, &mut self.gamepads)
                     }
+
+                    None
                 }
                 Sdl3Event::Unknown { type_, .. }
                     if type_ == sdl3::sys::events::SDL_EVENT_SYSTEM_THEME_CHANGED.0 =>
@@ -558,12 +628,11 @@ impl Application {
                 }
                 None
             }
-            Route::Screen => self.screen.handle_input(
-                &event,
-                &mut self.input,
-                &mut self.gamepads,
-                self.canvas.output_size().unwrap_or((0, 0)),
-            ),
+            Route::Screen => {
+                self.screen
+                    .handle_input(&event, &mut self.input, &mut self.gamepads);
+                None
+            }
             Route::Ignore => None,
         };
 
@@ -574,59 +643,7 @@ impl Application {
                     let screen = self.load(&path_buf);
                     ControlFlow::ChangeScreen(screen)
                 }
-                Action::OpenDialog => {
-                    // open dialog.
-                    if !self.pauses.contains(PauseReason::Dialog) {
-                        let sender = self.dialog_sx.clone();
-                        if let Err(err) = show_open_file_dialog(
-                            &[
-                                DialogFileFilter {
-                                    name: "Game Boy ROM",
-                                    pattern: "gb;gbc",
-                                },
-                                DialogFileFilter {
-                                    name: "All files",
-                                    pattern: "*",
-                                },
-                            ],
-                            None::<PathBuf>,
-                            false,
-                            self.canvas.window(),
-                            Box::new(move |result, _| match result {
-                                Ok(paths) => match paths.into_iter().next() {
-                                    Some(path) => {
-                                        let _ = sender.send(DialogOutcome::Chosen(path));
-                                    }
-                                    None => {
-                                        let _ = sender.send(DialogOutcome::Cancelled);
-                                    }
-                                },
-                                Err(DialogError::Canceled) => {
-                                    let _ = sender.send(DialogOutcome::Cancelled);
-                                }
-                                Err(err) => {
-                                    let error = format!("{err}");
-                                    let _ = sender.send(DialogOutcome::Failed(error));
-                                }
-                            }),
-                        ) {
-                            let error = format!("{err}");
-                            self.notify(Notice::new_error(NoticeSource::Dialog, error));
-                            match self.screen {
-                                Screen::Picker => {
-                                    let screen = Screen::Picker;
-                                    ControlFlow::ChangeScreen(screen)
-                                }
-                                Screen::Running(_) => ControlFlow::Continue,
-                            }
-                        } else {
-                            self.pause_for(PauseReason::Dialog);
-                            ControlFlow::Continue
-                        }
-                    } else {
-                        ControlFlow::Continue
-                    }
-                }
+                Action::OpenDialog => self.open_dialogue(),
             }
         } else {
             ControlFlow::Continue
@@ -656,6 +673,43 @@ impl Application {
         }
 
         None
+    }
+
+    fn open_dialogue(&mut self) -> ControlFlow {
+        if !self.pauses.contains(PauseReason::Dialog) {
+            let sender = self.dialog_sx.clone();
+            if let Err(err) = show_open_file_dialog(
+                &[
+                    DialogFileFilter {
+                        name: "Game Boy ROM",
+                        pattern: "gb;gbc",
+                    },
+                    DialogFileFilter {
+                        name: "All files",
+                        pattern: "*",
+                    },
+                ],
+                None::<PathBuf>,
+                false,
+                self.canvas.window(),
+                dialog_callback(sender, DialogOutcome::RomChosen),
+            ) {
+                let error = format!("{err}");
+                self.notify(Notice::new_error(NoticeSource::Dialog, error));
+                match self.screen {
+                    Screen::Library => {
+                        let screen = Screen::Library;
+                        ControlFlow::ChangeScreen(screen)
+                    }
+                    Screen::Running(_) => ControlFlow::Continue,
+                }
+            } else {
+                self.pause_for(PauseReason::Dialog);
+                ControlFlow::Continue
+            }
+        } else {
+            ControlFlow::Continue
+        }
     }
 
     fn set_menu(&mut self, open: bool) {
@@ -736,13 +790,9 @@ impl Application {
         ppp: f32,
     ) -> Result<(), Box<dyn Error>> {
         match &mut self.screen {
-            Screen::Picker => {
+            Screen::Library => {
                 self.canvas.set_draw_color(Color::RGB(255, 255, 255));
                 self.canvas.clear();
-
-                let (w, h) = self.canvas.output_size()?;
-                let layout = PickerLayout::new(w, h);
-                layout.draw(&mut self.canvas)?;
             }
             Screen::Running(session) => {
                 let clear_color = shade_rgba(self.settings.palette, Shade::Black);
@@ -789,7 +839,7 @@ impl Application {
             Err(err) => {
                 let error = format!("could not load {}: {err}", rom_path.display());
                 self.notify(Notice::new_error(NoticeSource::Game, error));
-                Screen::Picker
+                Screen::Library
             }
         };
 
@@ -817,7 +867,7 @@ impl Application {
         }
 
         match &screen {
-            Screen::Picker => {
+            Screen::Library => {
                 let _ = self.canvas.window_mut().set_title("gameboy-emu");
             }
             Screen::Running(session) => {
@@ -838,6 +888,10 @@ impl Application {
             {
                 session.pause();
             }
+        }
+
+        if let (Screen::Running(old), Screen::Library) = (&self.screen, &screen) {
+            self.gui.focus_game(old.rom_path());
         }
 
         self.screen = screen;
@@ -869,7 +923,7 @@ impl Application {
                 .flush()
                 .err()
                 .map(|e| format!("Save not written: {e}")),
-            Screen::Picker => None,
+            Screen::Library => None,
         }
     }
 
@@ -906,6 +960,27 @@ impl Application {
             self.notify(window_size_error(e));
         }
     }
+
+    fn open_folder_dialog(&mut self) {
+        // One dialog at a time, shared with the file dialog.
+        if self.pauses.contains(PauseReason::Dialog) {
+            return;
+        }
+        // Start in the current folder; SDL panics on a path that isn't UTF-8.
+        let start = match &self.library {
+            Library::Scanned { folder, .. } | Library::Missing(folder) => {
+                folder.to_str().map(PathBuf::from)
+            }
+            Library::NoFolder => None,
+        };
+        show_open_folder_dialog(
+            start,
+            false,
+            self.canvas.window(),
+            dialog_callback(self.dialog_sx.clone(), DialogOutcome::FolderChosen),
+        );
+        self.pause_for(PauseReason::Dialog);
+    }
 }
 
 /// The largest scale SDL's answers allow, if there is no answer to go on.
@@ -940,4 +1015,22 @@ fn window_size_error(e: sdl3::IntegerOrSdlError) -> Notice {
         NoticeSource::Settings,
         format!("could not resize the window: {e}"),
     )
+}
+
+/// The callback for either dialog: the first path chosen becomes `chosen(path)`.
+fn dialog_callback(
+    sender: Sender<DialogOutcome>,
+    chosen: fn(PathBuf) -> DialogOutcome,
+) -> DialogCallback {
+    Box::new(move |result, _| {
+        let outcome = match result {
+            Ok(paths) => match paths.into_iter().next() {
+                Some(path) => chosen(path),
+                None => DialogOutcome::Cancelled,
+            },
+            Err(DialogError::Canceled) => DialogOutcome::Cancelled,
+            Err(err) => DialogOutcome::Failed(format!("{err}")),
+        };
+        let _ = sender.send(outcome);
+    })
 }

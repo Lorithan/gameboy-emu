@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     error::Error,
     io,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -132,6 +132,7 @@ pub struct Session {
     clock_sync: Option<ClockSync>,
     audio: Option<AudioSession>,
     notices: Vec<Notice>,
+    rom_path: PathBuf,
 }
 
 impl Session {
@@ -195,6 +196,7 @@ impl Session {
             notices,
             clock_sync,
             audio,
+            rom_path: rom_path.to_path_buf(),
         }
     }
 
@@ -213,6 +215,10 @@ impl Session {
             self.stopwatch.start(Instant::now());
             self.timed_pacer = TimedPacer::new(Instant::now());
         }
+    }
+
+    pub fn rom_path(&self) -> &Path {
+        &self.rom_path
     }
 
     pub fn handle_input(

@@ -2,8 +2,11 @@
 //! Written ahead of implementation.
 //!
 //! These drive egui itself: each step presses one key and runs one frame.
-//! The menu opens on its main page: Resume, Settings, Back to picker, Quit in
-//! a game, Settings and Quit on the picker. Choosing Settings shows the
+//! The menu opens on its main page: Resume, Settings, Back to library, Quit
+//! in a game, Settings and Quit on the library (renamed by #124 G3).
+//! Amended for G3: off a game the menu is drawn over a library with games,
+//! so every test here also checks that the menu, not the list, takes the
+//! keys. Choosing Settings shows the
 //! settings page, focused on its first control: the volume slider, then
 //! Mute, Fullscreen, the System, Light and Dark buttons in a row, and Back.
 //! `Gui::back` goes back one page and says whether it did; on the main page
@@ -26,7 +29,10 @@ use sdl3::{
     keyboard::{Mod, Scancode},
 };
 
-use super::super::{Gui, MenuChoice};
+use std::path::PathBuf;
+
+use super::super::{Gui, MenuChoice, View};
+use crate::library::{Game, Library};
 use crate::settings::{SettingChange, Settings, Theme};
 
 const SIZE: (u32, u32) = (640, 576);
@@ -66,6 +72,31 @@ struct Menu {
     settings: Settings,
     /// The drawable size in pixels given to `Gui::run`.
     size: (u32, u32),
+    /// Shown under the menu when not in a game.
+    library: Library,
+}
+
+/// A game, or the library under the menu.
+fn view(in_game: bool, library: &Library) -> View<'_> {
+    if in_game {
+        View::Game
+    } else {
+        View::Library(library)
+    }
+}
+
+/// A library of two playable games.
+fn two_games() -> Library {
+    let game = |name: &str| Game {
+        path: PathBuf::from(format!(r"F:\Games\{name}.gb")),
+        name: name.to_owned(),
+        folder: None,
+        unplayable: None,
+    };
+    Library::Scanned {
+        folder: PathBuf::from(r"F:\Games"),
+        games: vec![game("Alpha"), game("Beta")],
+    }
 }
 
 impl Menu {
@@ -76,6 +107,7 @@ impl Menu {
             in_game,
             settings: Settings::default(),
             size: SIZE,
+            library: two_games(),
         };
         menu.gui.set_largest_scale(4);
         menu.gui.set_menu(true);
@@ -84,9 +116,10 @@ impl Menu {
     }
 
     fn frame(&mut self) -> Option<MenuChoice> {
-        let (mut output, choice) =
-            self.gui
-                .run(self.size, self.in_game, false, Vec::new(), &self.settings);
+        let view = view(self.in_game, &self.library);
+        let (mut output, choice) = self
+            .gui
+            .run(self.size, view, false, Vec::new(), &self.settings);
         // No painter here: egui asserts that texture changes are handled.
         output.textures_delta.clear();
         choice
@@ -119,7 +152,7 @@ impl Menu {
         self.frame()
     }
 
-    /// From the main page in a game or on the picker, onto the settings page.
+    /// From the main page in a game or on the library, onto the settings page.
     fn enter_settings(&mut self) {
         let keys: &[Scancode] = if self.in_game {
             &[Scancode::Down, Scancode::Return]
@@ -153,7 +186,7 @@ fn in_a_game_settings_is_the_second_item() {
 }
 
 #[test]
-fn on_the_picker_settings_is_the_first_item() {
+fn on_the_library_settings_is_the_first_item() {
     let mut menu = Menu::open(false);
     assert_eq!(menu.keys(&[Return]), None);
     assert!(menu.gui.back(), "on the settings page");
@@ -164,7 +197,10 @@ fn the_items_around_settings_are_unchanged() {
     let mut menu = Menu::open(true);
     assert_eq!(menu.keys(&[Return]), Some(MenuChoice::Resume));
     let mut menu = Menu::open(true);
-    assert_eq!(menu.keys(&[Down, Down, Return]), Some(MenuChoice::ToPicker));
+    assert_eq!(
+        menu.keys(&[Down, Down, Return]),
+        Some(MenuChoice::ToLibrary)
+    );
     let mut menu = Menu::open(true);
     assert_eq!(
         menu.keys(&[Down, Down, Down, Return]),

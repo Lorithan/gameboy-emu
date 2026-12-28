@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs::File,
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use gameboy_emu::memory::Button;
@@ -109,6 +109,8 @@ struct RawSettings {
     theme: Option<toml::Value>,
     palette: Option<toml::Value>,
 
+    library: Option<toml::Value>,
+
     bindings: Option<toml::Value>,
 
     #[serde(flatten)]
@@ -123,6 +125,7 @@ impl Default for RawSettings {
             fullscreen: false,
             scale: None,
             bindings: Default::default(),
+            library: None,
             theme: Default::default(),
             palette: Default::default(),
             unknown_keys: Default::default(),
@@ -139,6 +142,10 @@ pub struct Settings {
     pub theme: Theme,
     pub palette: Palette,
     pub scale: u8,
+
+    /// Written by hand in `to_text`; left out if not UTF-8
+    #[serde(skip)]
+    pub library: Option<PathBuf>,
 
     /// Written by hand in `to_text`, with the invalid table if there is one.
     #[serde(skip)]
@@ -161,6 +168,7 @@ impl Default for Settings {
             theme: Theme::System,
             palette: Palette::Grey,
             scale: 4,
+            library: None,
             invalid_bindings: None,
             unknown_keys: Default::default(),
         }
@@ -235,6 +243,17 @@ impl Settings {
             None => Palette::Grey,
         };
 
+        let library = match settings.library {
+            None => None,
+            Some(toml::Value::String(folder)) => Some(PathBuf::from(folder)),
+            Some(value) => {
+                notices.push(format!(
+                    "library: {value} is not a folder path; using no folder"
+                ));
+                None
+            }
+        };
+
         let setting = Settings {
             volume: settings.volume as u8,
             muted: settings.muted,
@@ -243,6 +262,7 @@ impl Settings {
             theme,
             palette,
             scale,
+            library,
             invalid_bindings,
             unknown_keys: settings.unknown_keys,
         };
@@ -263,6 +283,12 @@ impl Settings {
             None => write_bindings(&self.bindings),
         };
         table.insert(String::from("bindings"), bindings);
+        if let Some(folder) = self.library.as_deref().and_then(Path::to_str) {
+            table.insert(
+                String::from("library"),
+                toml::Value::String(folder.to_owned()),
+            );
+        }
         toml::to_string(&table).expect("a table always serializes")
     }
 

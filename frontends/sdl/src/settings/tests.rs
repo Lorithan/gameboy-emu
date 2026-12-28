@@ -663,3 +663,5 @@ mod changes;
 mod palette;
 
 mod scale;
+
+mod library;

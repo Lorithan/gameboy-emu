@@ -20,6 +20,7 @@ pub enum NoticeSource {
     Game,
     Dialog,
     Fullscreen,
+    Library,
     Log,
 }
 

@@ -58,6 +58,8 @@ fn the_stick_moves_focus() {
     }
 }
 
+mod library;
+
 mod menu;
 
 mod notice_frame;

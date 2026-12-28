@@ -6,7 +6,7 @@
 //! window at the old size. Both menu pages, shadow included, must lie
 //! inside the window, whatever the largest scale the row offers.
 
-use super::Menu;
+use super::{Menu, view};
 use crate::scale::gui_scale;
 
 const TWO_TIMES: (u32, u32) = (320, 288);
@@ -22,9 +22,10 @@ fn drawn(menu: &mut Menu) -> (egui::Rect, egui::Rect) {
     for _ in 0..3 {
         menu.frame();
     }
+    let view = view(menu.in_game, &menu.library);
     let (mut output, _) = menu
         .gui
-        .run(menu.size, menu.in_game, false, Vec::new(), &menu.settings);
+        .run(menu.size, view, false, Vec::new(), &menu.settings);
     output.textures_delta.clear();
     let mut area = egui::Rect::NOTHING;
     for clipped in &output.shapes {
