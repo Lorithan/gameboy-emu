@@ -1229,7 +1229,7 @@ Found before proposing:
 
 **Raised, not in G3:** where save files live. They stay next to the ROM (`saves::save_path`, M5) unless the user decides otherwise: the scan ignores `.sav` files, so they don't touch the list. A central saves folder would need a key for same-named ROMs in different subfolders, would lose saves when the library moves, and would need the existing saves moved. Reasons to revisit, as a later slice: a read-only library folder, and `Tetris.gb` and `Tetris.gbc` in one folder sharing `Tetris.sav` (a collision today).
 
-## G3 test contract (proposed 2026-12-26, [#124](https://github.com/Lorithan/gameboy-emu/issues/124))
+## G3 test contract (proposed 2026-12-26, implemented 2026-12-28, [#124](https://github.com/Lorithan/gameboy-emu/issues/124))
 
 **No new dependencies.** The scan uses the core's public `memory::Header::parse` and `std::fs`; no core change.
 
@@ -1311,3 +1311,61 @@ After the implementation: **1,274 passed** (1,237 + 50 + 1 − 14).
   - **G.** After choosing a folder, the focus stays on "Choose folder…" rather than the first game.
 - **Moved to follow-ups:** E, a 16 s cold scan of 3,000 new files (87 ms warm) with a black window → G3b [#138](https://github.com/Lorithan/gameboy-emu/issues/138); F, idle CPU about 20% of a core with 3,000 rows against 4–8% with 4, and a baseline above G2's figures → [#139](https://github.com/Lorithan/gameboy-emu/issues/139).
 - **For the user:** the pad (D-pad, stick, South, East, Guide, held repeat), dropping a file, a held key, and launching one of their own games.
+
+## G3 result (2026-12-28, [#124](https://github.com/Lorithan/gameboy-emu/issues/124))
+
+**Who wrote what:** the user wrote the implementation: `library.rs`, the `library` key, the screen in `gui.rs`, `Layer` in `routing.rs`, the folder dialog and the scans in `lib.rs`, and `NoticeQueue::remove`. At the user's request the assistant gave code for the GUI parts: the `View` change, the dim text, shortening the folder from the left, the arrow-scroll check, `focus_first_game` and the card widget. The assistant wrote and wired the tests.
+
+**Commits:** `1b2b55a` (the library), `05b79b5` (the arrow scroll, the stale notice, Back), `47441fd` (focus after choosing a folder), `762a16c` (the cards).
+
+**Review rounds fixed:**
+- **The scan:**
+  - the extension check matched `.gb` as a path ending, then with a dot;
+  - files were read whole instead of the first 0x150 bytes;
+  - `skipped` was misused, and the games were not sorted;
+  - `folder` was absolute, and the depth limit was one off;
+  - the entry limit was ignored, then didn't stop the parent folders;
+  - the type code wasn't padded to two digits;
+  - `is_rom` and `check` were written but not called.
+- **Routing:** a second Escape arm broke two tests.
+- **`Application`:** Rescan didn't handle a missing folder or give a notice, so `scan_library` was written for all three scans; the `layout` module was left behind after the picker went.
+- **The cards:** the old row layout was left in, built for every game each frame and thrown away.
+
+**Amendments during the slice (all agreed by the user):**
+- routing takes a `Layer` (decision 11);
+- the rows became two-line cards (decision 6);
+- the library menu gained Back (decision 13).
+
+**Tests:** 61 new, 19 amended, 14 removed with `layout.rs`:
+- **New:**
+  - `library/tests.rs` (29);
+  - `settings/tests/library.rs` (7);
+  - `gui/tests/library.rs` (18: 14 from the contract, 4 for `focus_first_game`);
+  - routing (1);
+  - `notices/tests.rs` (5, removing by source);
+  - the menu (1, Back).
+- **Amended:** menu 4 for the contract and 4 more for Back; routing 11.
+- **Breaks checked:**
+  - **The contract:** 53 of 55, before the implementation (see "Validation").
+  - **Routing:** 8 of 8.
+  - **`focus_first_game`:** each of its two lines removed in turn fails at least two tests. The no-playable-games test first survived without `refocus`: it began with a game focused, which left nothing focused once the game was gone. It now begins on "Open ROM…".
+
+**Checks** (at `762a16c`): **1,284 passed with 104 ignored** in debug and release (1,237 + 61 − 14); fmt and strict Clippy clean in both; all 20 fixture scripts pass.
+
+**Manual checklist, second run** (2026-12-28, release at `762a16c`; driven and checked as in the first run; the user's `settings.toml` restored byte for byte, and their saves unchanged apart from a launch of Gold by the user):
+1. ✅ "Choose folder…" focused, "Open ROM…" beside it, nothing saved.
+2. ✅ One dialog at a time; Cancel saves nothing; a chosen folder is saved, scanned and logged, and its first game is focused (G).
+3. ✅ Cards: names without extensions, Crystal's "Game Boy Color only" in full (B), greyed cards faded, long names cut with "…". A click on a greyed card does nothing; a click and Enter launch. (The user) a game of their own launched from the list.
+4. ✅ Back to library: the game focused and in view; one scan in the log.
+5. ✅ Missing folder: Error notice, "Choose folder…" focused, the setting kept; Rescan restores the list and clears the notice (D).
+6. ✅ 3,000 games: 89 ms warm; the arrows scroll the view to the focus (A); the wheel scrolls; the too-large notice shows. Idle CPU about 17–20% of a core (#139). (The user) the pad with repeat.
+7. ✅ Arrows and WASD move, Enter launches, Escape opens Back, Settings, Quit with Back focused, and Back closes it; Ctrl+O opens the file dialog; O and Enter alone open nothing. (The user) the pad (D-pad, stick, South, East does nothing, Guide), a held key, dropping a file.
+8. ✅ 2× and fullscreen fit; the long folder is shortened from the left; the dim line is readable on the focused card (C).
+9. ✅ No warnings in 10 logs; every run exited normally.
+
+**Lessons for the checklists:**
+- **Screenshots:** capture the emulator window only. A full-screen capture in the first run picked up the user's desktop twice; both files were deleted, and checks of "no dialog" now count the process's dialog windows instead.
+- **Fresh files:** generated test files are slow to scan the first time (Windows Defender or a cold cache), so time a scan on a second run as well.
+- **Hidden mismatches:** a few things can hide from the tests while the screenshots catch them. Here that was the focus moving without the view following, a reason cut off, and text unreadable in one state.
+
+**Follow-ups:** G3b background scan [#138](https://github.com/Lorithan/gameboy-emu/issues/138) (next); idle CPU [#139](https://github.com/Lorithan/gameboy-emu/issues/139) (unordered).
