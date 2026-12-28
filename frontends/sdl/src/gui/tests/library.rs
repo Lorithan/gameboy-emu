@@ -16,6 +16,9 @@
 //!   and playable, otherwise to the first playable game.
 //! - The focused game keeps its focus when the list is replaced (a rescan)
 //!   and while the menu is open over the screen.
+//! - `Gui::focus_first_game` (a new folder, 2026-12-28) forgets the focused
+//!   game and focuses the first playable one, or "Choose folder…" when there
+//!   is none, whatever has the focus.
 
 use std::path::PathBuf;
 
@@ -287,6 +290,66 @@ fn a_rescan_keeps_the_focused_game() {
     home.frame();
     home.frame();
     assert_eq!(home.keys(&[Return]), launch("Gamma"));
+}
+
+#[test]
+fn a_new_folder_focuses_its_first_playable_game_not_choose_folder() {
+    // The folder dialog is opened from "Choose folder…", which keeps the focus.
+    let mut home = Home::show(scanned(vec![game("Alpha"), game("Beta")]));
+    assert_eq!(home.press(Up), None);
+    assert_eq!(home.press(Left), None);
+    assert_eq!(home.press(Left), None);
+    home.library = scanned(vec![greyed("Delta"), game("Echo"), game("Foxtrot")]);
+    home.gui.focus_first_game();
+    home.frame();
+    home.frame();
+    assert_eq!(home.keys(&[Return]), launch("Echo"));
+}
+
+#[test]
+fn choosing_the_same_folder_again_starts_from_its_first_game() {
+    let mut home = Home::show(scanned(vec![game("Alpha"), game("Beta"), game("Gamma")]));
+    assert_eq!(home.press(Down), None);
+    assert_eq!(home.press(Down), None);
+    home.gui.focus_first_game();
+    home.frame();
+    home.frame();
+    assert_eq!(home.keys(&[Return]), launch("Alpha"));
+}
+
+#[test]
+fn a_new_folder_without_a_playable_game_focuses_choose_folder() {
+    for (library, state) in without_games().into_iter().skip(1) {
+        // "Open ROM…" keeps the focus unless something moves it.
+        let mut home = Home::show(scanned(vec![game("Alpha"), game("Beta")]));
+        for key in [Up, Right, Right] {
+            assert_eq!(home.press(key), None);
+        }
+        home.library = library;
+        home.gui.focus_first_game();
+        home.frame();
+        home.frame();
+        assert_eq!(
+            home.keys(&[Return]),
+            Some(MenuChoice::ChooseFolder),
+            "{state}"
+        );
+    }
+}
+
+#[test]
+fn focus_first_game_after_focus_game_wins() {
+    let mut gui = Gui::new(1.0, true);
+    gui.focus_game(&path("Beta"));
+    gui.focus_first_game();
+    let mut home = Home {
+        gui,
+        library: scanned(vec![game("Alpha"), game("Beta")]),
+        settings: Settings::default(),
+        size: SIZE,
+    };
+    home.frame();
+    assert_eq!(home.keys(&[Return]), launch("Alpha"));
 }
 
 #[test]

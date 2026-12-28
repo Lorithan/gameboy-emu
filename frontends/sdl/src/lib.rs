@@ -384,6 +384,7 @@ impl Application {
                             ));
                         }
                         self.library = Self::scan_library(folder, &mut self.notice_queue);
+                        self.gui.focus_first_game();
                     }
                     DialogOutcome::Cancelled => self.resume_from(PauseReason::Dialog),
                     DialogOutcome::Failed(error) => {

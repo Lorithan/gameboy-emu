@@ -413,6 +413,13 @@ impl Gui {
         self.library_game = Some(path.to_path_buf());
         self.refocus = true;
     }
+
+    /// A new folder's list: focus its first playable game, or "Choose folder…"
+    /// when it has none.
+    pub fn focus_first_game(&mut self) {
+        self.library_game = None;
+        self.refocus = true;
+    }
 }
 
 pub fn apply_textures<'a>(
