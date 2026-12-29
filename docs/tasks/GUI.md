@@ -1832,3 +1832,48 @@ After the implementation: **1,346 passed** (1,298 + 48).
     - a scope per chip;
     - the page 600 wide.
 - **Earlier survivors, resolved:** an earlier reference had `push_id` per row, `TextWrapMode::Extend` and `scroll_to_me` on chips, and remembered the row on "Add". Breaking each changed no result, because none was needed, so they were taken out of the reference rather than tested.
+
+## G2b amendment: rows as bands, moved through row by row (agreed 2026-12-29, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+
+**Found by the user** with the Controls page in place (step 5):
+- The chips run together, so it is hard to see where one button's row ends and the next begins.
+- Up and Down move by position, from one row's chips into another's. The page only scrolls when the focus lands on a "+ Add", so a chip in another row can be focused off-screen.
+
+The second was missed by the contract. Its tests reached chips only with Right and Tab from "+ Add", and `scroll_to_me` on chips was taken out of the reference because no test failed without it.
+
+**Options considered:** separator lines (a weaker grouping, about 9 pt a row) and one line per row scrolling sideways (tidy, but it hides controls exactly when a button has many, and needs a nested scroll area per row). The user chose tinted bands and row-by-row movement.
+
+**Decisions:**
+1. **Bands:** each row is drawn on a filled band of its own, holding its name, "+ Add" and its chips, with a small gap between bands. Rows still wrap; nothing is hidden.
+2. **Up and Down move by row:** from a row's "+ Add" or any of its chips, to the previous or next row's "+ Add".
+   - Up from the first row stays where it is.
+   - Down from the last row reaches "Reset to defaults", and Up from there reaches the last row's "+ Add".
+3. **Left and Right move along the row:** "+ Add", then the chips in order, across wrapped lines, stopping at either end.
+4. **Unchanged:** Tab and Shift+Tab (egui's order), the mouse, and the pad. The D-pad reaches egui as arrow keys, so it moves the same way as the arrows.
+
+**Found by the reference** (hints; the tests pin the behaviour):
+- **Taking over the arrows:** egui notes an arrow press when a frame starts and moves the focus by position when it ends. Within the frame, the page can read the press (`input.key_pressed(Key::ArrowDown)` with no modifiers), cancel egui's move with `memory.move_focus(FocusDirection::None)`, and `memory.request_focus(target)`. It works from the first frame of focus, unlike `set_focus_lock_filter`, which only takes effect after a widget has had the focus for a frame.
+- **Knowing where the focus is:** collect each row's ids while drawing it ("+ Add" first, then its chips). After the rows, find the focused id among them, and from its row and position work out the target.
+- **"Reset to defaults" is drawn after the rows,** so Down from the last row sets a flag that its button reads. Up from it needs the last row's "+ Add" id, kept from the rows.
+- **Height:** bands with an inner margin of (6, 2) pt no longer fit the default page in a 2× window. Giving the rows' buttons padding (12, 4) instead of the theme's (16, 8) makes "+ Add" 31 pt tall rather than 39, so the defaults fit unscrolled again, with 4 pt between bands. Set it once on the scroll area's `ui`.
+- **The band colour:** the reference used the text colour at 8% (`text_color().gamma_multiply(0.08)`), which is light on dark and dark on light in every theme. It hasn't been checked by eye; the checklist does.
+- **`scroll_to_me` on chips** (centred) belongs back in. No test needs it, since every Up and Down now lands on a "+ Add" that scrolls itself. It keeps a chip in view when Left, Right or Tab walk along a row taller than the view.
+
+**Tests: 9 new** in `gui/tests/menu/controls/rows.rs`, wired in with `mod rows;` at the end of `gui/tests/menu/controls.rs`:
+- Down from every chip of a crowded layout reaches the next row's "+ Add", and from the last row's chips reaches "Reset to defaults";
+- Up from every chip reaches the previous row's "+ Add", and from every "+ Add" too, with the defaults and crowded;
+- Up from the first row stays, on "+ Add" or a chip;
+- Up from "Reset to defaults" reaches Select's "+ Add";
+- Right walks a wrapped row in order and stops at its end, and Left walks back to "+ Add" and stops there;
+- each row's name sits on a filled band that holds its chips and no other row's name.
+
+The 16 existing page tests are unchanged and pass with the amendment. After the implementation: **1,355 passed** (1,346 + 9).
+
+**Checklist additions:**
+- the bands are clearly visible and distinct in the dark, light and green themes at 2×, checked cropped and enlarged, with the focus highlight still clear on them;
+- the D-pad and the arrows move row by row on a crowded page, which scrolls with the focus.
+
+**Validation** (a throwaway reference in a scratch worktree on `c4d2e8a`, 2026-12-29):
+- 1,355 passed with 104 ignored in debug and release; fmt and strict Clippy clean, allowing dead code until step 6.
+- **11 of 12 deliberate breaks fail at least one test:** no band fill; no row moves; egui's move not cancelled; Up from the first row going to its "+ Add"; Down from the last row staying; Left and Right by position; Right running on to the next row; Down landing on the next row's first chip; Up from Reset by position; taller bands; the theme's padding on "+ Add".
+- **Survived (1):** no `scroll_to_me` on chips, as explained above.
