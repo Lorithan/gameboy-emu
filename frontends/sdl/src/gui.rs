@@ -128,7 +128,10 @@ enum Focus {
 #[derive(Debug, Clone, Copy)]
 pub enum View<'a> {
     Game,
-    Library(&'a Library),
+    Library {
+        library: &'a Library,
+        scanning: Option<&'a Path>,
+    },
 }
 
 pub struct Gui {
@@ -212,9 +215,15 @@ impl Gui {
         let mut library_choice = None;
         let library_game = &mut self.library_game;
         let output = self.ctx.run_ui(raw, |ui| {
-            if let View::Library(library) = view {
-                library_choice =
-                    library_page(ui, library, library_game, refocus, show_menu.is_some());
+            if let View::Library { library, scanning } = view {
+                library_choice = library_page(
+                    ui,
+                    library,
+                    scanning,
+                    library_game,
+                    refocus,
+                    show_menu.is_some(),
+                );
             }
             page_action = match show_menu {
                 Some(Page::Main) => menu(ui, in_game, focus),
@@ -576,6 +585,7 @@ struct Scales {
 fn library_page(
     ui: &mut egui::Ui,
     library: &Library,
+    scanning: Option<&Path>,
     remembered: &mut Option<PathBuf>,
     refocus: bool,
     menu_open: bool,
@@ -591,6 +601,14 @@ fn library_page(
             ("No games found in", Some(folder.as_path()), &[])
         }
         Library::Scanned { folder, games } => ("", Some(folder.as_path()), games),
+    };
+
+    // While scanning: the scanned folder and no heading. The list stays only
+    // when it's that folder's (a rescan); any other scan shows none.
+    let (heading, folder, games) = match scanning {
+        Some(scanned) if folder == Some(scanned) => ("", folder, games),
+        Some(scanned) => ("", Some(scanned), &[][..]),
+        None => (heading, folder, games),
     };
 
     // The remembered game if it's still listed and playable, else the first playable one.
@@ -629,13 +647,30 @@ fn library_page(
                 if choose.clicked() {
                     choice = Some(MenuChoice::ChooseFolder);
                 }
-                if folder.is_some() && ui.button("Rescan").clicked() {
+                if folder.is_some() && scanning.is_none() && ui.button("Rescan").clicked() {
                     choice = Some(MenuChoice::Rescan);
                 }
-                if ui.button("Open ROM\u{2026}").clicked() {
+                // An id of its own: positional ids would hand Rescan's focus
+                // to this button when Rescan is hidden.
+                if ui
+                    .push_id("open rom", |ui| ui.button("Open ROM\u{2026}"))
+                    .inner
+                    .clicked()
+                {
                     choice = Some(MenuChoice::OpenRom);
                 }
             });
+
+            if scanning.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let dim = ui
+                        .visuals()
+                        .text_color()
+                        .gamma_multiply(ui.visuals().weak_text_alpha);
+                    ui.label(egui::RichText::new("Scanning\u{2026}").color(dim));
+                });
+            }
 
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {

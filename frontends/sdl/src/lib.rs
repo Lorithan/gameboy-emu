@@ -31,7 +31,7 @@ use crate::{
     gui::{Gui, GuiTextures, MenuChoice, View},
     hotkeys::Hotkey,
     input::{Input, Stick},
-    library::Library,
+    library::{Library, ScanDone},
     notices::NoticeQueue,
     routing::{Layer, PauseReason, PauseReasons, Route},
     scale::{gui_scale, largest_scale, window_size},
@@ -119,6 +119,14 @@ struct AudioOutput {
     rate: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Scanning {
+    id: u64,
+    folder: PathBuf,
+    /// A rescan keeps the focused game; anything else focuses the first one.
+    rescan: bool,
+}
+
 pub struct Application {
     _sdl: Sdl,
     canvas: Canvas<Window>,
@@ -130,6 +138,8 @@ pub struct Application {
     screen: Screen,
     dialog_sx: Sender<DialogOutcome>,
     dialog_rx: Receiver<DialogOutcome>,
+    scan_sx: Sender<ScanDone>,
+    scan_rx: Receiver<ScanDone>,
     audio: Option<AudioOutput>,
     settings: Settings,
     settings_path: Option<PathBuf>,
@@ -137,6 +147,10 @@ pub struct Application {
     pauses: PauseReasons,
     notice_queue: NoticeQueue,
     library: Library,
+    /// The id the next scan gets; only the newest scan's result is used.
+    next_scan_id: u64,
+    /// The scan in progress, if any.
+    scanning: Option<Scanning>,
 }
 
 impl Application {
@@ -233,15 +247,11 @@ impl Application {
         let input_handler = Input::new(&settings.bindings);
 
         let (dialog_sx, dialog_rx) = mpsc::channel();
+        let (scan_sx, scan_rx) = mpsc::channel();
 
-        let library = match settings.library {
-            Some(ref library_path) => {
-                Self::scan_library(library_path.to_path_buf(), &mut notice_queue)
-            }
-            None => Library::NoFolder,
-        };
+        let scan_library = settings.library.clone();
 
-        Ok(Self {
+        let mut app = Self {
             _sdl: sdl_context,
             canvas,
             event_pump,
@@ -252,14 +262,24 @@ impl Application {
             screen: Screen::Library,
             dialog_sx,
             dialog_rx,
+            scan_sx,
+            scan_rx,
             audio,
             settings,
             settings_path,
             notice_queue,
             gamepads: HashMap::new(),
             pauses: PauseReasons::default(),
-            library,
-        })
+            library: Library::NoFolder,
+            next_scan_id: 0,
+            scanning: None,
+        };
+
+        if let Some(folder) = scan_library {
+            app.start_scan(folder, false);
+        }
+
+        Ok(app)
     }
 
     fn init_audio(sdl: &Sdl) -> Result<AudioOutput, String> {
@@ -301,42 +321,66 @@ impl Application {
         }
     }
 
-    /// Scans `folder` for the library and logs the result. Notices go to
-    /// `notices`, so `new` can call this before `Application` exists.
-    fn scan_library(folder: PathBuf, notices: &mut NoticeQueue) -> Library {
-        notices.remove(NoticeSource::Library);
-        let start = Instant::now();
-        match library::scan(&folder) {
+    /// Scans `folder` for the library
+    fn start_scan(&mut self, folder: PathBuf, rescan: bool) {
+        self.notice_queue.remove(NoticeSource::Library);
+        let id = self.next_scan_id;
+        self.next_scan_id += 1;
+        let scanning = Scanning {
+            id,
+            folder: folder.clone(),
+            rescan,
+        };
+
+        library::spawn_scan(id, folder, self.scan_sx.clone());
+        self.scanning = Some(scanning)
+    }
+
+    fn finish_scan(&mut self, done: ScanDone) {
+        // Only the newest scan counts; a superseded one is dropped.
+        let Some(scanning) = self.scanning.take_if(|s| s.id == done.id) else {
+            return;
+        };
+
+        match done.result {
             Ok(scan) => {
                 let greyed = scan.games.iter().filter(|g| g.unplayable.is_some()).count();
                 log::info!(
                     "library {}: {} games ({greyed} greyed), {} folders skipped, in {:.0?}",
-                    folder.display(),
+                    done.folder.display(),
                     scan.games.len(),
                     scan.skipped.len(),
-                    start.elapsed()
+                    done.took
                 );
                 if scan.stopped {
-                    notices.push(Notice::new_info(
+                    self.notice_queue.push(Notice::new_info(
                         NoticeSource::Library,
                         format!(
                             "{} is too large: only the first {} entries were scanned",
-                            folder.display(),
+                            done.folder.display(),
                             library::MAX_ENTRIES
                         ),
                     ));
                 }
-                Library::Scanned {
-                    folder,
+
+                if !scanning.rescan && matches!(self.screen, Screen::Library) {
+                    self.gui.focus_first_game();
+                }
+
+                self.library = Library::Scanned {
+                    folder: done.folder,
                     games: scan.games,
                 }
             }
             Err(e) => {
-                notices.push(Notice::new_error(
+                self.notice_queue.push(Notice::new_error(
                     NoticeSource::Library,
-                    format!("can't open the library folder {}: {e}", folder.display()),
+                    format!(
+                        "can't open the library folder {}: {e}",
+                        done.folder.display()
+                    ),
                 ));
-                Library::Missing(folder)
+                self.library = Library::Missing(done.folder)
             }
         }
     }
@@ -356,6 +400,10 @@ impl Application {
         let mut gui_textures: GuiTextures = HashMap::new();
 
         'running: loop {
+            while let Ok(done) = self.scan_rx.try_recv() {
+                self.finish_scan(done);
+            }
+
             while let Some(event) = self.event_pump.poll_event() {
                 if !self.keep_running(event) {
                     break 'running;
@@ -383,8 +431,7 @@ impl Application {
                                 ),
                             ));
                         }
-                        self.library = Self::scan_library(folder, &mut self.notice_queue);
-                        self.gui.focus_first_game();
+                        self.start_scan(folder, false);
                     }
                     DialogOutcome::Cancelled => self.resume_from(PauseReason::Dialog),
                     DialogOutcome::Failed(error) => {
@@ -437,7 +484,10 @@ impl Application {
             let notices = self.notice_queue.shown().collect();
             let paused = self.pauses.contains(PauseReason::Player) && in_game;
             let view = match self.screen {
-                Screen::Library => View::Library(&self.library),
+                Screen::Library => View::Library {
+                    library: &self.library,
+                    scanning: self.scanning.as_ref().map(|s| s.folder.as_path()),
+                },
                 Screen::Running(_) => View::Game,
             };
             let (mut output, choice) = self.gui.run(size, view, paused, notices, &self.settings);
@@ -509,7 +559,7 @@ impl Application {
                         Library::NoFolder => None,
                     };
                     if let Some(folder) = folder {
-                        self.library = Self::scan_library(folder, &mut self.notice_queue);
+                        self.start_scan(folder, true);
                     }
                 }
                 None => {}

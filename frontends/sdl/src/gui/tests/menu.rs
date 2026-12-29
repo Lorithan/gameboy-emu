@@ -82,7 +82,10 @@ fn view(in_game: bool, library: &Library) -> View<'_> {
     if in_game {
         View::Game
     } else {
-        View::Library(library)
+        View::Library {
+            library,
+            scanning: None,
+        }
     }
 }
 

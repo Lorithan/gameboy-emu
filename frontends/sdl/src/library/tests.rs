@@ -582,3 +582,5 @@ fn greyed_games_sort_with_the_rest() {
     assert_eq!(names(&scan), ["a", "b", "c"]);
     assert_eq!(scan.games[1].unplayable, Some(Unplayable::ColorOnly));
 }
+
+mod background;

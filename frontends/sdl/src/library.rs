@@ -2,6 +2,9 @@ use std::{
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
+    sync::mpsc::Sender,
+    thread,
+    time::{Duration, Instant},
 };
 
 use gameboy_emu::memory::{CartridgeError, Header};
@@ -132,6 +135,22 @@ pub(super) fn scan(path: &Path) -> io::Result<Scan> {
     })
 }
 
+pub(super) fn spawn_scan(id: u64, folder: PathBuf, sender: Sender<ScanDone>) {
+    thread::spawn(move || {
+        let start = Instant::now();
+        let result = scan(&folder);
+        let took = start.elapsed();
+
+        // An error only means nobody is listening any more (the app is closing)
+        let _ = sender.send(ScanDone {
+            id,
+            folder,
+            result,
+            took,
+        });
+    });
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Unplayable {
     ColorOnly,
@@ -166,6 +185,13 @@ pub(super) struct Scan {
     pub(super) games: Vec<Game>,
     pub(super) skipped: Vec<PathBuf>,
     pub(super) stopped: bool,
+}
+
+pub(super) struct ScanDone {
+    pub(super) id: u64,
+    pub(super) folder: PathBuf,
+    pub(super) result: io::Result<Scan>,
+    pub(super) took: Duration,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

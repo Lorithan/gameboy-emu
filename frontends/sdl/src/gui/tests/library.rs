@@ -3,7 +3,7 @@
 //! `gui/tests.rs`.
 //!
 //! These drive egui itself, as the menu tests do: each step presses one key
-//! and runs one frame. `Gui::run` is given `View::Library(&library)` and
+//! and runs one frame. `Gui::run` is given `View::Library { library, scanning }` and
 //! returns the screen's choices as `MenuChoice`s: `Launch(path)`,
 //! `ChooseFolder`, `Rescan` and `OpenRom`.
 //!
@@ -101,6 +101,8 @@ fn launch(name: &str) -> Option<MenuChoice> {
 struct Home {
     gui: Gui,
     library: Library,
+    /// The folder being scanned, if any (#138, `library/scanning.rs`).
+    scanning: Option<PathBuf>,
     settings: Settings,
     size: (u32, u32),
 }
@@ -112,6 +114,7 @@ impl Home {
             gui: Gui::new(1.0, true),
             library,
             settings: Settings::default(),
+            scanning: None,
             size: SIZE,
         };
         home.gui.set_largest_scale(4);
@@ -122,7 +125,10 @@ impl Home {
     fn frame(&mut self) -> Option<MenuChoice> {
         let (mut output, choice) = self.gui.run(
             self.size,
-            View::Library(&self.library),
+            View::Library {
+                library: &self.library,
+                scanning: self.scanning.as_deref(),
+            },
             false,
             Vec::new(),
             &self.settings,
@@ -261,6 +267,7 @@ fn focus_game_before_the_screen_is_first_drawn_holds() {
         gui,
         library: scanned(vec![game("Alpha"), game("Beta")]),
         settings: Settings::default(),
+        scanning: None,
         size: SIZE,
     };
     home.frame();
@@ -346,6 +353,7 @@ fn focus_first_game_after_focus_game_wins() {
         gui,
         library: scanned(vec![game("Alpha"), game("Beta")]),
         settings: Settings::default(),
+        scanning: None,
         size: SIZE,
     };
     home.frame();
@@ -415,7 +423,10 @@ fn the_screen_fits_a_two_times_window() {
         }
         let (mut output, _) = home.gui.run(
             size,
-            View::Library(&home.library),
+            View::Library {
+                library: &home.library,
+                scanning: None,
+            },
             false,
             Vec::new(),
             &home.settings,
@@ -432,3 +443,5 @@ fn the_screen_fits_a_two_times_window() {
         );
     }
 }
+
+mod scanning;
