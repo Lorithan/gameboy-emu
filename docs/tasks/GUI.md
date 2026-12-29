@@ -1601,7 +1601,7 @@ At the user's request the assistant gave code for `spawn_scan`'s shape, the new 
 
 **Lesson:** a new visual element needs a close look in every theme, cropped and enlarged, not just confirmation that it exists. The contract left the spinner to the checklist, and the checklist must then actually check it.
 
-## G2b decisions (proposed 2026-12-28, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+## G2b decisions (agreed 2026-12-28, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
 
 Already agreed:
 - **M8 decision 8:** binding a control that is already on another button moves it there; a reserved key is refused with a notice.
@@ -1682,3 +1682,15 @@ Found before proposing:
       - the file after each change, and a relaunch keeping the layout;
       - the new layout working in a game at once;
       - the page in both themes and at 2×.
+
+**Agreed by the user on 2026-12-28,** with these changes:
+- **Removing one control** (the user: "I would prefer a way to remove a single control, if possible, even if it's not exactly a controller friendly menu"). It replaces "Clear" in decisions 3, 7, 9 and 10:
+  - each control in a row is a small button of its own, a chip, showing its screen name and "×" (U+00D7, which the font has), such as "K ×";
+  - pressing a chip (a click, Enter or South) removes that control from the button;
+  - "Clear" goes, since removing each chip does the same;
+  - the row is the button's name, its chips, then "Add";
+  - a row whose chips don't fit wraps onto further lines rather than cutting off (replacing "cut off with '…'" in decision 3 and "the row cuts off what doesn't fit" in decision 6), so every chip stays reachable. The page scrolls if the rows are taller than the window, and the 2× fit test checks it;
+  - in `Bindings` and `MenuChoice`, "clear a button" becomes "remove this control from this button";
+  - removing the last control leaves the button unbound, as decision 7 allows.
+- **No timeout** (5): the user was fine either way, and without one there is no timer to test and nothing is cancelled while the player reaches for a pad.
+- **No confirmation for "Reset to defaults"** (7), the order Up, Down, Left, Right, A, B, Start, Select, the position names for pad buttons, and Info for both notices, as proposed.
