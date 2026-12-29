@@ -1370,7 +1370,7 @@ After the implementation: **1,274 passed** (1,237 + 50 + 1 − 14).
 
 **Follow-ups:** G3b background scan [#138](https://github.com/Lorithan/gameboy-emu/issues/138) (next); idle CPU [#139](https://github.com/Lorithan/gameboy-emu/issues/139) (unordered).
 
-## G3b decisions (proposed 2026-12-28, [#138](https://github.com/Lorithan/gameboy-emu/issues/138))
+## G3b decisions (agreed 2026-12-28, [#138](https://github.com/Lorithan/gameboy-emu/issues/138))
 
 **Why:** G3's checklist measured a 16 s first scan of 3,000 freshly written files (87 ms once they had been opened), with the window black throughout, because the scan at launch runs before the first frame (G3 decision 8). A cold USB drive or a slow network folder could do the same with a real library.
 
@@ -1428,3 +1428,105 @@ After the implementation: **1,274 passed** (1,237 + 50 + 1 − 14).
       - a ROM on the command line starting at once;
       - the log line and notices unchanged;
       - quitting mid-scan closes at once.
+
+**Agreed by the user on 2026-12-28**, with:
+- "Choose folder…" replacing a running scan (4): a scan is usually too quick to notice, and when it isn't, "Scanning…" says what is happening;
+- the list kept during a rescan (5);
+- the spinner (5), kept because it is one line (`ui.spinner()`).
+
+**Settled while writing the contract:**
+- **To 6 and 9:** `Application` remembers whether the scan in progress is a rescan, so that when the list arrives it can keep the focus (a rescan) or call `focus_first_game` (a new folder, or the scan at launch). The shape is the user's choice, for example a `bool` beside the id and folder.
+- **To 4:** pressing "Rescan" hides it, and the focus goes to the focused game. egui drops the focus of a widget that is no longer drawn, and the library's "nothing focused" rule then focuses the remembered game.
+- **To 12 of G3:** while a scan runs, the folder dialog starts in the folder being scanned.
+
+## G3b test contract (agreed 2026-12-28, [#138](https://github.com/Lorithan/gameboy-emu/issues/138))
+
+**No new dependencies.**
+
+**Names (proposed; the tests use them, and a rename is a find-and-replace in the tests):**
+- **`library`:**
+  - `struct ScanDone { id: u64, folder: PathBuf, result: io::Result<Scan>, took: Duration }` (`Debug`), fields visible to the crate like `Scan`'s.
+  - `fn spawn_scan(id: u64, folder: PathBuf, sender: mpsc::Sender<ScanDone>)`: returns at once. The thread runs `scan(&folder)`, sends one `ScanDone` and ends, dropping the sender.
+- **`gui`:** `View::Library { library: &'a Library, scanning: Option<&'a Path> }`, replacing `View::Library(&'a Library)`.
+
+**Behaviour pinned beyond the decisions:**
+- **The screen while scanning:**
+  - The folder shown is the one being scanned.
+  - The last result's heading is not shown ("Choose a folder with your Game Boy games", "Folder not found:", "No games found in").
+  - "Scanning…" (with "…", U+2026) is a text of its own below the buttons.
+  - The list is shown only when `library` is `Scanned` with the same folder. Otherwise there is no list, and "Choose folder…" has the focus.
+- **"Open ROM…" needs an id of its own,** such as `ui.push_id("open rom", …)`. egui's automatic ids follow position, so when "Rescan" disappears, "Open ROM…" takes its id and with it the focus. Pressing Enter again would then open the file dialog. Found by the reference.
+
+**Tests: 14 new, 3 amended.** The new files are in the repository but not yet referenced, so today's build is unaffected:
+- **`library/tests/background.rs` (4),** wired in with `mod background;` at the end of `library/tests.rs`. Each runs a real thread on a temporary folder written by G3's helpers:
+  - the result carries its id, its folder, the same scan as `scan` gives, and a time no longer than the test waited;
+  - exactly one message, then the channel closes;
+  - a missing folder sends `NotFound`;
+  - two scans started together each send their own id, folder and games.
+- **`gui/tests/library/scanning.rs` (10),** wired in with `mod scanning;` at the end of `gui/tests/library.rs`. These drive egui as G3's tests do, and read the text drawn in the frame:
+  - with no list (the scan at launch, a rescan of a missing folder, a new folder after a missing one, after a list, after no games), the scanned folder and "Scanning…" are shown, and not the old folder, the old games or a heading. "Choose folder…" has the focus;
+  - choosing a new folder hides the list and keeps "Choose folder…" focused;
+  - "Rescan" is hidden, and Right from "Choose folder…" reaches "Open ROM…", with no list and with the list;
+  - a rescan keeps the list usable and the focused game focused;
+  - pressing "Rescan" gives the focus to the focused game;
+  - when a rescan's list arrives, the focused game keeps the focus and "Scanning…" goes;
+  - when a new folder's list arrives, after `focus_first_game`, its first playable game has the focus;
+  - the menu keeps the keys when the list arrives, and closing it focuses the first game;
+  - no "Scanning…" without a scan, in every G3 state;
+  - every scanning state, with a long folder, fits a 2× window.
+- **Amended:**
+  - **`gui/tests/library.rs`:**
+    - `Home` gains `scanning: Option<PathBuf>`, `None` unless a test sets it, and passes it in `View::Library { library, scanning }`;
+    - the two tests that build `Home` themselves, and the 2× fit test that calls `run`, follow;
+    - the module doc changes.
+  - **`gui/tests/menu.rs`:** the `view` helper passes `scanning: None`.
+
+After the implementation: **1,298 passed** (1,284 + 14).
+
+**Not tested automatically, and why:**
+- **The wiring in `Application`:**
+  - the ids, and dropping a superseded result;
+  - the notices, and the log line from the result;
+  - `focus_first_game` on arrival for a new folder or the scan at launch, and not for a rescan or while a game runs;
+  - the folder dialog's starting folder;
+  - a ROM on the command line starting at once;
+  - quitting without joining.
+
+  Review and the checklist cover them.
+- **That the scan doesn't block:** a `spawn_scan` that scans inline and then sends passes every test. The checklist's cold scan covers it.
+- **The spinner,** and the dim colour of "Scanning…".
+
+**Manual checklist after the implementation** (release):
+1. **A cold scan:** a freshly generated library of 3,000 games, at launch.
+   - The window draws at once, showing the folder, "Scanning…" and the spinner.
+   - The menu opens, and Quit closes the window at once.
+   - On a second launch, "Open ROM…" works during the scan.
+   - When the list arrives, its first game is focused.
+   - The log line has the counts and the time.
+2. **Choose folder during a slow scan:** the new folder's list arrives and the slow one never shows. No notice comes from the superseded scan, and there is one log line per scan that finished.
+3. **Rescan:** hidden while scanning, and back afterwards. During a rescan the list stays usable and the focus stays on its game. Pressing Rescan leaves the focus on the game.
+4. **A ROM on the command line** with a cold library: the game starts at once. "Back to library" shows the list, or "Scanning…" if it hasn't arrived.
+5. **The notices,** as in G3: a missing folder's Error, Rescan clearing it, and the too-large Info.
+6. **CPU:** with the spinner gone after a scan, idle CPU is back to G3's figures (#139).
+7. **The log:** no warnings, and every run exits normally.
+
+**Validation** (a throwaway reference in a scratch worktree on `b18d7e5`, with its own build folder, 2026-12-28):
+- **The reference passes all 14 new tests and the amended ones:** **1,298 passed with 104 ignored** in debug and release. fmt and strict Clippy are clean in both. The reference allows dead code, since it doesn't wire the scan into `Application`.
+- **16 of 18 deliberate breaks fail at least one test:**
+  - **The screen (10 of 11):**
+    - Rescan shown while scanning;
+    - a new folder's scan keeping the old list;
+    - a rescan hiding the list;
+    - "Scanning…" never shown, always shown, or written with three dots;
+    - the heading kept;
+    - the old folder shown while scanning another;
+    - "Open ROM…" with a positional id;
+    - "Choose folder…" not focused while scanning.
+  - **The thread (6 of 7):**
+    - the id not sent, or the folder not sent;
+    - the sender kept alive, or two messages;
+    - an error not sent;
+    - the time made up.
+  - **Survived (2):**
+    - **the library asking for focus while the menu is open:** the modal holds the focus anyway, as in G3. This is a review item;
+    - **a scan run inline before sending:** checklist item 1.
