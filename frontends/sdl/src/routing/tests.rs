@@ -457,3 +457,5 @@ fn text_goes_to_the_gui_only_while_it_is_up() {
     }
     assert_eq!(route(&event, Layer::Game), Route::Ignore);
 }
+
+mod capture;

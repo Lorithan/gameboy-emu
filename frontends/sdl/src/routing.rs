@@ -12,6 +12,7 @@ pub enum Layer {
     Game,
     Library,
     Menu,
+    Capture,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub enum Route {
     Gui,
     Screen,
     Ignore,
+    Capture,
+    CancelCapture,
 }
 
 pub fn route(event: &Sdl3Event, layer: Layer) -> Route {
@@ -33,6 +36,12 @@ pub fn route(event: &Sdl3Event, layer: Layer) -> Route {
         | Sdl3Event::Window { .. }
         | Sdl3Event::GamepadAdded { .. }
         | Sdl3Event::GamepadRemoved { .. } => Route::App,
+        Sdl3Event::Unknown { type_, .. }
+            if *type_ == sdl3::sys::events::SDL_EVENT_SYSTEM_THEME_CHANGED.0 =>
+        {
+            Route::App
+        }
+        _ if layer == Layer::Capture => capture(event),
         Sdl3Event::KeyDown {
             scancode: Some(scancode),
             keymod,
@@ -89,11 +98,27 @@ pub fn route(event: &Sdl3Event, layer: Layer) -> Route {
         | Sdl3Event::MouseWheel { .. }
         | Sdl3Event::MouseButtonUp { .. } => Route::Screen,
         Sdl3Event::TextInput { .. } if gui_up => Route::Gui,
-        Sdl3Event::Unknown { type_, .. }
-            if *type_ == sdl3::sys::events::SDL_EVENT_SYSTEM_THEME_CHANGED.0 =>
-        {
-            Route::App
+        _ => Route::Ignore,
+    }
+}
+
+fn capture(event: &Sdl3Event) -> Route {
+    match event {
+        Sdl3Event::KeyDown { repeat: true, .. } => Route::Ignore,
+        Sdl3Event::GamepadButtonDown {
+            button: Button::Guide,
+            ..
         }
+        | Sdl3Event::MouseButtonDown { .. }
+        | Sdl3Event::KeyDown {
+            scancode: Some(Scancode::Escape),
+            ..
+        } => Route::CancelCapture,
+        Sdl3Event::GamepadButtonDown { .. }
+        | Sdl3Event::GamepadAxisMotion { .. }
+        | Sdl3Event::KeyDown {
+            scancode: Some(_), ..
+        } => Route::Capture,
         _ => Route::Ignore,
     }
 }

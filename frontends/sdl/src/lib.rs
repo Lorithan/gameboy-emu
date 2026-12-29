@@ -689,6 +689,7 @@ impl Application {
                     .handle_input(&event, &mut self.input, &mut self.gamepads);
                 None
             }
+            Route::Capture | Route::CancelCapture => None,
             Route::Ignore => None,
         };
 
