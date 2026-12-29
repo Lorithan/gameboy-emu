@@ -1600,3 +1600,85 @@ At the user's request the assistant gave code for `spawn_scan`'s shape, the new 
 - **A script race, not an app fault:** the first try of the rescan capture read the previous run's log before the new process replaced it. The keys then reached the screen while it was still scanning, and Enter opened the file dialog, so the window couldn't close and was killed. The capture showed the whole file dialog and was deleted. The script now waits 0.5 s after starting the process before reading the log.
 
 **Lesson:** a new visual element needs a close look in every theme, cropped and enlarged, not just confirmation that it exists. The contract left the spinner to the checklist, and the checklist must then actually check it.
+
+## G2b decisions (proposed 2026-12-28, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+
+Already agreed:
+- **M8 decision 8:** binding a control that is already on another button moves it there; a reserved key is refused with a notice.
+- **M8 decision 7:** hotkeys stay fixed.
+- **G0 decision 7.2:** a pending capture takes the next input, before hotkeys.
+- **G0 decision 9:** Guide is reserved like Escape.
+
+Found before proposing:
+- **`Bindings` is already the model.** It is a map from each Game Boy button to a list of controls (keys, pad buttons, stick directions). `Bindings::new` refuses a control given twice and the reserved controls (Escape, F11, keypad +, keypad −, Guide). `settings.rs` reads and writes `[bindings]`, and a refused table is kept and written back unchanged (`invalid_bindings`).
+- **`Input` is built once,** from `settings.bindings` in `Application::new`. Nothing rebuilds it yet.
+- **The settings page is full:** volume, mute, fullscreen, theme, palette and window size, then Back. At 2× it has no room for eight more rows.
+- **The GUI's own navigation doesn't use the bindings.** The arrows, the D-pad, the stick, Enter and South are fixed in `pad_key` and `stick_key`, and Escape and Guide are reserved. So no layout, not even an empty one, can lock the player out of the menus.
+- **`Control`'s `Display`** is the `settings.toml` form (`key:K`, `pad:east`, `stick:up`), which is fine in a file but not on screen.
+
+1. **Scope:**
+   - a Controls page, reached from the settings page;
+   - per Game Boy button, adding a control by pressing it, and clearing the button's controls;
+   - resetting every button to the default layout;
+   - each change saved at once and the game's input rebuilt.
+
+   **Out of G2b:** hotkey rebinding (M8 decision 7); per-pad layouts (`pad:east` means the same on every pad); the pad's own labels (A, Cross…); analog dead-zone settings; mouse buttons.
+2. **Where it lives:** a "Controls…" button on the settings page, between Window size and Back. It opens a page of its own in the same modal, like Settings from the main menu, with Back returning to the settings page. It is reachable in a game and on the library.
+3. **The page:** a title, "Controls", then one row per Game Boy button, in the order Up, Down, Left, Right, A, B, Start, Select:
+   - the button's name;
+   - its controls in screen form, separated by commas, cut off with "…" if they don't fit;
+   - an **"Add"** button and a **"Clear"** button.
+
+   Below the rows, **"Reset to defaults"** and **"Back"**. Everything is reachable with the arrows and the pad, and the page fits a 2× window. The exact layout (a grid, or two-line rows like the library's cards if one line is too tight) is settled by the 2× fit in the contract.
+4. **Screen names for controls:**
+   - keys by SDL's key name ("K", "Up", "Left Shift", "Return");
+   - pad buttons as "Pad" and the position name ("Pad South", "Pad D-pad up");
+   - stick directions as "Stick up".
+
+   `settings.toml` keeps its own form unchanged.
+5. **Capturing:**
+   - **"Add"** starts a capture for that button. The row shows "Press a key or button…" in place of its controls, with "Escape to cancel" in dimmer text.
+   - The **next key press, pad button press or stick push** past the existing threshold is the new control. Key releases and key repeats are ignored, so the Enter or South that pressed "Add" is not captured.
+   - **Every pad button can be captured,** including East and Start, which go back in the menus. Only Guide is reserved.
+   - **Escape and Guide cancel** the capture and nothing changes. A click anywhere also cancels.
+   - **During a capture,** hotkeys don't apply and egui gets nothing: the capture takes the input first (G0 decision 7.2). Ctrl+M, for example, captures Left Ctrl. Quitting, the window's events and dropped files still work.
+   - **No timeout:** the capture waits until something is pressed or it is cancelled.
+6. **What a captured control does to the layout:**
+   - **New:** it is added at the end of the button's list.
+   - **Already on this button:** nothing changes.
+   - **On another button:** it moves here, removed from the other button (M8 decision 8). An Info notice says so, such as "K moved from A to B".
+   - **Reserved** (Escape and Guide cancel instead; F11, keypad + and keypad − are reserved): refused with an Info notice, such as "F11 is reserved", and the capture keeps waiting.
+   - **No limit** on controls per button. The row cuts off what doesn't fit.
+7. **Clear and Reset:**
+   - **"Clear"** removes every control from that button. A button can be left unbound: the game then can't press it, as with an unbound button in `settings.toml` today. Clearing is allowed because the menus never depend on the bindings (see above).
+   - **"Reset to defaults"** restores the default layout for all eight buttons. **Proposed: no confirmation.** It is one deliberate press on the last row but one, and the defaults are what a new player has. The alternative is a second press to confirm.
+8. **Saving and rebuilding:**
+   - Every change (a capture, Clear, Reset) is saved to `settings.toml` at once, as the other settings are.
+   - The game's `Input` is rebuilt from the new layout. The menu is open, so every button is already released (G0 decision 7.4), and a rebuild drops nothing held.
+   - If `[bindings]` was refused at launch (`invalid_bindings`), the first change replaces it in the file with the layout on screen, which is the defaults plus the change. The refusal notice at launch already said the defaults were in use.
+9. **The data (proposed; the names are the user's choice):**
+   - **`Bindings`** gains three operations, which `Application` calls and the tests check:
+     - adding a control to a button, returning the button it moved from, if any, or the reserved refusal;
+     - clearing a button;
+     - resetting, which is `Bindings::default()`.
+   - **`Application`** owns the capture in progress, `Option<Button>`. It passes it to `Gui::run` so the row can show it, and to routing.
+   - **Routing** gains a capture layer (`Layer::Capture`): key presses, pad button presses and stick pushes go to the capture; Escape, Guide and clicks cancel it; App events go to `Application`; everything else is ignored.
+   - **`MenuChoice`** gains starting a capture for a button, clearing a button and resetting.
+10. **Evidence (proposed):**
+    - **Pure tests of `Bindings`:** adding new, adding twice, moving from another button, refusing each reserved control, clearing, clearing an unbound button, resetting, and a changed layout surviving a save and a load.
+    - **Routing:** on the capture layer, presses go to the capture; releases, repeats, hotkeys and mouse motion don't; Escape, Guide and a click cancel; App events still go to `Application`.
+    - **The screen through egui:**
+      - "Controls…" on the settings page opens the page, and Back returns;
+      - "Add" gives the start choice for its row, and "Clear" and "Reset to defaults" give theirs;
+      - the capturing row shows the prompt;
+      - the page, with a capture in progress and with long lists, fits a 2× window.
+    - **Not automatic:** the wiring in `Application` (saving, rebuilding `Input`, the notices). The checklist covers it.
+    - **Manual checklist:**
+      - capturing a key, a pad button, East and Start, a stick direction, and Left Ctrl;
+      - cancelling with Escape, Guide and a click;
+      - a move and its notice, and a reserved key's notice;
+      - Clear, then the game not seeing that button;
+      - Reset;
+      - the file after each change, and a relaunch keeping the layout;
+      - the new layout working in a game at once;
+      - the page in both themes and at 2×.
