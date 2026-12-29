@@ -1559,7 +1559,7 @@ At the user's request the assistant gave code for `spawn_scan`'s shape, the new 
 **Manual checklist** (2026-12-28, release at `6f30ce0`; the assistant drove keys and the OS dialogs and captured the window's client area only; the user's `settings.toml` was restored byte for byte, and their saves are unchanged):
 - **A slow scan:** freshly generated libraries no longer scanned slowly here (89 ms), so the slow libraries were read through `\\localhost\C$\…`, which took 22–23 s for 3,000 games and 45 s for 6,000.
 1. ✅ **A slow scan at launch:**
-   - after 1 s the window shows the folder, "Scanning…" with the spinner, "Choose folder…" focused and no Rescan;
+   - after 1 s the window shows the folder, "Scanning…", "Choose folder…" focused and no Rescan. The spinner was drawn but nearly invisible; the first run missed this (see "Spinner fix" below);
    - the menu opens over it;
    - Quit closes the window 30 ms after the key, and the close button in 74 ms;
    - "Open ROM…" opens the file dialog during the scan;
@@ -1585,3 +1585,18 @@ At the user's request the assistant gave code for `spawn_scan`'s shape, the new 
 - **Window captures:** take the client area. The window rectangle includes Windows 11's invisible border, which caught a strip of whatever was behind the window; those images were deleted.
 - **Dialog captures:** take only the address bar. A capture of the whole file dialog showed the user's Quick access folders and drives; it was deleted.
 - **Info notices:** capture them within 1.5 s.
+
+**Spinner fix** (2026-12-28, after the user saw only "Scanning…"):
+- **Cause:** with no colour of its own, egui draws the spinner in `strong_text_color()`, the active widget's text colour. Our theme makes that the dark text that goes on the bright focus fill (`theme.rs`), so in the dark theme the spinner was dark green on dark green. The first checklist run reported "the spinner" from captures where it was a faint arc or a dot.
+- **Fix (the user):** the spinner takes the label's dim colour, `egui::Spinner::new().color(dim)`.
+- **Checks:** 1,298 passed with 104 ignored in debug and release; fmt and strict Clippy clean.
+- **Checked by eye and by frames** (release, slow scans through `\\localhost`):
+  - the dark and light themes each show the spinner as a clear arc in the label's colour;
+  - six captures 120 ms apart all differ, so it turns;
+  - it shows above the kept list during a rescan;
+  - it is gone when the list arrives;
+  - the window closes normally mid-rescan;
+  - no warnings in the 3 logs; the user's settings and saves unchanged.
+- **A script race, not an app fault:** the first try of the rescan capture read the previous run's log before the new process replaced it. The keys then reached the screen while it was still scanning, and Enter opened the file dialog, so the window couldn't close and was killed. The capture showed the whole file dialog and was deleted. The script now waits 0.5 s after starting the process before reading the log.
+
+**Lesson:** a new visual element needs a close look in every theme, cropped and enlarged, not just confirmation that it exists. The contract left the spinner to the checklist, and the checklist must then actually check it.

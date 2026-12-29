@@ -663,11 +663,11 @@ fn library_page(
 
             if scanning.is_some() {
                 ui.horizontal(|ui| {
-                    ui.spinner();
                     let dim = ui
                         .visuals()
                         .text_color()
                         .gamma_multiply(ui.visuals().weak_text_alpha);
+                    ui.add(egui::Spinner::new().color(dim));
                     ui.label(egui::RichText::new("Scanning\u{2026}").color(dim));
                 });
             }
