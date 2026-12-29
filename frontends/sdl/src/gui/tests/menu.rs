@@ -9,7 +9,9 @@
 //! so every test here also checks that the menu, not the list, takes the
 //! keys. Choosing Settings shows the
 //! settings page, focused on its first control: the volume slider, then
-//! Mute, Fullscreen, the System, Light and Dark buttons in a row, and Back.
+//! Mute, Fullscreen, the System, Light and Dark buttons in a row, and Back
+//! (amended for #134 G2b: the palette and window size rows, then Controls…,
+//! come before Back).
 //! `Gui::back` goes back one page and says whether it did; on the main page
 //! it does nothing and says false, so the application closes the menu.
 //! Going back focuses Settings, and reopening the menu starts on the main
@@ -235,7 +237,7 @@ fn the_back_item_returns_to_the_main_page() {
         let mut menu = Menu::open(in_game);
         menu.enter_settings();
         assert_eq!(
-            menu.keys(&[Down, Down, Down, Down, Down, Down, Return]),
+            menu.keys(&[Down, Down, Down, Down, Down, Down, Down, Return]),
             None
         );
         assert!(!menu.gui.back(), "on the main page, in game: {in_game}");
@@ -432,3 +434,5 @@ mod palette;
 mod scale;
 
 mod fit;
+
+mod controls;

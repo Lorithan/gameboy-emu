@@ -20,13 +20,16 @@ use sdl3::{
 use crate::{
     Notice, NoticeKind, Sdl3Event,
     audio::MAX_VOLUME,
-    input::{StickChange, StickDirection},
+    bindings::Bindings,
+    input::{Control, StickChange, StickDirection},
     library::{Game, Library},
     repeat::KeyRepeat,
     scale::current_scale,
     settings::{ALL_PALETTES, ALL_THEMES, SettingChange, Settings},
     theme::{error_colors, info_colors, visuals},
 };
+
+use gameboy_emu::memory::Button as GbButton;
 
 pub type GuiTextures<'a> = HashMap<egui::TextureId, Texture<'a>>;
 
@@ -104,12 +107,16 @@ pub enum MenuChoice {
     Rescan,
     OpenRom,
     Launch(PathBuf),
+    Capture(GbButton),
+    RemoveControl(GbButton, Control),
+    ResetControls,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Main,
     Setting,
+    Controls,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +130,7 @@ enum PageAction {
 enum Focus {
     First,
     Settings,
+    Controls,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -149,6 +157,8 @@ pub struct Gui {
     library_game: Option<PathBuf>,
     /// Focus `library_game` on the next frame, whatever has focus.
     refocus: bool,
+    capture: Option<GbButton>,
+    controls_row: Option<GbButton>,
 }
 
 impl Gui {
@@ -168,6 +178,8 @@ impl Gui {
             largest_scale: Settings::default().scale,
             library_game: None,
             refocus: false,
+            capture: None,
+            controls_row: None,
         }
     }
 
@@ -227,7 +239,14 @@ impl Gui {
             }
             page_action = match show_menu {
                 Some(Page::Main) => menu(ui, in_game, focus),
-                Some(Page::Setting) => settings_menu(ui, focus.is_some(), settings, scales),
+                Some(Page::Setting) => settings_menu(ui, focus, settings, scales),
+                Some(Page::Controls) => controls_page(
+                    ui,
+                    focus,
+                    &settings.bindings,
+                    self.capture,
+                    &mut self.controls_row,
+                ),
                 None => None,
             };
             if paused {
@@ -245,6 +264,7 @@ impl Gui {
             Some(PageAction::Open(page)) => {
                 self.menu = Some(page);
                 self.focus = Some(Focus::First);
+                self.controls_row = None;
             }
             Some(PageAction::Choice(menu_choice)) => choice = Some(menu_choice),
             Some(PageAction::Back) => {
@@ -282,6 +302,10 @@ impl Gui {
         }
     }
 
+    pub fn set_capture(&mut self, capture: Option<GbButton>) {
+        self.capture = capture;
+    }
+
     pub fn back(&mut self) -> bool {
         if self.ctx.text_edit_focused() {
             self.pending.push(egui::Event::Key {
@@ -294,12 +318,18 @@ impl Gui {
             return true;
         }
 
-        if self.menu == Some(Page::Setting) {
-            self.menu = Some(Page::Main);
-            self.focus = Some(Focus::Settings);
-            true
-        } else {
-            false
+        match self.menu {
+            Some(Page::Setting) => {
+                self.menu = Some(Page::Main);
+                self.focus = Some(Focus::Settings);
+                true
+            }
+            Some(Page::Controls) => {
+                self.menu = Some(Page::Setting);
+                self.focus = Some(Focus::Controls);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -559,7 +589,9 @@ fn menu(ui: &mut egui::Ui, in_game: bool, focus: Option<Focus>) -> Option<PageAc
                     let response = ui.button(label);
                     let wanted = match focus {
                         Some(Focus::First) => i == 0,
-                        Some(Focus::Settings) => item == PageAction::Open(Page::Setting),
+                        Some(Focus::Settings | Focus::Controls) => {
+                            item == PageAction::Open(Page::Setting)
+                        }
                         None => nothing_focused && i == 0,
                     };
                     if wanted {
@@ -708,11 +740,13 @@ fn library_page(
 
 fn settings_menu(
     ui: &mut egui::Ui,
-    focus_first: bool,
+    focus: Option<Focus>,
     settings: &Settings,
     scales: Scales,
 ) -> Option<PageAction> {
     let mut choice = None;
+
+    let focus_first = matches!(focus, Some(Focus::First));
 
     let mut volume = settings.volume;
     let mut muted = settings.muted;
@@ -890,6 +924,135 @@ fn settings_menu(
 
             ui.add_space(8.0);
             ui.vertical_centered_justified(|ui| {
+                let controls = ui.button("Controls\u{2026}");
+                if focus == Some(Focus::Controls) {
+                    controls.request_focus();
+                }
+                if controls.clicked() {
+                    choice = Some(PageAction::Open(Page::Controls));
+                }
+                if ui.button("Back").clicked() {
+                    choice = Some(PageAction::Back);
+                }
+            });
+        });
+    choice
+}
+
+const CONTROL_ROWS: [(GbButton, &str); 8] = [
+    (GbButton::Up, "Up"),
+    (GbButton::Down, "Down"),
+    (GbButton::Left, "Left"),
+    (GbButton::Right, "Right"),
+    (GbButton::A, "A"),
+    (GbButton::B, "B"),
+    (GbButton::Start, "Start"),
+    (GbButton::Select, "Select"),
+];
+
+fn controls_page(
+    ui: &mut egui::Ui,
+    focus: Option<Focus>,
+    bindings: &Bindings,
+    capture: Option<GbButton>,
+    controls_row: &mut Option<GbButton>,
+) -> Option<PageAction> {
+    let mut choice = None;
+    egui::Modal::new(egui::Id::unique("menu"))
+        .backdrop_color(BACKDROP)
+        .frame(egui::Frame::popup(ui.style()).inner_margin(16.0))
+        .show(ui.ctx(), |ui| {
+            // 520 wide plus the margin and the shadow fits a 2× window.
+            ui.set_width(520.0);
+
+            // Which row's "+ Add" asks for the focus: Up's when the page
+            // opens, and the remembered row's when nothing has the focus
+            // (after a chip was removed).
+            let nothing_focused = ui.ctx().memory(|memory| memory.focused().is_none());
+            let wanted_row = if focus.is_some() {
+                Some(GbButton::Up)
+            } else if nothing_focused {
+                Some(controls_row.unwrap_or(GbButton::Up))
+            } else {
+                None
+            };
+
+            ui.label("Controls");
+
+            // Room for the title above and the two buttons below.
+            let max_height = ui.ctx().content_rect().height() - 200.0;
+            egui::ScrollArea::vertical()
+                .max_height(max_height)
+                // egui's arrows only reach widgets it can see; an animated
+                // scroll is still moving when the next key arrives.
+                .animated(false)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for (button, name) in CONTROL_ROWS {
+                        ui.horizontal(|ui| {
+                            let height = ui.spacing().interact_size.y;
+                            ui.add_sized([56.0, height], egui::Label::new(name));
+
+                            let add = ui.button("+ Add");
+                            if wanted_row == Some(button) {
+                                add.request_focus();
+                            }
+                            if add.has_focus() {
+                                // Centred, so the next row is in view too.
+                                add.scroll_to_me(Some(egui::Align::Center));
+                            }
+                            if add.clicked() {
+                                choice = Some(PageAction::Choice(MenuChoice::Capture(button)));
+                            }
+
+                            if capture == Some(button) {
+                                ui.vertical(|ui| {
+                                    ui.label("Press a key or button\u{2026}");
+                                    let dim = ui
+                                        .visuals()
+                                        .text_color()
+                                        .gamma_multiply(ui.visuals().weak_text_alpha);
+                                    ui.label(egui::RichText::new("Escape to cancel").color(dim));
+                                });
+                            } else {
+                                // A wrapping area as wide as the rest of the
+                                // row. A plain horizontal_wrapped here gets no
+                                // width limit and grows the modal instead.
+                                let wrapping = egui::Layout::left_to_right(egui::Align::Min)
+                                    .with_main_wrap(true);
+                                let size = vec2(ui.available_width(), height);
+                                ui.allocate_ui_with_layout(size, wrapping, |ui| {
+                                    ui.spacing_mut().button_padding = vec2(8.0, 4.0);
+                                    for &control in bindings.controls(button) {
+                                        // No push_id here: a scope per chip
+                                        // stops egui from wrapping them.
+                                        let text = format!("{} \u{d7}", control.label());
+                                        let chip = ui.add(egui::Button::new(
+                                            egui::RichText::new(text).size(16.0),
+                                        ));
+                                        if chip.clicked() {
+                                            // The next chip takes this one's
+                                            // place; don't let it take the
+                                            // focus too. The row's "+ Add"
+                                            // asks for it next frame.
+                                            chip.surrender_focus();
+                                            *controls_row = Some(button);
+                                            choice = Some(PageAction::Choice(
+                                                MenuChoice::RemoveControl(button, control),
+                                            ));
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+
+            ui.add_space(8.0);
+            ui.vertical_centered_justified(|ui| {
+                if ui.button("Reset to defaults").clicked() {
+                    choice = Some(PageAction::Choice(MenuChoice::ResetControls));
+                }
                 if ui.button("Back").clicked() {
                     choice = Some(PageAction::Back);
                 }

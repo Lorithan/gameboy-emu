@@ -566,6 +566,11 @@ impl Application {
                         self.start_scan(folder, true);
                     }
                 }
+                Some(
+                    MenuChoice::Capture(_)
+                    | MenuChoice::RemoveControl(..)
+                    | MenuChoice::ResetControls,
+                ) => {} // step 6
                 None => {}
             }
 

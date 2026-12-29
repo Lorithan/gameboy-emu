@@ -171,7 +171,7 @@ fn the_row_sits_between_the_palette_row_and_back() {
 
         let mut menu = on_green(9, (640, 576), false, 4);
         let mut keys = vec![Tab; button];
-        keys.extend([Down, Return]);
+        keys.extend([Down, Down, Return]);
         assert_eq!(menu.keys(&keys), None, "down from {button}");
         assert!(!menu.gui.back(), "Back went to the main page: {button}");
     }
