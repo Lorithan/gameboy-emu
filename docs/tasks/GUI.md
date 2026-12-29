@@ -1530,3 +1530,58 @@ After the implementation: **1,298 passed** (1,284 + 14).
   - **Survived (2):**
     - **the library asking for focus while the menu is open:** the modal holds the focus anyway, as in G3. This is a review item;
     - **a scan run inline before sending:** checklist item 1.
+
+## G3b result (2026-12-28, [#138](https://github.com/Lorithan/gameboy-emu/issues/138))
+
+**Who wrote what:** the user wrote the implementation:
+- `spawn_scan` and `ScanDone` in `library.rs`;
+- `start_scan`, `finish_scan` and the scan's fields in `Application`;
+- the scanning states in `library_page`.
+
+At the user's request the assistant gave code for `spawn_scan`'s shape, the new fields, `library_page`'s changes and the folder dialog's starting folder. The assistant wrote and wired the tests.
+
+**Commits:** `ab4a9e1` (the contract and the unwired tests), `d099cf5` (the scan in the background, with the tests wired), `6f30ce0` (the folder dialog's starting folder, the doc comments).
+
+**Review round fixed:**
+- the screen ignored `scanning`;
+- the results were drained once, before the main loop, so no list would ever have arrived;
+- `finish_scan` never cleared the scan in progress, so "Scanning…" would have stayed;
+- `focus_first_game` was called when a folder was chosen rather than when its list arrived, which would have brought back G3's finding G;
+- the folder dialog started in the old folder during a scan.
+
+**Tests:** 14 new (`library/tests/background.rs` 4, `gui/tests/library/scanning.rs` 10), 3 amended, and the `Home` and menu `view` helpers. The contract's 16 of 18 breaks were checked against the reference before the implementation.
+
+**Checks** (at `6f30ce0`):
+- **1,298 passed with 104 ignored** in debug and release (1,284 + 14);
+- fmt and strict Clippy clean in both;
+- all 20 fixture scripts pass.
+
+**Manual checklist** (2026-12-28, release at `6f30ce0`; the assistant drove keys and the OS dialogs and captured the window's client area only; the user's `settings.toml` was restored byte for byte, and their saves are unchanged):
+- **A slow scan:** freshly generated libraries no longer scanned slowly here (89 ms), so the slow libraries were read through `\\localhost\C$\…`, which took 22–23 s for 3,000 games and 45 s for 6,000.
+1. ✅ **A slow scan at launch:**
+   - after 1 s the window shows the folder, "Scanning…" with the spinner, "Choose folder…" focused and no Rescan;
+   - the menu opens over it;
+   - Quit closes the window 30 ms after the key, and the close button in 74 ms;
+   - "Open ROM…" opens the file dialog during the scan;
+   - the list arrives after 23 s with its first game focused and Rescan back.
+2. ✅ **Choose folder during a slow scan:**
+   - the dialog opens at the scanned folder, which was not yet the library;
+   - the chosen folder's list arrives at once;
+   - 40 s later it is unchanged, with one scan line in the log (the superseded scan is dropped unlogged).
+3. ✅ **A slow rescan (45 s):**
+   - the list stays shown and usable, Rescan is hidden and "Scanning…" shows;
+   - pressing Rescan leaves the focus on the last focused game, and Down moves it;
+   - when the list arrives, the focused game keeps the focus with new games around it, and Rescan returns.
+4. ✅ **A ROM on the command line:** it loads 0.3 s after launch, during a 23 s scan. "Back to library" shows "Scanning…", and the arriving list focuses its first game.
+5. ✅ **Notices:**
+   - a missing folder gives its Error notice, and Rescan restores the list and clears it;
+   - the too-large Info shows (captured at 0.8 s: an Info lasts 1.5 s).
+6. ✅ **CPU after a scan:** with the spinner gone, 12.5–14.7% of a core on 3,000 games and 6.9% on the user's four, at or below G3's 17–20% and 4–8% (#139).
+   - During a network scan the process used about 150% of a core: that is the scan thread and the network path, which have no main-thread equivalent to compare with.
+7. ✅ **The log:** 11 logs, no warnings, the one Error the missing folder's, and every run exited normally.
+
+**Lessons for the checklists:**
+- **Slow scans:** to get one, use a fresh folder read through `\\localhost`; freshly written files are no longer reliably slow.
+- **Window captures:** take the client area. The window rectangle includes Windows 11's invisible border, which caught a strip of whatever was behind the window; those images were deleted.
+- **Dialog captures:** take only the address bar. A capture of the whole file dialog showed the user's Quick access folders and drives; it was deleted.
+- **Info notices:** capture them within 1.5 s.
