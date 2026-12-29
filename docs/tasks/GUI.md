@@ -1694,3 +1694,138 @@ Found before proposing:
   - removing the last control leaves the button unbound, as decision 7 allows.
 - **No timeout** (5): the user was fine either way, and without one there is no timer to test and nothing is cancelled while the player reaches for a pad.
 - **No confirmation for "Reset to defaults"** (7), the order Up, Down, Left, Right, A, B, Start, Select, the position names for pad buttons, and Info for both notices, as proposed.
+
+## G2b test contract (proposed 2026-12-28, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+
+**No new dependencies.**
+
+**A layout change to agree:** the row is the button's name, **"Add", then the chips** (the agreed change had the chips, then "Add"). With "Add" second, every row's "Add" is in one column at the same place, so Down steps through them as it does through the settings page, and Right from "Add" reaches the chips. With "Add" last, its place would move with the number of chips, and egui's Down would land on chips in the next row.
+
+**Names (proposed; the tests use them, and a rename is a find-and-replace in the tests):**
+- **`bindings`:**
+  - `Bindings::add(&mut self, button, control) -> Result<Option<Button>, BindingsError>`: `Ok(None)` for a new control or one already on the button, `Ok(Some(from))` for a move, and `Err(BindingsError::Reserved(control))` for a reserved one.
+  - `Bindings::remove(&mut self, button, control)`.
+  - Reset is `Bindings::default()`, which needs no name.
+- **`input`:** `Control::label(&self) -> String`, the screen name. `Display` stays the file form.
+- **`settings`:** `Settings::set_bindings(&mut self, bindings: Bindings)`. It is needed because `invalid_bindings` is private: assigning `settings.bindings` alone would keep writing the refused table back (decision 8).
+- **`routing`:** `Layer::Capture`; `Route::Capture` and `Route::CancelCapture`.
+- **`gui`:**
+  - `MenuChoice::Capture(Button)`, `MenuChoice::RemoveControl(Button, Control)`, `MenuChoice::ResetControls`, where `Button` is the Game Boy button;
+  - `Gui::set_capture(Option<Button>)`, which `Application` calls when a capture starts and ends;
+  - the texts "Controls…", "Controls", "Add", "Press a key or button…", "Escape to cancel", "Reset to defaults", and a chip as `format!("{} \u{d7}", control.label())`. The "…" is U+2026.
+
+**Behaviour pinned beyond the decisions:**
+- **Screen names:**
+  - keys are SDL's name unchanged ("Left Shift", "Return", "Backspace", "1");
+  - a pad button is "Pad " and the position name from the file with its first letter capitalised and "dpad" written "D-pad" ("Pad Left shoulder", "Pad D-pad up", "Pad Misc1");
+  - all 26 pad labels differ.
+- **Routing during a capture:**
+  - the theme-change event and the other App events go to `Application` first;
+  - key repeats are ignored, so a held Escape cancels once;
+  - every stick motion goes to the capture. `Application` decides, through its stick tracker, whether it is a push past the threshold;
+  - left, right and middle clicks all cancel.
+- **The page:**
+  - opening it focuses Up's "Add"; Down steps through the eight "Add"s, then "Reset to defaults", then Back;
+  - Back and `Gui::back` return to the settings page with "Controls…" focused;
+  - after a chip is removed, its row's "Add" has the focus;
+  - when a capture ends, with or without a change, the row's "Add" keeps the focus. That includes a move that takes a chip out of an earlier row;
+  - an unbound button's row has no chips, and its "Add" works.
+- **The fit:**
+  - **The default layout fits a 2× window without scrolling,** with every chip shown, even while a row is capturing.
+  - **A crowded layout** (3 keys, 2 pad buttons and a stick direction on each direction) wraps and scrolls. Down still reaches every row, Tab reaches every chip, and no chip's label is broken across lines.
+
+**Found by the reference** (hints for the implementation; the tests pin the behaviour, not these choices):
+- **A chip must not have a scope of its own.** `ui.push_id(…, |ui| ui.add(chip))` makes each chip the first widget of a new child `Ui`, so egui never wraps it, and the page grows wider than the window. Plain `ui.add` wraps.
+- **The chips need a wrapping area of a set width.** A `horizontal_wrapped` inside the row's `horizontal` gets no width limit. What worked: `ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Min).with_main_wrap(true), …)`, where `height` is `interact_size.y`.
+- **Compact chips and rows:** at the theme's 20 pt, the default chips wrap and the default page no longer fits. The reference used chip text at 16 pt, `button_padding` (8, 4) for the chips and `item_spacing.y` 4 between rows.
+- **Width:** `set_width(520.0)` with `inner_margin(16.0)`, so the frame and its shadow (about 20 pt left, 31 pt right) stay inside 640.
+- **The scroll area:**
+  - `ScrollArea::vertical().max_height(content_rect().height() - 200.0)`;
+  - `.animated(false)`, and the focused "Add" calls `scroll_to_me(Some(Align::Center))`. egui's arrow focus only reaches widgets it can see. With the default animation, or with `None` (just into view), the next row is still hidden when the next key comes, and Down skips to "Reset to defaults".
+- **Focus after a removal:** `surrender_focus()` on the pressed chip, and remember its row so that row's "Add" asks for the focus when nothing has it. Otherwise the next chip takes the removed one's place, and with it the focus.
+- **Not needed:** `push_id` per row, `TextWrapMode::Extend` on chips, and `scroll_to_me` on chips. Each was in an earlier reference, and the tests pass without it.
+
+**Tests: 48 new, 3 amended.** The new files are in the repository but not yet referenced, so today's build is unaffected:
+- **`bindings/tests/changes.rs` (11),** wired in with `mod changes;` at the end of `bindings/tests.rs`:
+  - a new control goes at the end;
+  - a control can be added to an unbound button;
+  - adding one already there changes nothing;
+  - a move removes the control from the other button and names it;
+  - keys, pad buttons and stick directions all move;
+  - moving a button's only control leaves it unbound;
+  - each reserved control is refused and changes nothing;
+  - removing keeps the order of the rest;
+  - removing the last control leaves the button unbound;
+  - removing a control that isn't there changes nothing;
+  - a removed control can be added again.
+- **`input/tests/labels.rs` (5),** wired in with `mod labels;` at the end of `input/tests.rs`: keys, pad buttons, every pad label distinct, stick directions, and the file form unchanged.
+- **`settings/tests/controls.rs` (5),** wired in with `mod controls;` at the end of `settings/tests.rs`:
+  - a set layout is kept, round-trips through the text, and keeps every other setting;
+  - a refused table is written back until a layout is set;
+  - an unbound button survives a save.
+- **`routing/tests/capture.rs` (11),** wired in with `mod capture;` at the end of `routing/tests.rs`:
+  - key presses, hotkeys and reserved keys included, go to the capture;
+  - repeats and releases are ignored;
+  - Escape cancels once;
+  - every pad button but Guide goes to the capture, and Guide cancels;
+  - pad releases are ignored;
+  - stick motion goes to the capture;
+  - a click cancels;
+  - mouse motion, button releases, the wheel and text are ignored;
+  - App events still go to `Application`.
+- **`gui/tests/menu/controls.rs` (16),** wired in with `mod controls;` at the end of `gui/tests/menu.rs`. These drive egui and read the text drawn:
+  - opening, Down through the rows, "Reset to defaults", and Back from both the item and `Gui::back`;
+  - every row, its name and its chips in order;
+  - Right to a chip and Enter removing it, then the focus on the row's "Add";
+  - the prompt in place of the capturing row's chips, and no prompt without a capture;
+  - the focus kept when a capture ends (nothing added, a new control, a move);
+  - an unbound row;
+  - the crowded page: Down to every row, Tab to every chip of a wrapped row and of the last row, labels on one line;
+  - the 2× fit for the defaults, a crowded layout, and a capture on it.
+- **Amended when wired,** since "Controls…" now comes before Back on the settings page:
+  - **`gui/tests/menu.rs`:** `the_back_item_returns_to_the_main_page` presses Down 7 times, not 6, and the module doc names the rows before Back;
+  - **`gui/tests/menu/palette.rs`:** `the_palette_row_sits_between_the_theme_row_and_back` presses Down 7 times to reach Back;
+  - **`gui/tests/menu/scale.rs`:** `the_row_sits_between_the_palette_row_and_back` presses Down twice from the row.
+
+After the implementation: **1,346 passed** (1,298 + 48).
+
+**Not tested automatically, and why:**
+- **The wiring in `Application`,** which review and the checklist cover:
+  - starting and ending a capture, and calling `set_capture`;
+  - the stick threshold for a captured push;
+  - the "moved" and "reserved" notices, and a reserved key leaving the capture waiting;
+  - saving through `set_bindings`, and rebuilding `Input`;
+  - resetting.
+- **That the routing's layer is chosen:** `Application` picks `Layer::Capture` while a capture is pending.
+- **The look of the chips** in both themes.
+
+**Manual checklist after the implementation** (release):
+1. **The page:** "Controls…" from the settings page in a game and on the library. In both themes and at 2×, the page fits, the chips read clearly, and the prompt's second line is dim.
+2. **Capturing** onto a button: a letter key, Left Ctrl (pressed as Ctrl+M), a pad button, East and Start, and a stick direction. Each appears as a chip at the end of the row.
+3. **Cancelling** with Escape, Guide and a click: nothing changes, and the row's "Add" keeps the focus.
+4. **A move:** K onto B gives the notice "K moved from A to B". **A reserved key:** F11 gives its notice, and the capture keeps waiting.
+5. **Removing:** by Enter, South and a click. Removing every control from a button leaves the game unable to press it.
+6. **Reset to defaults.**
+7. **The file:** after each change `settings.toml` holds the new layout, and a relaunch keeps it. A refused `[bindings]` table is replaced on the first change.
+8. **In a game:** the new layout works as soon as the menu closes.
+9. **The log:** no warnings, and every run exits normally.
+
+**Validation** (a throwaway reference in a scratch worktree on `0bbe26f`, with its own build folder, 2026-12-28):
+- **The reference passes all 48 new tests and the 3 amended ones:** **1,346 passed with 104 ignored** in debug and release. fmt and strict Clippy are clean in both. The reference allows dead code, since it doesn't wire the capture into `Application`.
+- **All 26 deliberate breaks fail at least one test:**
+  - **`Bindings` (5):** a move that leaves the control on the old button, a move that names no button, a reserved control accepted, an emptied button kept, a control added at the front.
+  - **Labels (3):** "Dpad", a lower-case position, "stick up".
+  - **Settings (1):** `set_bindings` keeping the refused table.
+  - **Routing (4):** repeats captured, Guide captured, a click not cancelling, no capture layer (hotkeys act).
+  - **The page (13):**
+    - Back focusing the first setting;
+    - the page opening on Down's row;
+    - "Reset to defaults" after Back;
+    - no `scroll_to_me` on "Add", or not centred, or the scroll animated;
+    - rows spaced 8;
+    - the removed chip's place keeping the focus;
+    - no prompt, or the chips still shown while capturing;
+    - chips at 20 pt;
+    - a scope per chip;
+    - the page 600 wide.
+- **Earlier survivors, resolved:** an earlier reference had `push_id` per row, `TextWrapMode::Extend` and `scroll_to_me` on chips, and remembered the row on "Add". Breaking each changed no result, because none was needed, so they were taken out of the reference rather than tested.
