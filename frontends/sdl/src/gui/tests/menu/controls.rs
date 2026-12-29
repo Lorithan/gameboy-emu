@@ -6,18 +6,19 @@
 //!   opens the page; its Back, and `Gui::back`, return to the settings page
 //!   with "Controls…" focused.
 //! - The page shows "Controls", then one row per Game Boy button in the
-//!   order Up, Down, Left, Right, A, B, Start, Select: the button's name,
-//!   an "Add" button, then a chip per control, `label()` and " ×", in the
-//!   layout's order. Below the rows, "Reset to defaults" and "Back".
-//! - Opening the page focuses Up's "Add"; Down steps through the rows'
-//!   "Add" buttons, then "Reset to defaults" and Back. Right from "Add"
+//!   order Up, Down, Left, Right, A, B, Start, Select: the button's name
+//!   (not selectable), a "+ Add" button, then a chip per control,
+//!   `label()` and " ×", in the layout's order. Below the rows, "Reset to
+//!   defaults" and "Back".
+//! - Opening the page focuses Up's "+ Add"; Down steps through the rows'
+//!   "+ Add" buttons, then "Reset to defaults" and Back. Right from "+ Add"
 //!   reaches the row's chips, and Tab reaches every chip, wrapped or not.
-//! - "Add" gives `MenuChoice::Capture(button)`; a chip gives
+//! - "+ Add" gives `MenuChoice::Capture(button)`; a chip gives
 //!   `MenuChoice::RemoveControl(button, control)`; "Reset to defaults"
 //!   gives `MenuChoice::ResetControls`. The page changes nothing itself.
-//! - After a chip is removed, its row's "Add" has the focus.
+//! - After a chip is removed, its row's "+ Add" has the focus.
 //! - `Gui::set_capture(Some(button))` shows "Press a key or button…" and
-//!   "Escape to cancel" in that row in place of its chips; the row's "Add"
+//!   "Escape to cancel" in that row in place of its chips; the row's "+ Add"
 //!   keeps the focus when the capture ends.
 //! - The page fits a 2× window: rows that don't fit wrap, and the page
 //!   scrolls rather than spilling out of the window. The default layout fits

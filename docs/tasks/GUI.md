@@ -147,6 +147,7 @@ The details each slice still needs, such as the source keys for decision 5, the 
 | **G6 window scale** [#137](https://github.com/Lorithan/gameboy-emu/issues/137) (added 2026-12-16) | A `scale` key and a settings-page row sizing the window to whole multiples of 160×144 that fit the display (proposed) | Pure tests of the multiples that fit and of the key; manual check at 100% and 150% display scale, in and out of fullscreen |
 | **G3b background scan** [#138](https://github.com/Lorithan/gameboy-emu/issues/138) (added 2026-12-28) | The library scan on a background thread with a "Scanning…" state, after G3's checklist measured a 16 s cold scan with a black window (G3 decision 8) | Pure tests of the state changes and stale results; manual check of a slow scan |
 | **Idle CPU** [#139](https://github.com/Lorithan/gameboy-emu/issues/139) (added 2026-12-28, not yet ordered) | Find why the library, the menus and play idle well above G2's figures; lay out only the visible rows of a long list | Idle CPU before and after, for the same states |
+| **Control icons** [#140](https://github.com/Lorithan/gameboy-emu/issues/140) (added 2026-12-28, after G2b, not yet ordered) | Icons painted with egui shapes beside the Controls page's text: the Game Boy buttons, and the pad buttons and stick directions (by position, or the connected pad's own labels: to decide) | The page still fits 2×; every icon distinct and checked by eye in all three themes; tests of the label choice if it follows the pad |
 
 Order: G4 → G0 → G1 → G2a → G3 → G2b (G4 first, agreed 2026-12-13). G5 was added after G0 on 2026-12-15 and G6 after G2a on 2026-12-16; their places in the order are the user's choice. G3b goes after G3 and before G2b (the user, 2026-12-28). Each slice runs every check before it is complete: formatting, strict Clippy, the tests in debug and release, the twenty fixture scripts and its manual checklist.
 
@@ -1695,11 +1696,13 @@ Found before proposing:
 - **No timeout** (5): the user was fine either way, and without one there is no timer to test and nothing is cancelled while the player reaches for a pad.
 - **No confirmation for "Reset to defaults"** (7), the order Up, Down, Left, Right, A, B, Start, Select, the position names for pad buttons, and Info for both notices, as proposed.
 
-## G2b test contract (proposed 2026-12-28, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+## G2b test contract (agreed 2026-12-28, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
 
 **No new dependencies.**
 
-**A layout change to agree:** the row is the button's name, **"Add", then the chips** (the agreed change had the chips, then "Add"). With "Add" second, every row's "Add" is in one column at the same place, so Down steps through them as it does through the settings page, and Right from "Add" reaches the chips. With "Add" last, its place would move with the number of chips, and egui's Down would land on chips in the next row.
+**Agreed with one change to the layout** (the user, 2026-12-28): each row is the button's name (not selectable), **"+ Add", then the chips**. The agreed change had the chips, then "+ Add". With "+ Add" second, every row's "+ Add" is in one column at the same place, so Down steps through them as it does through the settings page, and Right reaches the chips. With it last, its place would move with the number of chips, and egui's Down would land on chips in the next row. The "+" marks it as the action, apart from the chips' "×". The tests find "+ Add" by focus, not by its text. The reference was validated with "Add"; "+ Add" is about 15 pt wider, and the longest default row (Right) used about 347 of the 380 pt its chips had, so the fit tests are expected to pass. If they don't, narrow the name column.
+
+Icons for the Game Boy buttons and the pad controls were raised and left to a follow-up, [#140](https://github.com/Lorithan/gameboy-emu/issues/140): G2b uses text names only.
 
 **Names (proposed; the tests use them, and a rename is a find-and-replace in the tests):**
 - **`bindings`:**
@@ -1712,7 +1715,7 @@ Found before proposing:
 - **`gui`:**
   - `MenuChoice::Capture(Button)`, `MenuChoice::RemoveControl(Button, Control)`, `MenuChoice::ResetControls`, where `Button` is the Game Boy button;
   - `Gui::set_capture(Option<Button>)`, which `Application` calls when a capture starts and ends;
-  - the texts "Controls…", "Controls", "Add", "Press a key or button…", "Escape to cancel", "Reset to defaults", and a chip as `format!("{} \u{d7}", control.label())`. The "…" is U+2026.
+  - the texts "Controls…", "Controls", "+ Add", "Press a key or button…", "Escape to cancel", "Reset to defaults", and a chip as `format!("{} \u{d7}", control.label())`. The "…" is U+2026.
 
 **Behaviour pinned beyond the decisions:**
 - **Screen names:**
@@ -1725,11 +1728,11 @@ Found before proposing:
   - every stick motion goes to the capture. `Application` decides, through its stick tracker, whether it is a push past the threshold;
   - left, right and middle clicks all cancel.
 - **The page:**
-  - opening it focuses Up's "Add"; Down steps through the eight "Add"s, then "Reset to defaults", then Back;
+  - opening it focuses Up's "+ Add"; Down steps through the eight "+ Add"s, then "Reset to defaults", then Back;
   - Back and `Gui::back` return to the settings page with "Controls…" focused;
-  - after a chip is removed, its row's "Add" has the focus;
-  - when a capture ends, with or without a change, the row's "Add" keeps the focus. That includes a move that takes a chip out of an earlier row;
-  - an unbound button's row has no chips, and its "Add" works.
+  - after a chip is removed, its row's "+ Add" has the focus;
+  - when a capture ends, with or without a change, the row's "+ Add" keeps the focus. That includes a move that takes a chip out of an earlier row;
+  - an unbound button's row has no chips, and its "+ Add" works.
 - **The fit:**
   - **The default layout fits a 2× window without scrolling,** with every chip shown, even while a row is capturing.
   - **A crowded layout** (3 keys, 2 pad buttons and a stick direction on each direction) wraps and scrolls. Down still reaches every row, Tab reaches every chip, and no chip's label is broken across lines.
@@ -1741,8 +1744,8 @@ Found before proposing:
 - **Width:** `set_width(520.0)` with `inner_margin(16.0)`, so the frame and its shadow (about 20 pt left, 31 pt right) stay inside 640.
 - **The scroll area:**
   - `ScrollArea::vertical().max_height(content_rect().height() - 200.0)`;
-  - `.animated(false)`, and the focused "Add" calls `scroll_to_me(Some(Align::Center))`. egui's arrow focus only reaches widgets it can see. With the default animation, or with `None` (just into view), the next row is still hidden when the next key comes, and Down skips to "Reset to defaults".
-- **Focus after a removal:** `surrender_focus()` on the pressed chip, and remember its row so that row's "Add" asks for the focus when nothing has it. Otherwise the next chip takes the removed one's place, and with it the focus.
+  - `.animated(false)`, and the focused "+ Add" calls `scroll_to_me(Some(Align::Center))`. egui's arrow focus only reaches widgets it can see. With the default animation, or with `None` (just into view), the next row is still hidden when the next key comes, and Down skips to "Reset to defaults".
+- **Focus after a removal:** `surrender_focus()` on the pressed chip, and remember its row so that row's "+ Add" asks for the focus when nothing has it. Otherwise the next chip takes the removed one's place, and with it the focus.
 - **Not needed:** `push_id` per row, `TextWrapMode::Extend` on chips, and `scroll_to_me` on chips. Each was in an earlier reference, and the tests pass without it.
 
 **Tests: 48 new, 3 amended.** The new files are in the repository but not yet referenced, so today's build is unaffected:
@@ -1776,7 +1779,7 @@ Found before proposing:
 - **`gui/tests/menu/controls.rs` (16),** wired in with `mod controls;` at the end of `gui/tests/menu.rs`. These drive egui and read the text drawn:
   - opening, Down through the rows, "Reset to defaults", and Back from both the item and `Gui::back`;
   - every row, its name and its chips in order;
-  - Right to a chip and Enter removing it, then the focus on the row's "Add";
+  - Right to a chip and Enter removing it, then the focus on the row's "+ Add";
   - the prompt in place of the capturing row's chips, and no prompt without a capture;
   - the focus kept when a capture ends (nothing added, a new control, a move);
   - an unbound row;
@@ -1802,7 +1805,7 @@ After the implementation: **1,346 passed** (1,298 + 48).
 **Manual checklist after the implementation** (release):
 1. **The page:** "Controls…" from the settings page in a game and on the library. In both themes and at 2×, the page fits, the chips read clearly, and the prompt's second line is dim.
 2. **Capturing** onto a button: a letter key, Left Ctrl (pressed as Ctrl+M), a pad button, East and Start, and a stick direction. Each appears as a chip at the end of the row.
-3. **Cancelling** with Escape, Guide and a click: nothing changes, and the row's "Add" keeps the focus.
+3. **Cancelling** with Escape, Guide and a click: nothing changes, and the row's "+ Add" keeps the focus.
 4. **A move:** K onto B gives the notice "K moved from A to B". **A reserved key:** F11 gives its notice, and the capture keeps waiting.
 5. **Removing:** by Enter, South and a click. Removing every control from a button leaves the game unable to press it.
 6. **Reset to defaults.**
@@ -1821,7 +1824,7 @@ After the implementation: **1,346 passed** (1,298 + 48).
     - Back focusing the first setting;
     - the page opening on Down's row;
     - "Reset to defaults" after Back;
-    - no `scroll_to_me` on "Add", or not centred, or the scroll animated;
+    - no `scroll_to_me` on "+ Add", or not centred, or the scroll animated;
     - rows spaced 8;
     - the removed chip's place keeping the focus;
     - no prompt, or the chips still shown while capturing;
