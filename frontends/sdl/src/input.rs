@@ -106,6 +106,12 @@ pub enum StickDirection {
     Right,
 }
 
+impl std::fmt::Display for StickDirection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Stick {}", find_name(&STICK_NAMES, self))
+    }
+}
+
 impl StickDirection {
     fn positive(&self) -> bool {
         match self {
@@ -234,6 +240,24 @@ impl fmt::Display for Control {
             Control::Key(key) => write!(f, "key:{key}"),
             Control::Pad(pad) => write!(f, "pad:{}", find_name(&PAD_NAMES, pad)),
             Control::Stick(direction) => write!(f, "stick:{}", find_name(&STICK_NAMES, direction)),
+        }
+    }
+}
+
+impl Control {
+    pub fn label(&self) -> String {
+        match self {
+            Control::Key(scancode) => scancode.name().to_string(),
+            Control::Pad(button) => {
+                let pad_name = find_name(&PAD_NAMES, button).replace("dpad", "D-pad");
+                let mut chars = pad_name.chars();
+
+                match chars.next() {
+                    None => String::from("Pad"),
+                    Some(first) => format!("Pad {}{}", first.to_uppercase(), chars.as_str()),
+                }
+            }
+            Control::Stick(stick_direction) => stick_direction.to_string(),
         }
     }
 }

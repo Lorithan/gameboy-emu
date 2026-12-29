@@ -474,3 +474,5 @@ fn release_matching_forgets_the_keys_it_released() {
 }
 
 mod gamepad;
+
+mod labels;

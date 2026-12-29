@@ -316,3 +316,5 @@ fn modifier_keys_on_their_own_may_be_buttons() {
     ]);
     assert_eq!(layout.controls(Button::A).len(), 2);
 }
+
+mod changes;

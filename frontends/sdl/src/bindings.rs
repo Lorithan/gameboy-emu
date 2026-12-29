@@ -69,6 +69,49 @@ impl Bindings {
             .map(Vec::as_slice)
             .unwrap_or_default()
     }
+
+    pub fn add(
+        &mut self,
+        button: Button,
+        control: Control,
+    ) -> Result<Option<Button>, BindingsError> {
+        if RESERVED_KEYS.contains(&control) {
+            return Err(BindingsError::Reserved(control));
+        }
+
+        let mut previous = None;
+
+        for (btn, ctrls) in self.bindings.iter() {
+            if ctrls.contains(&control) {
+                if *btn == button {
+                    return Ok(None);
+                }
+
+                previous = Some(*btn);
+            }
+        }
+
+        if let Some(button) = previous {
+            self.remove(button, control);
+        }
+
+        let entry = self.bindings.entry(button).or_default();
+        entry.push(control);
+
+        Ok(previous)
+    }
+
+    pub fn remove(&mut self, button: Button, control: Control) {
+        let Some(controls) = self.bindings.get_mut(&button) else {
+            return;
+        };
+
+        controls.retain(|c| *c != control);
+
+        if controls.is_empty() {
+            self.bindings.remove(&button);
+        }
+    }
 }
 
 impl Default for Bindings {
