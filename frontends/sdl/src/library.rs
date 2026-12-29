@@ -135,6 +135,7 @@ pub(super) fn scan(path: &Path) -> io::Result<Scan> {
     })
 }
 
+/// Scans `folder` on a thread of its own, which sends one `ScanDone` and ends.
 pub(super) fn spawn_scan(id: u64, folder: PathBuf, sender: Sender<ScanDone>) {
     thread::spawn(move || {
         let start = Instant::now();
@@ -187,6 +188,8 @@ pub(super) struct Scan {
     pub(super) stopped: bool,
 }
 
+/// A scan that finished on its own thread.
+#[derive(Debug)]
 pub(super) struct ScanDone {
     pub(super) id: u64,
     pub(super) folder: PathBuf,

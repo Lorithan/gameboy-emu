@@ -321,7 +321,9 @@ impl Application {
         }
     }
 
-    /// Scans `folder` for the library
+    /// Starts scanning `folder` on a thread of its own, replacing any scan in
+    /// progress; `finish_scan` takes the result. `rescan` keeps the focused
+    /// game when the list arrives.
     fn start_scan(&mut self, folder: PathBuf, rescan: bool) {
         self.notice_queue.remove(NoticeSource::Library);
         let id = self.next_scan_id;
@@ -336,6 +338,8 @@ impl Application {
         self.scanning = Some(scanning)
     }
 
+    /// Uses a finished scan if it is the one in progress, else drops it: logs
+    /// it, gives its notices and sets the library.
     fn finish_scan(&mut self, done: ScanDone) {
         // Only the newest scan counts; a superseded one is dropped.
         let Some(scanning) = self.scanning.take_if(|s| s.id == done.id) else {
@@ -1018,13 +1022,18 @@ impl Application {
         if self.pauses.contains(PauseReason::Dialog) {
             return;
         }
-        // Start in the current folder; SDL panics on a path that isn't UTF-8.
-        let start = match &self.library {
-            Library::Scanned { folder, .. } | Library::Missing(folder) => {
-                folder.to_str().map(PathBuf::from)
-            }
+        // Start in the folder being scanned, else the current one; SDL panics
+        // on a path that isn't UTF-8.
+        let current = match &self.library {
+            Library::Scanned { folder, .. } | Library::Missing(folder) => Some(folder.as_path()),
             Library::NoFolder => None,
         };
+        let start = self
+            .scanning
+            .as_ref()
+            .map(|s| s.folder.as_path())
+            .or(current)
+            .and_then(|folder| folder.to_str().map(PathBuf::from));
         show_open_folder_dialog(
             start,
             false,
