@@ -326,6 +326,11 @@ impl Settings {
             SettingChange::Scale(scale) => self.scale = scale,
         }
     }
+
+    pub fn set_bindings(&mut self, bindings: Bindings) {
+        self.bindings = bindings;
+        self.invalid_bindings = None;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

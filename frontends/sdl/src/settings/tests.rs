@@ -665,3 +665,5 @@ mod palette;
 mod scale;
 
 mod library;
+
+mod controls;
