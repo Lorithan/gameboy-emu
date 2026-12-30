@@ -22,6 +22,7 @@ pub enum NoticeSource {
     Fullscreen,
     Library,
     Log,
+    Controls,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -7,7 +7,7 @@ use std::{
 };
 
 use gameboy_emu::{
-    memory::Cartridge,
+    memory::{Button, Cartridge},
     video::{Frame, Shade},
 };
 use sdl3::{
@@ -27,10 +27,11 @@ use sdl3::{
 };
 
 use crate::{
+    bindings::{Bindings, BindingsError},
     display::{RGBA_LEN, integer_viewport, shade_rgba},
     gui::{Gui, GuiTextures, MenuChoice, View},
     hotkeys::Hotkey,
-    input::{Input, Stick},
+    input::{Control, Input, Stick},
     library::{Library, ScanDone},
     notices::NoticeQueue,
     routing::{Layer, PauseReason, PauseReasons, Route},
@@ -151,6 +152,7 @@ pub struct Application {
     next_scan_id: u64,
     /// The scan in progress, if any.
     scanning: Option<Scanning>,
+    capture: Option<Button>,
 }
 
 impl Application {
@@ -273,6 +275,7 @@ impl Application {
             library: Library::NoFolder,
             next_scan_id: 0,
             scanning: None,
+            capture: None,
         };
 
         if let Some(folder) = scan_library {
@@ -566,11 +569,13 @@ impl Application {
                         self.start_scan(folder, true);
                     }
                 }
-                Some(
-                    MenuChoice::Capture(_)
-                    | MenuChoice::RemoveControl(..)
-                    | MenuChoice::ResetControls,
-                ) => {} // step 6
+                Some(MenuChoice::Capture(button)) => self.start_capture(button),
+                Some(MenuChoice::RemoveControl(button, control)) => {
+                    let mut bindings = self.settings.bindings.clone();
+                    bindings.remove(button, control);
+                    self.apply_bindings(bindings);
+                }
+                Some(MenuChoice::ResetControls) => self.apply_bindings(Bindings::default()),
                 None => {}
             }
 
@@ -597,7 +602,9 @@ impl Application {
 
     fn handle_event(&mut self, mut event: Sdl3Event) -> ControlFlow {
         event.convert_coords(&self.canvas);
-        let layer = if self.gui.menu_open() {
+        let layer = if self.capture.is_some() {
+            Layer::Capture
+        } else if self.gui.menu_open() {
             Layer::Menu
         } else if matches!(self.screen, Screen::Library) {
             Layer::Library
@@ -694,7 +701,58 @@ impl Application {
                     .handle_input(&event, &mut self.input, &mut self.gamepads);
                 None
             }
-            Route::Capture | Route::CancelCapture => None,
+            Route::CancelCapture => {
+                self.end_capture();
+                None
+            }
+            Route::Capture => {
+                let control = match event {
+                    Sdl3Event::KeyDown {
+                        scancode: Some(key),
+                        ..
+                    } => Some(Control::Key(key)),
+                    Sdl3Event::GamepadButtonDown { button, .. } => Some(Control::Pad(button)),
+                    Sdl3Event::GamepadAxisMotion {
+                        which, axis, value, ..
+                    } => self
+                        .gamepads
+                        .get_mut(&which)
+                        .and_then(|(_, stick)| stick.motion(axis, value).pressed)
+                        .map(Control::Stick),
+                    _ => None,
+                };
+
+                if let Some(control) = control
+                    && let Some(button) = self.capture
+                {
+                    let mut bindings = self.settings.bindings.clone();
+                    match bindings.add(button, control) {
+                        Err(BindingsError::Reserved(control)) => {
+                            self.notify(Notice::new_info(
+                                NoticeSource::Controls,
+                                format!("{} is reserved", control.label()),
+                            ));
+                        }
+                        Ok(moved_from) => {
+                            if let Some(from) = moved_from {
+                                self.notify(Notice::new_info(
+                                    NoticeSource::Controls,
+                                    format!(
+                                        "{} moved from {from:?} to {button:?}",
+                                        control.label()
+                                    ),
+                                ));
+                            }
+                            if bindings != self.settings.bindings {
+                                self.apply_bindings(bindings);
+                            }
+                            self.end_capture();
+                        }
+                        Err(_) => {} // add returns only Reserved
+                    }
+                }
+                None
+            }
             Route::Ignore => None,
         };
 
@@ -779,6 +837,7 @@ impl Application {
             self.release_all_buttons();
             self.pause_for(PauseReason::Menu);
         } else {
+            self.end_capture();
             self.resume_from(PauseReason::Menu);
         }
         self.gui.set_menu(open);
@@ -964,6 +1023,22 @@ impl Application {
         if let Screen::Running(ref mut session) = self.screen {
             session.release_buttons(&buttons);
         }
+    }
+
+    fn start_capture(&mut self, button: Button) {
+        self.capture = Some(button);
+        self.gui.set_capture(Some(button));
+    }
+
+    fn end_capture(&mut self) {
+        self.capture = None;
+        self.gui.set_capture(None);
+    }
+
+    fn apply_bindings(&mut self, bindings: Bindings) {
+        self.settings.set_bindings(bindings);
+        self.input = Input::new(&self.settings.bindings);
+        self.save_settings();
     }
 
     fn keep_running(&mut self, event: Sdl3Event) -> bool {
