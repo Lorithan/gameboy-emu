@@ -1870,10 +1870,64 @@ The second was missed by the contract. Its tests reached chips only with Right a
 The 16 existing page tests are unchanged and pass with the amendment. After the implementation: **1,355 passed** (1,346 + 9).
 
 **Checklist additions:**
-- the bands are clearly visible and distinct in the dark, light and green themes at 2×, checked cropped and enlarged, with the focus highlight still clear on them;
+- the bands are clearly visible and distinct in the dark and light themes at 2×, checked cropped and enlarged, with the focus highlight still clear on them. (Corrected 2026-12-30: the GUI has two themes; green is only the game image's palette.)
 - the D-pad and the arrows move row by row on a crowded page, which scrolls with the focus.
 
 **Validation** (a throwaway reference in a scratch worktree on `c4d2e8a`, 2026-12-29):
 - 1,355 passed with 104 ignored in debug and release; fmt and strict Clippy clean, allowing dead code until step 6.
 - **11 of 12 deliberate breaks fail at least one test:** no band fill; no row moves; egui's move not cancelled; Up from the first row going to its "+ Add"; Down from the last row staying; Left and Right by position; Right running on to the next row; Down landing on the next row's first chip; Up from Reset by position; taller bands; the theme's padding on "+ Add".
 - **Survived (1):** no `scroll_to_me` on chips, as explained above.
+
+### Follow-up: the bands' width, colour and alignment (2026-12-30)
+
+**Found by the user, and a friend, with the bands in place:**
+- the band colour blended with the window;
+- the bands were as wide as their rows' content, so their widths varied;
+- in a row, the name sat high, "+ Add" in the middle and the chips low;
+- the bottom of the last band was shaded, as if cut off.
+
+**Measured in a scratch copy of the user's code:**
+- **The colour:** at 8%, the band was about 10 steps lighter than the window in the dark theme. The user chose a stronger tint (0.15 to 0.2) by eye.
+- **The width:** a `Frame` shrinks to its content. `ui.set_min_width(ui.available_width())` at the start of each band (done by the user) makes every band the page's width.
+- **The alignment:** the name's box was `interact_size.y` tall (23 pt), "+ Add" 31 pt, the chips 26 pt, and the chip area's layout aligned its chips to the top of the space the row gave it. Each sat at a different height.
+- **The shading:** it was egui's scroll fade, not clipping. egui draws it whenever a scroll area's content is taller than the area. Every frame, `scroll_to_me(Some(Align::Center))` on Up's "+ Add" asked egui to scroll a page with nowhere to go, and egui then treated the page as scrollable and faded its last band. Two default rows (Down and Right) also wrapped, by about 17 pt.
+
+**Decided (the user asked for the fix):**
+1. Every band is the page's width.
+2. A row's name, "+ Add", the chips' text and the capture prompt share one centre line.
+3. With the default layout no row wraps, and the page doesn't scroll.
+4. On a page that does scroll, the focused row is scrolled into view, just into view rather than centred.
+
+**Found by the reference** (hints):
+- **One height for the row:** `ui.text_style_height(&TextStyle::Button) + 2.0 * ui.spacing().button_padding.y`, the height of "+ Add". Use it for the name's `add_sized` box and the chip area's height.
+- **The chip line centred:** the chip area's layout is `left_to_right(Align::Center)`. A chip's text follows its layout's cross alignment, and `Button` has no setting of its own.
+- **The prompt on the line:** the first line of the prompt goes in `allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), …)`.
+- **No wrapping with the defaults:** the chips' padding (6, 4) rather than (8, 4), and 4 pt between chips (`item_spacing.x`) rather than 8. This wins about 30 pt, and Down's row then ends 11 pt short of the band's edge.
+- **`scroll_to_me(None)`** on "+ Add" and on the chips, rather than centred. Centring was needed while Down moved by position, which only reaches widgets egui can see. The page now chooses the target by id, so "just into view" is enough, and it doesn't fade a page that fits.
+- **Not needed:** `horizontal_top` and a `min_size` on the chips. Once every part is centred on the row's height, both change nothing.
+- **Keep `.animated(false)`:** the focused-row test fails with the scroll animated. That may be only the test's clock, but there's nothing to gain from the animation here.
+
+**Tests: 6 new** in `gui/tests/menu/controls/bands.rs`, wired in with `mod bands;` at the end of `gui/tests/menu/controls.rs`:
+- every drawn band has the same width, with the defaults and crowded;
+- with the defaults, each row's name, "+ Add" and every chip share one centre line (so no default row wraps);
+- a wrapped row's first line shares its name's centre line;
+- the capture prompt shares its row's centre line;
+- the default page draws no scroll fade over any band;
+- on the crowded page, the focused row's "+ Add" is inside the scroll area, after moving down to the last row and back up.
+
+After the implementation: **1,361 passed** (1,355 + 6).
+
+**Validation** (the user's code with a reference fix, in a scratch worktree on `b742add`, 2026-12-30):
+- 1,361 passed with 104 ignored in debug and release; fmt and strict Clippy clean, allowing dead code until step 6.
+- **All 10 deliberate breaks fail at least one test:**
+  - the user's code before the fix, which fails 3 tests;
+  - "+ Add" centred again;
+  - no `scroll_to_me` on "+ Add";
+  - the scroll animated;
+  - bands at their content's width;
+  - the name's box at `interact_size.y`;
+  - the chip line aligned to the top;
+  - the chips' old padding;
+  - the chips' old spacing;
+  - the prompt at the top of its row.
+- The fade test was first written to look for clipped bands. It passed against the user's code, because nothing was clipped, so it was rewritten to look for the fade, which is what the screenshot showed.
