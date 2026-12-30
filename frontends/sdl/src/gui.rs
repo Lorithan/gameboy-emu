@@ -981,6 +981,10 @@ fn controls_page(
 
             // Room for the title above and the two buttons below.
             let max_height = ui.ctx().content_rect().height() - 200.0;
+            // Down from the last row: "Reset to defaults" takes the focus.
+            let mut to_reset = false;
+            // Up from "Reset to defaults" goes to this, the last row's "+ Add".
+            let mut last_add = None;
             egui::ScrollArea::vertical()
                 .max_height(max_height)
                 // egui's arrows only reach widgets it can see; an animated
@@ -988,71 +992,163 @@ fn controls_page(
                 .animated(false)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    // Shorter buttons than the theme's, so the bands still fit a 2× window.
+                    ui.spacing_mut().button_padding = vec2(12.0, 4.0);
+                    // The text colour, faint: light on the dark theme, dark on the light one.
+                    let band = ui.visuals().text_color().gamma_multiply(0.08);
+                    // Each row's focusable ids, "+ Add" first, then its chips.
+                    let mut rows: Vec<Vec<egui::Id>> = Vec::new();
                     for (button, name) in CONTROL_ROWS {
-                        ui.horizontal(|ui| {
-                            let height = ui.spacing().interact_size.y;
-                            ui.add_sized([56.0, height], egui::Label::new(name));
+                        let mut ids = Vec::new();
+                        egui::Frame::new()
+                            .fill(band)
+                            .corner_radius(6.0)
+                            .inner_margin(vec2(6.0, 2.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    let height = ui.spacing().interact_size.y;
+                                    ui.add_sized([56.0, height], egui::Label::new(name));
 
-                            let add = ui.button("+ Add");
-                            if wanted_row == Some(button) {
-                                add.request_focus();
-                            }
-                            if add.has_focus() {
-                                // Centred, so the next row is in view too.
-                                add.scroll_to_me(Some(egui::Align::Center));
-                            }
-                            if add.clicked() {
-                                choice = Some(PageAction::Choice(MenuChoice::Capture(button)));
-                            }
-
-                            if capture == Some(button) {
-                                ui.vertical(|ui| {
-                                    ui.label("Press a key or button\u{2026}");
-                                    let dim = ui
-                                        .visuals()
-                                        .text_color()
-                                        .gamma_multiply(ui.visuals().weak_text_alpha);
-                                    ui.label(egui::RichText::new("Escape to cancel").color(dim));
-                                });
-                            } else {
-                                // A wrapping area as wide as the rest of the
-                                // row. A plain horizontal_wrapped here gets no
-                                // width limit and grows the modal instead.
-                                let wrapping = egui::Layout::left_to_right(egui::Align::Min)
-                                    .with_main_wrap(true);
-                                let size = vec2(ui.available_width(), height);
-                                ui.allocate_ui_with_layout(size, wrapping, |ui| {
-                                    ui.spacing_mut().button_padding = vec2(8.0, 4.0);
-                                    for &control in bindings.controls(button) {
-                                        // No push_id here: a scope per chip
-                                        // stops egui from wrapping them.
-                                        let text = format!("{} \u{d7}", control.label());
-                                        let chip = ui.add(egui::Button::new(
-                                            egui::RichText::new(text).size(16.0),
-                                        ));
-                                        if chip.clicked() {
-                                            // The next chip takes this one's
-                                            // place; don't let it take the
-                                            // focus too. The row's "+ Add"
-                                            // asks for it next frame.
-                                            chip.surrender_focus();
-                                            *controls_row = Some(button);
-                                            choice = Some(PageAction::Choice(
-                                                MenuChoice::RemoveControl(button, control),
-                                            ));
-                                        }
+                                    let add = ui.button("+ Add");
+                                    ids.push(add.id);
+                                    if wanted_row == Some(button) {
+                                        add.request_focus();
                                     }
-                                });
-                            }
-                        });
+                                    if add.has_focus() {
+                                        // Centred, so the next row is in view too.
+                                        add.scroll_to_me(Some(egui::Align::Center));
+                                    }
+                                    if add.clicked() {
+                                        choice =
+                                            Some(PageAction::Choice(MenuChoice::Capture(button)));
+                                    }
+
+                                    if capture == Some(button) {
+                                        ui.vertical(|ui| {
+                                            ui.label("Press a key or button\u{2026}");
+                                            let dim = ui
+                                                .visuals()
+                                                .text_color()
+                                                .gamma_multiply(ui.visuals().weak_text_alpha);
+                                            ui.label(
+                                                egui::RichText::new("Escape to cancel").color(dim),
+                                            );
+                                        });
+                                    } else {
+                                        // A wrapping area as wide as the rest of the
+                                        // row. A plain horizontal_wrapped here gets no
+                                        // width limit and grows the modal instead.
+                                        let wrapping =
+                                            egui::Layout::left_to_right(egui::Align::Min)
+                                                .with_main_wrap(true);
+                                        let size = vec2(ui.available_width(), height);
+                                        ui.allocate_ui_with_layout(size, wrapping, |ui| {
+                                            ui.spacing_mut().button_padding = vec2(8.0, 4.0);
+                                            for &control in bindings.controls(button) {
+                                                // No push_id here: a scope per chip
+                                                // stops egui from wrapping them.
+                                                let text = format!("{} \u{d7}", control.label());
+                                                let chip = ui.add(egui::Button::new(
+                                                    egui::RichText::new(text).size(16.0),
+                                                ));
+                                                ids.push(chip.id);
+                                                if chip.has_focus() {
+                                                    chip.scroll_to_me(Some(egui::Align::Center));
+                                                }
+                                                if chip.clicked() {
+                                                    // The next chip takes this one's
+                                                    // place; don't let it take the
+                                                    // focus too. The row's "+ Add"
+                                                    // asks for it next frame.
+                                                    chip.surrender_focus();
+                                                    *controls_row = Some(button);
+                                                    choice = Some(PageAction::Choice(
+                                                        MenuChoice::RemoveControl(button, control),
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                    }
+                                })
+                            });
+                        rows.push(ids);
+                    }
+
+                    // Up and Down go from row to row, to the next row's "+ Add"; Left and
+                    // Right go along the row. egui would move by position, into another
+                    // row's chips: cancel its move and choose the target here.
+                    let arrow = ui.input(|input| {
+                        if !input.modifiers.is_none() {
+                            return None;
+                        }
+                        [
+                            egui::Key::ArrowUp,
+                            egui::Key::ArrowDown,
+                            egui::Key::ArrowLeft,
+                            egui::Key::ArrowRight,
+                        ]
+                        .into_iter()
+                        .find(|&key| input.key_pressed(key))
+                    });
+                    last_add = rows.last().map(|ids| ids[0]);
+
+                    // Which row, and which place in it, has the focus.
+                    let focused = ui.ctx().memory(|memory| memory.focused());
+                    let at = focused.and_then(|id| {
+                        rows.iter().enumerate().find_map(|(row, ids)| {
+                            ids.iter().position(|&other| other == id).map(|i| (row, i))
+                        })
+                    });
+
+                    if let (Some(key), Some((row, i))) = (arrow, at) {
+                        // egui moves the focus at the end of the frame; this cancels that.
+                        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                        let target = match key {
+                            // The previous row's "+ Add"; nothing above the first row.
+                            egui::Key::ArrowUp => row.checked_sub(1).map(|row| rows[row][0]),
+                            // The next row's "+ Add"; below the last row, "Reset to defaults".
+                            egui::Key::ArrowDown => match rows.get(row + 1) {
+                                Some(ids) => Some(ids[0]),
+                                None => {
+                                    to_reset = true;
+                                    None
+                                }
+                            },
+                            // Along the row, stopping at either end.
+                            egui::Key::ArrowLeft => i.checked_sub(1).map(|i| rows[row][i]),
+                            _ => rows[row].get(i + 1).copied(),
+                        };
+
+                        if let Some(target) = target {
+                            ui.memory_mut(|memory| memory.request_focus(target));
+                        }
                     }
                 });
 
             ui.add_space(8.0);
             ui.vertical_centered_justified(|ui| {
-                if ui.button("Reset to defaults").clicked() {
+                let reset = ui.button("Reset to defaults");
+                if to_reset {
+                    reset.request_focus();
+                }
+                // Up from here goes back to the last row's "+ Add", not into a chip.
+                let up = ui.input(|input| {
+                    input.modifiers.is_none() && input.key_pressed(egui::Key::ArrowUp)
+                });
+                if reset.has_focus()
+                    && up
+                    && let Some(last_add) = last_add
+                {
+                    ui.memory_mut(|memory| {
+                        memory.move_focus(egui::FocusDirection::None);
+                        memory.request_focus(last_add);
+                    });
+                }
+                if reset.clicked() {
                     choice = Some(PageAction::Choice(MenuChoice::ResetControls));
                 }
+
                 if ui.button("Back").clicked() {
                     choice = Some(PageAction::Back);
                 }
