@@ -996,7 +996,7 @@ fn controls_page(
                     // Shorter buttons than the theme's, so the bands still fit a 2× window.
                     ui.spacing_mut().button_padding = vec2(12.0, 4.0);
                     // The text colour, faint: light on the dark theme, dark on the light one.
-                    let band = ui.visuals().text_color().gamma_multiply(0.08);
+                    let band = ui.visuals().text_color().gamma_multiply(0.15);
                     // Each row's focusable ids, "+ Add" first, then its chips.
                     let mut rows: Vec<Vec<egui::Id>> = Vec::new();
                     for (button, name) in CONTROL_ROWS {
@@ -1006,8 +1006,11 @@ fn controls_page(
                             .corner_radius(6.0)
                             .inner_margin(vec2(6.0, 2.0))
                             .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
                                 ui.horizontal(|ui| {
-                                    let height = ui.spacing().interact_size.y;
+                                    // The height of "+ Add": the name's box and the chip line use it too.
+                                    let height = ui.text_style_height(&egui::TextStyle::Button)
+                                        + 2.0 * ui.spacing().button_padding.y;
                                     ui.add_sized([56.0, height], egui::Label::new(name));
 
                                     let add = ui.button("+ Add");
@@ -1017,7 +1020,7 @@ fn controls_page(
                                     }
                                     if add.has_focus() {
                                         // Centred, so the next row is in view too.
-                                        add.scroll_to_me(Some(egui::Align::Center));
+                                        add.scroll_to_me(None);
                                     }
                                     if add.clicked() {
                                         choice =
@@ -1026,7 +1029,14 @@ fn controls_page(
 
                                     if capture == Some(button) {
                                         ui.vertical(|ui| {
-                                            ui.label("Press a key or button\u{2026}");
+                                            // On the row's centre line, like the chips.
+                                            let line =
+                                                egui::Layout::left_to_right(egui::Align::Center);
+                                            ui.allocate_ui_with_layout(
+                                                vec2(ui.available_width(), height),
+                                                line,
+                                                |ui| ui.label("Press a key or button\u{2026}"),
+                                            );
                                             let dim = ui
                                                 .visuals()
                                                 .text_color()
@@ -1040,11 +1050,12 @@ fn controls_page(
                                         // row. A plain horizontal_wrapped here gets no
                                         // width limit and grows the modal instead.
                                         let wrapping =
-                                            egui::Layout::left_to_right(egui::Align::Min)
+                                            egui::Layout::left_to_right(egui::Align::Center)
                                                 .with_main_wrap(true);
                                         let size = vec2(ui.available_width(), height);
                                         ui.allocate_ui_with_layout(size, wrapping, |ui| {
-                                            ui.spacing_mut().button_padding = vec2(8.0, 4.0);
+                                            ui.spacing_mut().button_padding = vec2(6.0, 4.0);
+                                            ui.spacing_mut().item_spacing.x = 4.0;
                                             for &control in bindings.controls(button) {
                                                 // No push_id here: a scope per chip
                                                 // stops egui from wrapping them.
@@ -1054,7 +1065,7 @@ fn controls_page(
                                                 ));
                                                 ids.push(chip.id);
                                                 if chip.has_focus() {
-                                                    chip.scroll_to_me(Some(egui::Align::Center));
+                                                    chip.scroll_to_me(None);
                                                 }
                                                 if chip.clicked() {
                                                     // The next chip takes this one's
