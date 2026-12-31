@@ -132,7 +132,7 @@ impl NoticeQueue {
             }
         });
 
-        self.queue.iter_mut().take(3).for_each(|(_, shown)| {
+        self.queue.iter_mut().take(LIMIT).for_each(|(_, shown)| {
             if shown.is_none() {
                 *shown = Some(now)
             }
@@ -140,11 +140,23 @@ impl NoticeQueue {
     }
 
     pub fn shown(&self) -> impl Iterator<Item = &Notice> {
-        self.queue.iter().take(3).map(|(n, _)| n)
+        self.queue.iter().take(LIMIT).map(|(n, _)| n)
     }
 
     pub fn remove(&mut self, source: NoticeSource) {
         self.queue.retain(|(n, _)| n.source() != source);
+    }
+
+    /// When what the notices show next changes: at once for a notice with a
+    /// place but no timer yet (pushed since the last update), otherwise at the
+    /// earliest expiry. A notice waiting for a place adds nothing: it gets one
+    /// at another's expiry.
+    pub fn next_change(&self, now: Instant) -> Option<Instant> {
+        self.queue
+            .iter()
+            .take(LIMIT)
+            .map(|(notice, shown)| shown.map_or(now, |shown| shown + notice.duration()))
+            .min()
     }
 }
 

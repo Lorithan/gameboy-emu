@@ -512,3 +512,5 @@ fn a_notice_pushed_after_a_removal_is_shown_with_a_fresh_timer() {
     queue.update(t + ms(9_000));
     assert!(messages(&queue).is_empty());
 }
+
+mod next_change;

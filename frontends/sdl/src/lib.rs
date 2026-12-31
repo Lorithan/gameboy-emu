@@ -11,13 +11,13 @@ use gameboy_emu::{
     video::{Frame, Shade},
 };
 use sdl3::{
-    EventPump, GamepadSubsystem, Sdl,
+    EventPump, EventSubsystem, GamepadSubsystem, Sdl,
     audio::{AudioFormat, AudioSpec, AudioStream, AudioStreamOwner},
     dialog::{
         DialogCallback, DialogError, DialogFileFilter, show_open_file_dialog,
         show_open_folder_dialog,
     },
-    event::WindowEvent,
+    event::{EventSender, WindowEvent},
     filesystem::get_pref_path,
     gamepad::Gamepad,
     joystick::JoystickId,
@@ -49,6 +49,7 @@ mod display;
 mod gui;
 mod hotkeys;
 mod icons;
+mod idle;
 mod input;
 mod library;
 mod logging;
@@ -131,6 +132,9 @@ struct Scanning {
     rescan: bool,
 }
 
+/// Wakes the main loop: a thread's result is waiting in its channel.
+struct Wake;
+
 pub struct Application {
     sdl: Sdl,
     canvas: Canvas<Window>,
@@ -156,6 +160,7 @@ pub struct Application {
     /// The scan in progress, if any.
     scanning: Option<Scanning>,
     capture: Option<Capture>,
+    events: EventSubsystem,
 }
 
 impl Application {
@@ -256,6 +261,9 @@ impl Application {
 
         let scan_library = settings.library.clone();
 
+        let events = sdl_context.event()?;
+        events.register_custom_event::<Wake>()?;
+
         let mut app = Self {
             sdl: sdl_context,
             canvas,
@@ -279,6 +287,7 @@ impl Application {
             next_scan_id: 0,
             scanning: None,
             capture: None,
+            events,
         };
 
         if let Some(folder) = scan_library {
@@ -340,7 +349,10 @@ impl Application {
             rescan,
         };
 
-        library::spawn_scan(id, folder, self.scan_sx.clone());
+        let events = self.events.event_sender();
+        library::spawn_scan(id, folder, self.scan_sx.clone(), move || {
+            let _ = events.push_custom_event(Wake);
+        });
         self.scanning = Some(scanning)
     }
 
@@ -585,8 +597,13 @@ impl Application {
             match self.screen.wake_at() {
                 Some(time) => std::thread::sleep(time.saturating_duration_since(Instant::now())),
                 None => {
-                    let timeout = repaint.min(Duration::from_millis(50));
-                    if let Some(event) = self.event_pump.wait_event_timeout(timeout)
+                    let now = Instant::now();
+                    let event =
+                        match idle::idle_wait(now, repaint, self.notice_queue.next_change(now)) {
+                            Some(ms) => self.event_pump.wait_event_timeout_ms(ms),
+                            None => Some(self.event_pump.wait_event()),
+                        };
+                    if let Some(event) = event
                         && !self.keep_running(event)
                     {
                         break 'running;
@@ -841,7 +858,7 @@ impl Application {
                 None::<PathBuf>,
                 false,
                 self.canvas.window(),
-                dialog_callback(sender, DialogOutcome::RomChosen),
+                dialog_callback(sender, DialogOutcome::RomChosen, self.events.event_sender()),
             ) {
                 let error = format!("{err}");
                 self.notify(Notice::new_error(NoticeSource::Dialog, error));
@@ -1148,7 +1165,11 @@ impl Application {
             start,
             false,
             self.canvas.window(),
-            dialog_callback(self.dialog_sx.clone(), DialogOutcome::FolderChosen),
+            dialog_callback(
+                self.dialog_sx.clone(),
+                DialogOutcome::FolderChosen,
+                self.events.event_sender(),
+            ),
         );
         self.pause_for(PauseReason::Dialog);
     }
@@ -1192,6 +1213,7 @@ fn window_size_error(e: sdl3::IntegerOrSdlError) -> Notice {
 fn dialog_callback(
     sender: Sender<DialogOutcome>,
     chosen: fn(PathBuf) -> DialogOutcome,
+    events: EventSender,
 ) -> DialogCallback {
     Box::new(move |result, _| {
         let outcome = match result {
@@ -1203,5 +1225,6 @@ fn dialog_callback(
             Err(err) => DialogOutcome::Failed(format!("{err}")),
         };
         let _ = sender.send(outcome);
+        let _ = events.push_custom_event(Wake);
     })
 }

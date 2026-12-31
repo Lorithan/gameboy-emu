@@ -158,8 +158,8 @@ pub struct Gui {
     /// row offers.
     largest_scale: u8,
     /// The library's focused game, kept while the menu or a game hides it.
-    library_game: Option<PathBuf>,
-    /// Focus `library_game` on the next frame, whatever has focus.
+    library_focus: LibraryFocus,
+    /// Focus the library's game on the next frame, whatever has focus.
     refocus: bool,
     capture: Option<GbButton>,
     controls_row: Option<GbButton>,
@@ -180,7 +180,7 @@ impl Gui {
             focus: None,
             repeat: KeyRepeat::new(),
             largest_scale: Settings::default().scale,
-            library_game: None,
+            library_focus: LibraryFocus::default(),
             refocus: false,
             capture: None,
             controls_row: None,
@@ -229,14 +229,14 @@ impl Gui {
         let in_game = matches!(view, View::Game);
         let refocus = std::mem::take(&mut self.refocus);
         let mut library_choice = None;
-        let library_game = &mut self.library_game;
+        let library_focus = &mut self.library_focus;
         let output = self.ctx.run_ui(raw, |ui| {
             if let View::Library { library, scanning } = view {
                 library_choice = library_page(
                     ui,
                     library,
                     scanning,
-                    library_game,
+                    library_focus,
                     refocus,
                     show_menu.is_some(),
                 );
@@ -453,14 +453,14 @@ impl Gui {
     }
 
     pub fn focus_game(&mut self, path: &Path) {
-        self.library_game = Some(path.to_path_buf());
+        self.library_focus.game = Some(path.to_path_buf());
         self.refocus = true;
     }
 
     /// A new folder's list: focus its first playable game, or "Choose folder…"
     /// when it has none.
     pub fn focus_first_game(&mut self) {
-        self.library_game = None;
+        self.library_focus.game = None;
         self.refocus = true;
     }
 }
@@ -616,11 +616,25 @@ struct Scales {
     current: Option<u8>,
 }
 
+/// The library's focused game, and what the list keeps between frames to
+/// keep it in view.
+#[derive(Debug, Default)]
+struct LibraryFocus {
+    /// The focused game, kept while the menu or a game hides it.
+    game: Option<PathBuf>,
+    /// Its card's id while the list has the focus, even scrolled out of view.
+    card: Option<egui::Id>,
+    /// Focus `game` as soon as its card is drawn.
+    pending: bool,
+    /// Where `game`'s card was last frame, to notice a rescan moving it.
+    top: Option<f32>,
+}
+
 fn library_page(
     ui: &mut egui::Ui,
     library: &Library,
     scanning: Option<&Path>,
-    remembered: &mut Option<PathBuf>,
+    focus: &mut LibraryFocus,
     refocus: bool,
     menu_open: bool,
 ) -> Option<MenuChoice> {
@@ -645,21 +659,88 @@ fn library_page(
         None => (heading, folder, games),
     };
 
-    // The remembered game if it's still listed and playable, else the first playable one.
-    let playable = |path: &Path| {
-        games
-            .iter()
-            .any(|g| g.path == path && g.unplayable.is_none())
-    };
-    let target = remembered.clone().filter(|p| playable(p)).or_else(|| {
-        games
-            .iter()
-            .find(|g| g.unplayable.is_none())
-            .map(|g| g.path.clone())
-    });
+    // Each card's height and top, in points from the top of the list, so the
+    // list can lay out only the cards in view.
+    let row_height = ui.text_style_height(&TextStyle::Button);
+    let padding = ui.spacing().button_padding.y;
+    let gap = ui.spacing().item_spacing.y;
+    let heights: Vec<f32> = games
+        .iter()
+        .map(|game| card_lines(game) * row_height + 2.0 * padding)
+        .collect();
+    let tops: Vec<f32> = heights
+        .iter()
+        .scan(0.0, |y, height| {
+            let top = *y;
+            *y += height + gap;
+            Some(top)
+        })
+        .collect();
+    let total = tops.last().zip(heights.last()).map_or(0.0, |(t, h)| t + h);
+
+    let mut scroll = refocus;
+    focus.pending |= refocus && !menu_open;
+
+    // Up and Down move between games here, not in egui: egui only knows the
+    // cards laid out, and loses the focus of one scrolled out of view.
+    let focused = ui.ctx().memory(|memory| memory.focused());
+    let list_focused =
+        !menu_open && focus.card.is_some() && (focused.is_none() || focused == focus.card);
+    let current = focus
+        .game
+        .as_deref()
+        .and_then(|path| games.iter().position(|g| g.path == path));
+    if list_focused && let Some(i) = current {
+        let is_playable = |g: &Game| g.unplayable.is_none();
+        let (down, up) = ui.input(|input| {
+            (
+                input.key_pressed(egui::Key::ArrowDown),
+                input.key_pressed(egui::Key::ArrowUp),
+            )
+        });
+        let next = if down {
+            games[i + 1..]
+                .iter()
+                .position(is_playable)
+                .map(|n| i + 1 + n)
+        } else if up {
+            games[..i].iter().rposition(is_playable)
+        } else {
+            None
+        };
+        // Up from the first game is left to egui, which takes it to the buttons.
+        if down || next.is_some() {
+            ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+        }
+        if let Some(next) = next {
+            focus.game = Some(games[next].path.clone());
+            focus.pending = true;
+            scroll = true;
+        }
+    }
+
+    // The focused game if it's still listed and playable, else the first playable one.
+    let target_index = focus
+        .game
+        .as_deref()
+        .and_then(|path| {
+            games
+                .iter()
+                .position(|g| g.path == path && g.unplayable.is_none())
+        })
+        .or_else(|| games.iter().position(|g| g.unplayable.is_none()));
+    let target = target_index.map(|i| games[i].path.clone());
+
+    // A rescan that moves the focused game scrolls to it.
+    let target_top = target_index.map(|i| tops[i]);
+    if focus.top.is_some() && target_top != focus.top {
+        scroll = true;
+    }
+    focus.top = target_top;
 
     // Move the focus only when asked to, or when nothing has it, and never under the menu.
-    let want_focus = !menu_open && (refocus || nothing_focused);
+    let want_focus = !menu_open && (refocus || nothing_focused || focus.pending);
+    let mut focused_card = None;
 
     egui::Frame::new()
         .fill(ui.visuals().panel_fill)
@@ -706,37 +787,72 @@ fn library_page(
                 });
             }
 
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                    // full-width rows
-                    for game in games {
-                        let response = ui
-                            .push_id(&game.path, |ui| {
-                                ui.add_enabled_ui(game.unplayable.is_none(), |ui| {
-                                    game_card(ui, game)
-                                })
-                                .inner
-                            })
-                            .inner;
-                        if want_focus && target.as_deref() == Some(game.path.as_path()) {
-                            response.request_focus();
-                        }
-                        if response.has_focus() {
-                            // Arrow and pad moves never report gained_focus (egui applies them
-                            // between frames), so notice the change of game ourselves.
-                            let moved_here = remembered.as_deref() != Some(game.path.as_path());
-                            if moved_here || response.gained_focus() {
-                                response.scroll_to_me(None); // keep the focused row in view
-                            }
-                            *remembered = Some(game.path.clone());
-                        }
-                        if response.clicked() {
-                            choice = Some(MenuChoice::Launch(game.path.clone()));
-                        }
+            egui::ScrollArea::vertical()
+                .animated(false)
+                .show_viewport(ui, |ui, viewport| {
+                    ui.set_height(total);
+                    // The list's top in the window, wherever it's scrolled to.
+                    let origin = ui.max_rect().top();
+                    let x_range = ui.max_rect().x_range();
+                    if scroll && let Some(i) = target_index {
+                        let top = origin + tops[i];
+                        let rect = egui::Rect::from_x_y_ranges(x_range, top..=top + heights[i]);
+                        ui.scroll_to_rect(rect, None);
                     }
+
+                    // Only the cards in view, from the one at its top edge.
+                    let first = tops
+                        .partition_point(|&top| top <= viewport.min.y)
+                        .saturating_sub(1);
+                    let last = tops.partition_point(|&top| top < viewport.max.y);
+                    if first >= last {
+                        return;
+                    }
+                    let rect =
+                        egui::Rect::from_x_y_ranges(x_range, origin + tops[first]..=origin + total);
+                    let builder = egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::top_down_justified(egui::Align::Min));
+                    ui.scope_builder(builder, |ui| {
+                        // Give the cards the ids they'd have with every card laid
+                        // out, so the focused card keeps its id as the list scrolls.
+                        ui.skip_ahead_auto_ids(first);
+                        for game in &games[first..last] {
+                            let response = ui
+                                .push_id(&game.path, |ui| {
+                                    ui.add_enabled_ui(game.unplayable.is_none(), |ui| {
+                                        game_card(ui, game)
+                                    })
+                                    .inner
+                                })
+                                .inner;
+                            if want_focus && target.as_deref() == Some(game.path.as_path()) {
+                                response.request_focus();
+                                focus.pending = false;
+                            }
+                            if response.has_focus() {
+                                // Until the new game is drawn, the old one keeps egui's focus.
+                                if !focus.pending {
+                                    focus.game = Some(game.path.clone());
+                                }
+                                focused_card = Some(response.id);
+                            }
+                            if response.clicked() {
+                                choice = Some(MenuChoice::Launch(game.path.clone()));
+                            }
+                        }
+                    });
                 });
-            });
         });
+
+    // The list keeps the focus while its card has it, and while that card is
+    // scrolled out of view and nothing else has it.
+    let now_focused = ui.ctx().memory(|memory| memory.focused());
+    focus.card = match focused_card {
+        Some(card) => Some(card),
+        None if now_focused.is_none() || now_focused == focus.card => focus.card,
+        None => None,
+    };
     choice
 }
 
@@ -1290,7 +1406,7 @@ fn game_card(ui: &mut egui::Ui, game: &Game) -> egui::Response {
         .into_iter()
         .chain(game.folder.as_ref().map(|f| f.display().to_string()))
         .collect();
-    let lines = if details.is_empty() { 1.0 } else { 2.0 };
+    let lines = card_lines(game);
 
     // 1. Reserve the space and react to the mouse and keyboard.
     let size = vec2(ui.available_width(), lines * row_height + 2.0 * padding.y);
@@ -1327,6 +1443,15 @@ fn game_card(ui: &mut egui::Ui, game: &Game) -> egui::Response {
         }
     }
     response
+}
+
+/// A card's lines: the name, and a second for why it's greyed or its subfolder.
+fn card_lines(game: &Game) -> f32 {
+    if game.unplayable.is_none() && game.folder.is_none() {
+        1.0
+    } else {
+        2.0
+    }
 }
 
 /// `folder` as text that fits `max` points, dropping folders from the front
