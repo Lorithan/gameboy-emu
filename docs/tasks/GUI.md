@@ -1931,3 +1931,57 @@ After the implementation: **1,361 passed** (1,355 + 6).
   - the chips' old spacing;
   - the prompt at the top of its row.
 - The fade test was first written to look for clipped bands. It passed against the user's code, because nothing was clipped, so it was rewritten to look for the fade, which is what the screenshot showed.
+
+## G2b amendment: a captured key is committed on release (decision agreed 2026-12-31, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+
+**Found by the keyboard checklist** (2026-12-30): Ctrl+M captures Left Ctrl, as decision 5 says, but the game is then muted too, and `muted = true` is saved. The capture ends on the Ctrl press, so the M that follows is no longer captured. It goes to the normal routing as the Ctrl+M hotkey. Any chord does the same: Ctrl+P pauses and Ctrl+O opens the file dialog.
+
+**Options considered:**
+- accepting it and rewording decision 5;
+- swallowing every key until all keys are released, after the capture has ended. That needs SDL's held-key state and a second state after the capture.
+
+The user chose commit-on-release.
+
+**Decisions** (amending decision 5):
+1. **A key is committed when it is released,** not when it is pressed:
+   - The first key pressed during a capture becomes the **pending key**. The prompt stays as it is, and the capture keeps taking the input.
+   - When the pending key is released, it is applied as a captured control is today: added, moved with its notice, or refused as reserved.
+2. **While a key is pending,** every other key press and release is taken by the capture and ignored. Hotkeys don't apply, so Ctrl+M captures Left Ctrl and nothing else happens. The other keys can be released in any order.
+3. **A key release with nothing pending is ignored.** That covers the Enter that pressed "+ Add", whose release arrives during the capture.
+4. **A reserved key** (F11, keypad +, keypad −) is refused on its release with the same notice. Nothing is pending afterwards, and the capture keeps waiting.
+5. **Escape, Guide and a click still cancel on the press,** pending key or not. A key still held then is released after the capture, as an ordinary key release.
+6. **Pad buttons and stick pushes are still committed on the press.** No hotkey is on the pad, and the capture handles only Guide specially. A pad press while a key is pending commits the pad control and ends the capture; the key is released after it.
+7. **Losing the window's focus drops the pending key,** since its release may never arrive. The capture keeps waiting.
+8. **Unchanged:** repeats are ignored; no timeout; the prompt and its text.
+
+**Proposed interface** (to agree before the tests are written; the names are the user's to change):
+- A small type for the keyboard side of a capture, for example `Capture` in a new `frontends/sdl/src/capture.rs`. `Application` keeps one in place of `capture: Option<Button>`:
+  - `Capture::new(button)` and `button()`: `Application` needs the button for `bindings.add` and `gui.set_capture`.
+  - `key_down(scancode)`: holds the key if nothing is pending.
+  - `key_up(scancode) -> Option<Scancode>`: the key to commit, when the pending key is released; nothing is pending afterwards.
+  - `drop_pending()`: on `WindowEvent::FocusLost`.
+- No accessor for the pending key: nothing outside the type needs it, and the tests observe it through `key_up`.
+- **Why a type:** the pending rules (decisions 2, 3, 4 and 7) are the part that can go wrong, and as a type they are pure. `Application`'s `Route::Capture` arm stays small: a key press goes to `key_down`, a key release to `key_up`, and what `key_up` returns goes into the existing `bindings.add` path.
+- **Routing:** `capture()` sends key releases to `Route::Capture`, Escape's included. `Application` ignores those that `key_up` doesn't return.
+
+**Tests** (after the interface is agreed):
+- **`routing/tests/capture.rs`, amended:**
+  - `key_repeats_and_releases_are_ignored` becomes `key_repeats_are_ignored`, with only the three held keys.
+  - New: `key_releases_go_to_the_capture`, for K, Return, Left Ctrl, M and Escape released.
+  - The module comment changes to match.
+- **`capture/tests.rs`, new**, wired in with `#[cfg(test)] mod tests;` at the end of `capture.rs`:
+  - a key is committed when it is released, not before;
+  - a release of another key commits nothing;
+  - a release with nothing pending commits nothing (the Enter that pressed "+ Add");
+  - a chord commits its first key: Left Ctrl, then M; releasing M commits nothing, releasing Left Ctrl commits it;
+  - the same chord released in the other order commits Left Ctrl;
+  - after a commit nothing is pending, and a second key can be captured, as after a refused F11;
+  - dropping the pending key: its release commits nothing, and the next key is captured;
+  - the button is kept.
+
+**Checklist additions:**
+- Ctrl+M captures Left Ctrl; the game is not muted, and `muted` is unchanged in the file. Ctrl+P and Ctrl+O capture Left Ctrl too, without pausing or opening the file dialog.
+- The chip appears when the key is released.
+- F11 is refused on release, without going fullscreen, and the capture keeps waiting.
+- Holding a key, switching to another window and back: the capture is still waiting, and nothing was added.
+- Pad buttons and stick pushes are still committed on the press (the user, with a pad).
