@@ -11,8 +11,9 @@
 //! - An icon is drawn in its chip's text colour, focused or not, in both
 //!   themes.
 //!
-//! An icon is read back as the drawn shapes, other than text, no larger than
-//! `ICON_SIZE`: chip frames and bands are larger.
+//! An icon is read back as the drawn shapes no larger than `ICON_SIZE`, its
+//! letters included (text shorter than `ICON_SIZE`): chip frames, bands, and
+//! chip and name text are larger.
 
 use egui::{Color32, Rect, Shape, epaint::ColorMode};
 use gameboy_emu::memory::Button;
@@ -67,11 +68,20 @@ fn draw(menu: &mut Menu) -> Drawn {
 fn collect(shape: &Shape, drawn: &mut Drawn) {
     match shape {
         Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, drawn)),
-        Shape::Text(text) => drawn.texts.push(Text {
-            text: text.galley.text().to_owned(),
-            rect: Rect::from_min_size(text.pos, text.galley.size()),
-            color: text_color(text),
-        }),
+        Shape::Text(text) => {
+            let rect = Rect::from_min_size(text.pos, text.galley.size());
+            if rect.height() < ICON_SIZE {
+                // A letter inside an icon ("A", "L"): chip and name text is
+                // taller.
+                drawn.small.push((rect, vec![text_color(text)]));
+            } else {
+                drawn.texts.push(Text {
+                    text: text.galley.text().to_owned(),
+                    rect,
+                    color: text_color(text),
+                });
+            }
+        }
         shape => {
             let colors = colors(shape);
             if colors.is_empty() {

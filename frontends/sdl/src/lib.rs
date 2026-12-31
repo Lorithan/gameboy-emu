@@ -48,6 +48,7 @@ mod clock_sync;
 mod display;
 mod gui;
 mod hotkeys;
+mod icons;
 mod input;
 mod library;
 mod logging;
@@ -131,7 +132,7 @@ struct Scanning {
 }
 
 pub struct Application {
-    _sdl: Sdl,
+    sdl: Sdl,
     canvas: Canvas<Window>,
     event_pump: EventPump,
     gui: Gui,
@@ -256,7 +257,7 @@ impl Application {
         let scan_library = settings.library.clone();
 
         let mut app = Self {
-            _sdl: sdl_context,
+            sdl: sdl_context,
             canvas,
             event_pump,
             gui,
@@ -726,7 +727,7 @@ impl Application {
                         scancode: Some(key),
                         ..
                     } => {
-                        if self._sdl.keyboard().focused_window_id().is_none() {
+                        if self.sdl.keyboard().focused_window_id().is_none() {
                             if let Some(capture) = self.capture.as_mut() {
                                 capture.drop_pending();
                             }

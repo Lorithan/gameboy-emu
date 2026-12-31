@@ -21,6 +21,7 @@ use crate::{
     Notice, NoticeKind, Sdl3Event,
     audio::MAX_VOLUME,
     bindings::Bindings,
+    icons::{ICON_SIZE, Icon},
     input::{Control, StickChange, StickDirection},
     library::{Game, Library},
     repeat::KeyRepeat,
@@ -1010,7 +1011,25 @@ fn controls_page(
                                     // The height of "+ Add": the name's box and the chip line use it too.
                                     let height = ui.text_style_height(&egui::TextStyle::Button)
                                         + 2.0 * ui.spacing().button_padding.y;
-                                    ui.add_sized([56.0, height], egui::Label::new(name));
+                                    let name_line =
+                                        egui::Layout::left_to_right(egui::Align::Center);
+                                    ui.allocate_ui_with_layout(
+                                        vec2(80.0, height),
+                                        name_line,
+                                        |ui| {
+                                            ui.set_min_width(80.0);
+                                            let (rect, _) = ui.allocate_exact_size(
+                                                vec2(ICON_SIZE, ICON_SIZE),
+                                                egui::Sense::hover(),
+                                            );
+                                            Icon::for_button(button).paint(
+                                                ui.painter(),
+                                                rect,
+                                                ui.visuals().text_color(),
+                                            );
+                                            ui.label(name);
+                                        },
+                                    );
 
                                     let add = ui.button("+ Add");
                                     ids.push(add.id);
@@ -1054,10 +1073,27 @@ fn controls_page(
                                             for &control in bindings.controls(button) {
                                                 // No push_id here: a scope per chip
                                                 // stops egui from wrapping them.
-                                                let text = format!("{} \u{d7}", control.label());
-                                                let chip = ui.add(egui::Button::new(
-                                                    egui::RichText::new(text).size(16.0),
-                                                ));
+                                                let text = egui::RichText::new(format!(
+                                                    "{} \u{d7}",
+                                                    control.short_label()
+                                                ))
+                                                .size(16.0);
+                                                let chip = match Icon::for_control(control) {
+                                                    Some(icon) => {
+                                                        let atom = egui::Atom::paint(
+                                                            vec2(ICON_SIZE, ICON_SIZE),
+                                                            move |ui, args| {
+                                                                icon.paint(
+                                                                    ui.painter(),
+                                                                    args.rect,
+                                                                    args.fallback_text_color,
+                                                                );
+                                                            },
+                                                        );
+                                                        ui.add(egui::Button::new((atom, text)))
+                                                    }
+                                                    None => ui.add(egui::Button::new(text)),
+                                                };
                                                 ids.push(chip.id);
                                                 if chip.clicked() {
                                                     // The next chip takes this one's

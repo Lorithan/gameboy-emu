@@ -198,7 +198,7 @@ fn each_row_sits_on_a_band_of_its_own() {
             .min_by(|a, b| a.area().total_cmp(&b.area()))
             .unwrap_or_else(|| panic!("no band under {name}"));
         for control in layout.controls(button) {
-            let chip = find(&format!("{} \u{d7}", control.label()));
+            let chip = find(&format!("{} \u{d7}", control.short_label()));
             assert!(band.contains_rect(chip), "{name}'s band misses {control}");
         }
         for other in names.into_iter().filter(|&other| other != name) {

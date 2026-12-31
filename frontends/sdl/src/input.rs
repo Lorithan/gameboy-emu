@@ -250,15 +250,32 @@ impl Control {
             Control::Key(scancode) => scancode.name().to_string(),
             Control::Pad(button) => {
                 let pad_name = find_name(&PAD_NAMES, button).replace("dpad", "D-pad");
-                let mut chars = pad_name.chars();
+                let pad_name = capitalise(&pad_name);
 
-                match chars.next() {
-                    None => String::from("Pad"),
-                    Some(first) => format!("Pad {}{}", first.to_uppercase(), chars.as_str()),
-                }
+                format!("Pad {pad_name}")
             }
             Control::Stick(stick_direction) => stick_direction.to_string(),
         }
+    }
+
+    pub fn short_label(&self) -> String {
+        match self {
+            Control::Key(scancode) => scancode.name().to_string(),
+            Control::Pad(button) => {
+                let pad_name = find_name(&PAD_NAMES, button).replace("dpad", "D-pad");
+                capitalise(&pad_name)
+            }
+            Control::Stick(stick_direction) => capitalise(find_name(&STICK_NAMES, stick_direction)),
+        }
+    }
+}
+
+fn capitalise(name: &str) -> String {
+    let mut chars = name.chars();
+
+    match chars.next() {
+        None => String::default(),
+        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
     }
 }
 

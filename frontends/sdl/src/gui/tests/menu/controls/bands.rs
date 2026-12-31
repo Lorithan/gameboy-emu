@@ -102,7 +102,7 @@ impl Drawn {
 }
 
 fn chip(control: &crate::input::Control) -> String {
-    format!("{} \u{d7}", control.label())
+    format!("{} \u{d7}", control.short_label())
 }
 
 #[test]

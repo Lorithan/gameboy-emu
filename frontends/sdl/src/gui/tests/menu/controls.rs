@@ -8,7 +8,7 @@
 //! - The page shows "Controls", then one row per Game Boy button in the
 //!   order Up, Down, Left, Right, A, B, Start, Select: the button's name
 //!   (not selectable), a "+ Add" button, then a chip per control,
-//!   `label()` and " ×", in the layout's order. Below the rows, "Reset to
+//!   `short_label()` and " ×" (#140), in the layout's order. Below the rows, "Reset to
 //!   defaults" and "Back".
 //! - Opening the page focuses Up's "+ Add"; Down steps through the rows'
 //!   "+ Add" buttons, then "Reset to defaults" and Back. Right from "+ Add"
@@ -53,7 +53,7 @@ fn key(scancode: Scancode) -> Control {
 }
 
 fn chip(control: Control) -> String {
-    format!("{} \u{d7}", control.label())
+    format!("{} \u{d7}", control.short_label())
 }
 
 /// The Controls page, reached through the menu as a player would.
@@ -273,18 +273,18 @@ fn the_page_shows_every_row_with_its_chips_in_order() {
     let defaults = Bindings::default();
     for button in ORDER {
         let chips: Vec<String> = defaults.controls(button).iter().map(|&c| chip(c)).collect();
-        let at: Vec<usize> = chips
-            .iter()
-            .map(|chip| {
-                texts
-                    .iter()
-                    .position(|t| t == chip)
-                    .unwrap_or_else(|| panic!("{chip} in {texts:?}"))
-            })
-            .collect();
-        assert!(at.is_sorted(), "{button:?}: {chips:?} at {at:?}");
+        // Each chip after the one before: a row can show the same text
+        // twice ("Up ×" for the Up key and the stick).
+        let mut from = 0;
+        for chip in &chips {
+            let at = texts[from..]
+                .iter()
+                .position(|t| t == chip)
+                .unwrap_or_else(|| panic!("{button:?}: {chip} after {from} in {texts:?}"));
+            from += at + 1;
+        }
     }
-    assert!(shows(&texts, "Pad D-pad up \u{d7}"));
+    assert!(shows(&texts, "D-pad up \u{d7}"));
     assert!(shows(&texts, "Right Shift \u{d7}"));
 }
 
@@ -511,3 +511,5 @@ fn the_page_fits_a_two_times_window() {
 mod rows;
 
 mod bands;
+
+mod icons;

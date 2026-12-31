@@ -2215,6 +2215,7 @@ After the implementation: **1,387 passed** (1,372 + 15).
   - **chips:** no icons; the icon after the text; icons in the resting text colour rather than the button's; the long label kept; icons larger than `ICON_SIZE`;
   - **names:** no icons; the icon after the name; a name column too narrow.
 - **Found by the tests:** the 76 pt name column was too narrow (see the interface above).
+- **Found at wiring** (2026-12-31): the user's icons draw letters ("A", "L") as text, which the reference didn't. The page tests then took the A icon's letter for the row's name. Text shorter than `ICON_SIZE` now counts as part of an icon, which also brings icon letters under the colour test. Rechecked against the user's code: names without icons, and a letter in a fixed colour, both fail.
 
 **Manual checklist** (release):
 1. Every icon, cropped and enlarged, in both themes at 2×: the eight Game Boy buttons, every common pad button, the stick directions and the shared icon (set `pad:misc1` and `pad:touchpad` in `settings.toml`). Each is recognisable, and the common ones are told apart at a glance.
