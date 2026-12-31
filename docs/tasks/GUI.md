@@ -1932,7 +1932,7 @@ After the implementation: **1,361 passed** (1,355 + 6).
   - the prompt at the top of its row.
 - The fade test was first written to look for clipped bands. It passed against the user's code, because nothing was clipped, so it was rewritten to look for the fade, which is what the screenshot showed.
 
-## G2b amendment: a captured key is committed on release (decision agreed 2026-12-31, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+## G2b amendment: a captured key is committed on release (agreed 2026-12-31, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
 
 **Found by the keyboard checklist** (2026-12-30): Ctrl+M captures Left Ctrl, as decision 5 says, but the game is then muted too, and `muted = true` is saved. The capture ends on the Ctrl press, so the M that follows is no longer captured. It goes to the normal routing as the Ctrl+M hotkey. Any chord does the same: Ctrl+P pauses and Ctrl+O opens the file dialog.
 
@@ -1954,7 +1954,7 @@ The user chose commit-on-release.
 7. **Losing the window's focus drops the pending key,** since its release may never arrive. The capture keeps waiting.
 8. **Unchanged:** repeats are ignored; no timeout; the prompt and its text.
 
-**Proposed interface** (to agree before the tests are written; the names are the user's to change):
+**Interface** (agreed 2026-12-31; the names are the user's to change):
 - A small type for the keyboard side of a capture, for example `Capture` in a new `frontends/sdl/src/capture.rs`. `Application` keeps one in place of `capture: Option<Button>`:
   - `Capture::new(button)` and `button()`: `Application` needs the button for `bindings.add` and `gui.set_capture`.
   - `key_down(scancode)`: holds the key if nothing is pending.
@@ -1964,7 +1964,7 @@ The user chose commit-on-release.
 - **Why a type:** the pending rules (decisions 2, 3, 4 and 7) are the part that can go wrong, and as a type they are pure. `Application`'s `Route::Capture` arm stays small: a key press goes to `key_down`, a key release to `key_up`, and what `key_up` returns goes into the existing `bindings.add` path.
 - **Routing:** `capture()` sends key releases to `Route::Capture`, Escape's included. `Application` ignores those that `key_up` doesn't return.
 
-**Tests** (after the interface is agreed):
+**Tests: 9 new and 1 split** (written 2026-12-31):
 - **`routing/tests/capture.rs`, amended:**
   - `key_repeats_and_releases_are_ignored` becomes `key_repeats_are_ignored`, with only the three held keys.
   - New: `key_releases_go_to_the_capture`, for K, Return, Left Ctrl, M and Escape released.
@@ -1977,7 +1977,15 @@ The user chose commit-on-release.
   - the same chord released in the other order commits Left Ctrl;
   - after a commit nothing is pending, and a second key can be captured, as after a refused F11;
   - dropping the pending key: its release commits nothing, and the next key is captured;
-  - the button is kept.
+  - the button is kept;
+  - dropping with nothing pending changes nothing.
+
+After the implementation: **1,371 passed** (1,361 + 10). Until then, `key_releases_go_to_the_capture` fails, and the `Capture` tests aren't compiled.
+
+**Validation** (a throwaway reference in a scratch worktree on `aee5623`, 2026-12-31):
+- 1,371 passed with 104 ignored in debug; the reference allowed dead code, since it doesn't wire `Capture` into `Application`.
+- **All 6 deliberate breaks fail at least one `Capture` test:** any release committing the pending key; a later key replacing the pending one; the commit leaving the key pending; `drop_pending` doing nothing; a release with nothing pending committing; the button not kept.
+- Key releases still ignored by the routing (the code before the amendment) fails `key_releases_go_to_the_capture`.
 
 **Checklist additions:**
 - Ctrl+M captures Left Ctrl; the game is not muted, and `muted` is unchanged in the file. Ctrl+P and Ctrl+O capture Left Ctrl too, without pausing or opening the file dialog.

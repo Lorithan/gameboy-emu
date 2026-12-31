@@ -7,10 +7,13 @@
 //! - every key press that is not a repeat, every pad button press but
 //!   Guide, and stick motion go to the capture (`Route::Capture`), hotkeys
 //!   and reserved keys included: `Application` refuses a reserved one;
+//! - every key release goes to the capture too, Escape's included: a key is
+//!   committed when it is released ("G2b amendment: a captured key is
+//!   committed on release");
 //! - Escape, Guide and a mouse click cancel it (`Route::CancelCapture`);
 //! - `Application`'s own events still go to it;
-//! - everything else (releases, repeats, mouse motion, the wheel, text) is
-//!   ignored.
+//! - everything else (key repeats, pad releases, mouse motion, the wheel,
+//!   text) is ignored.
 
 use sdl3::{
     event::{Event, WindowEvent},
@@ -81,16 +84,26 @@ fn hotkeys_and_reserved_keys_go_to_the_capture_not_to_their_actions() {
 }
 
 #[test]
-fn key_repeats_and_releases_are_ignored() {
+fn key_repeats_are_ignored() {
     for (what, event) in [
         ("held K", key_down(Scancode::K, Mod::NOMOD, true)),
         ("held Return", key_down(Scancode::Return, Mod::NOMOD, true)),
         ("held Ctrl+M", key_down(Scancode::M, Mod::LCTRLMOD, true)),
-        ("K released", key_up(Scancode::K)),
-        ("Return released", key_up(Scancode::Return)),
-        ("Escape released", key_up(Scancode::Escape)),
     ] {
         assert_eq!(capture(&event), Route::Ignore, "{what}");
+    }
+}
+
+#[test]
+fn key_releases_go_to_the_capture() {
+    for scancode in [
+        Scancode::K,
+        Scancode::Return,
+        Scancode::LCtrl,
+        Scancode::M,
+        Scancode::Escape,
+    ] {
+        assert_eq!(capture(&key_up(scancode)), Route::Capture, "{scancode:?}");
     }
 }
 
