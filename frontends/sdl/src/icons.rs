@@ -1,7 +1,9 @@
 //! Small icons for the Controls page, painted with egui shapes so they take
 //! the button's text colour in either theme and stay sharp at every scale.
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
+use std::f32::consts::FRAC_PI_2;
+
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
 use gameboy_emu::memory::Button;
 use sdl3::gamepad::Button as PadButton;
 
@@ -148,11 +150,21 @@ impl Icon {
                     painter.circle_filled(pill[1], 2.0 * unit, color);
                 } else {
                     // Select: the same pill, drawn as an outline.
-                    let across = vec2(1.2, 2.0) * unit;
-                    painter.line_segment([pill[0] + across, pill[1] + across], line);
-                    painter.line_segment([pill[0] - across, pill[1] - across], line);
-                    painter.circle_stroke(pill[0], 2.35 * unit, line);
-                    painter.circle_stroke(pill[1], 2.35 * unit, line);
+                    let (low, high) = (pill[0], pill[1]);
+                    let along = (high - low).angle();
+                    let radius = 2.35 * unit;
+                    let half_circle = |centre: Pos2, start: f32| {
+                        (0..=8).map(move |i| {
+                            centre
+                                + Vec2::angled(start + std::f32::consts::PI * i as f32 / 8.0)
+                                    * radius
+                        })
+                    };
+                    // Round the far end, then back round the near one.
+                    let points = half_circle(high, along - FRAC_PI_2)
+                        .chain(half_circle(low, along + FRAC_PI_2))
+                        .collect();
+                    painter.add(Shape::closed_line(points, line));
                 }
             }
             Icon::Face(pressed) => {
