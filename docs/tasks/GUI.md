@@ -2476,3 +2476,64 @@ The issue says to measure before changing anything.
 - in a game, draw once per new frame rather than once per wake.
 
 **Evidence of completion** (from the issue): CPU figures before and after, for the same states.
+
+### #139 measurements (2026-12-31)
+
+**Baseline** (release build at `7b967e4`; process CPU over 10 s, three runs each; Pokemon Red from a scratch copy; the user's settings restored byte for byte afterwards):
+
+| State | Scale 2 | Scale 7 |
+| --- | --- | --- |
+| Library, 3 games | 5.3, 4.5, 5.6% | 6.9, 5.2, 3.8% |
+| Library, 3 games, menu open | 6.1, 5.0, 5.0% | 4.8, 7.2, 7.2% |
+| Library, 3,000 games | 18.6, 20.0, 16.4% | 19.5, 19.4, 20.5% |
+| Library, 3,000 games, menu open | 15.0, 16.4, 18.1% | 20.5, 18.9, 16.4% |
+| Game playing | 24.5, 22.2, 17.8% | 22.0, 21.9, 19.8% |
+| Game, menu open | 7.7, 7.2, 6.7% | 3.1, 4.2, 4.2% |
+| Game, paused (Ctrl+P) | 4.7, 5.6, 6.1% | 6.7, 5.8, 6.4% |
+
+The scale makes no clear difference.
+
+**Where the time goes.** A throwaway instrumented build (scratch worktree, not committed) timed each phase of the loop, shown below as a share of one core at scale 2. A per-thread breakdown came from the process's thread times.
+- **Idle screens** (small library, menus, paused game):
+  - the loop runs **20 passes a second**, the 50 ms cap, and each pass lays out, draws and presents;
+  - the main thread is busy only about 2–3% (layout 0.3–0.8%, tessellation 0.1–0.3%, draw and present 1.1–2.2%);
+  - one other thread, at priority 12 and most likely the graphics driver's, adds 1–4%. Its work follows the presents.
+- **3,000 games:** `gui.run`, the egui layout, takes **16–17%** on its own, with passes still at 17 a second. It's the layout of all 3,000 cards: off-screen cards are already left unpainted, but each still does its id, its enabled scope and its allocation.
+- **Playing:** about 41 passes a second.
+  - The emulation update takes **9–15%**, and the main thread 17.7% in all. Draw and present take 2.5%, and the GUI 0.3%.
+  - Wakes already overdue happen 6–8 times a second. The loop doesn't spin: candidate 4 is rejected.
+  - In the per-thread run, emulation is most of the main thread's time.
+- **The display query** (`largest_fitting_scale`) costs about 0.07%. Candidate 3 is rejected.
+
+**Play is emulation, not idling.**
+- F3 measured 20% playing in 2026-11, before audio. It reckoned emulation at about 3% (the core ran about 30 times real time).
+- The emulation update now takes 9–15%, so the APU and the audio path, added in M7, are the likely difference.
+- G0's 0.8% doesn't fit F3's 20% or today's figures. It was probably a mismeasurement, for example of a game paused by the menu.
+
+## #139 decisions (proposed 2026-12-31, [#139](https://github.com/Lorithan/gameboy-emu/issues/139))
+
+1. **Redraw only when something changed or became due.** When no game is running, or the game is paused, the loop stops waking every 50 ms. It waits for the earliest of:
+   - an SDL event: input, window or display;
+   - the repaint egui asks for (`repaint_delay`, which is `Duration::MAX` when nothing animates; hover fades and the spinner ask for more);
+   - the next due time the application knows: a notice's expiry or fade, or a key repeat;
+   - a background result: a finished scan or a closed dialog.
+
+   Background threads can't end an SDL wait. Two options:
+   - (a) **the threads push an SDL user event when they send their result,** so the wait ends at once;
+   - (b) **keep a short timeout (50 ms) only while a scan or a dialog is outstanding.**
+
+   Recommended: (a). It's exact and adds nothing to idle time; (b) is simpler but keeps 20 passes a second during scans.
+
+   *Expected:* the idle screens near 0%. Most of the driver thread's work goes too, since it follows the presents.
+2. **Lay out only the cards in view.**
+   - Cards are one or two lines high, so egui's `show_rows`, which needs one row height, doesn't fit as it is.
+   - Proposed: `ScrollArea::show_viewport`. Each card's height comes from its line count, with no layout, which gives every card's offset. Only the cards overlapping the viewport are laid out, and the rest is space.
+   - egui can only move the focus to a widget drawn that frame. So **the library handles Up and Down itself** while a card has the focus: it moves to the next playable card, scrolls it into view, and focuses it when it is drawn. G3's `focus_game` already does the last part.
+   - The buttons above the list keep egui's own navigation.
+   - Alternative: give every card two lines and use `show_rows`. That's simpler, but it changes G3 decision 6's look.
+
+   *Expected:* the 3,000-game library costs about what a short one does.
+3. **Play is split off** into a new issue, profiling emulation with audio. The figures above show the emulation update, not the GUI, is play's cost; #139 is about idle CPU.
+4. **The display query stays as it is**: 0.07% isn't worth changing.
+
+**Evidence of completion:** the baseline table repeated after the changes, for the same states, with the idle states near 0% and the 3,000-game library near the 3-game one. Plus tests for decisions 1 and 2, in a contract once these are agreed.
