@@ -28,6 +28,7 @@ use sdl3::{
 
 use crate::{
     bindings::{Bindings, BindingsError},
+    capture::Capture,
     display::{RGBA_LEN, integer_viewport, shade_rgba},
     gui::{Gui, GuiTextures, MenuChoice, View},
     hotkeys::Hotkey,
@@ -153,7 +154,7 @@ pub struct Application {
     next_scan_id: u64,
     /// The scan in progress, if any.
     scanning: Option<Scanning>,
-    capture: Option<Button>,
+    capture: Option<Capture>,
 }
 
 impl Application {
@@ -621,6 +622,10 @@ impl Application {
                     ..
                 } => {
                     self.release_all_buttons();
+                    if let Some(capture) = self.capture.as_mut() {
+                        capture.drop_pending();
+                    }
+
                     None
                 }
                 Sdl3Event::GamepadAdded { which, .. } => {
@@ -711,7 +716,20 @@ impl Application {
                     Sdl3Event::KeyDown {
                         scancode: Some(key),
                         ..
-                    } => Some(Control::Key(key)),
+                    } => {
+                        if let Some(capture) = self.capture.as_mut() {
+                            capture.key_down(key);
+                        }
+                        None
+                    }
+                    Sdl3Event::KeyUp {
+                        scancode: Some(key),
+                        ..
+                    } => self
+                        .capture
+                        .as_mut()
+                        .and_then(|c| c.key_up(key))
+                        .map(Control::Key),
                     Sdl3Event::GamepadButtonDown { button, .. } => Some(Control::Pad(button)),
                     Sdl3Event::GamepadAxisMotion {
                         which, axis, value, ..
@@ -724,10 +742,10 @@ impl Application {
                 };
 
                 if let Some(control) = control
-                    && let Some(button) = self.capture
+                    && let Some(ref capture) = self.capture
                 {
                     let mut bindings = self.settings.bindings.clone();
-                    match bindings.add(button, control) {
+                    match bindings.add(capture.button(), control) {
                         Err(BindingsError::Reserved(control)) => {
                             self.notify(Notice::new_info(
                                 NoticeSource::Controls,
@@ -739,8 +757,9 @@ impl Application {
                                 self.notify(Notice::new_info(
                                     NoticeSource::Controls,
                                     format!(
-                                        "{} moved from {from:?} to {button:?}",
-                                        control.label()
+                                        "{} moved from {from:?} to {:?}",
+                                        control.label(),
+                                        capture.button(),
                                     ),
                                 ));
                             }
@@ -1027,7 +1046,7 @@ impl Application {
     }
 
     fn start_capture(&mut self, button: Button) {
-        self.capture = Some(button);
+        self.capture = Some(Capture::new(button));
         self.gui.set_capture(Some(button));
     }
 

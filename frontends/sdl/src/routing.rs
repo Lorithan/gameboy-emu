@@ -116,6 +116,9 @@ fn capture(event: &Sdl3Event) -> Route {
         } => Route::CancelCapture,
         Sdl3Event::GamepadButtonDown { .. }
         | Sdl3Event::GamepadAxisMotion { .. }
+        | Sdl3Event::KeyUp {
+            scancode: Some(_), ..
+        }
         | Sdl3Event::KeyDown {
             scancode: Some(_), ..
         } => Route::Capture,
