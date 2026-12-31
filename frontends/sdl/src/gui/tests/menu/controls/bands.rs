@@ -8,11 +8,12 @@
 //!   on one centre line.
 //! - With the default layout no row wraps and the page doesn't scroll: egui
 //!   draws no scroll fade over the last band.
-//! - On a page that scrolls, the row with the focus is scrolled into view.
+//! - On a page that scrolls, the row with the focus is scrolled into view:
+//!   its whole band, wrapped lines included (the follow-up of 2026-12-31).
 
 use gameboy_emu::memory::Button;
 
-use super::super::Up;
+use super::super::{Down, Up};
 use super::{Menu, ORDER, crowded, downs, on_controls_with, view};
 use crate::bindings::Bindings;
 
@@ -216,6 +217,35 @@ fn the_focused_row_is_scrolled_into_view() {
         assert!(
             clip.expand(0.5).contains_rect(add),
             "{name}'s + Add {add:?} outside the scroll area {clip:?}"
+        );
+    }
+}
+
+/// The band of the row with the focus, and the scroll area's clip rect.
+fn focused_band(menu: &mut Menu, name: &str) -> (egui::Rect, egui::Rect) {
+    menu.frame();
+    draw_menu(menu).band(name)
+}
+
+#[test]
+fn the_focused_rows_whole_band_is_scrolled_into_view() {
+    // Down through every row, then back up: each band is shown whole, its
+    // wrapped lines too, not only the line with "+ Add".
+    let mut menu = on_controls_with(crowded());
+    for name in &NAMES[1..] {
+        menu.keys(&[Down]);
+        let (band, clip) = focused_band(&mut menu, name);
+        assert!(
+            clip.expand(0.5).contains_rect(band),
+            "down to {name}: its band {band:?} not inside the scroll area {clip:?}"
+        );
+    }
+    for name in NAMES[..NAMES.len() - 1].iter().rev() {
+        menu.keys(&[Up]);
+        let (band, clip) = focused_band(&mut menu, name);
+        assert!(
+            clip.expand(0.5).contains_rect(band),
+            "up to {name}: its band {band:?} not inside the scroll area {clip:?}"
         );
     }
 }

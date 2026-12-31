@@ -2022,3 +2022,15 @@ The user chose the keyboard focus check.
 - holding an unbound key (G) during a capture, minimizing and restoring the window: the capture is still waiting, and nothing was added;
 - Alt+Tab during a capture, then back: nothing was added, and the capture is still waiting;
 - a normal capture after that still commits on release.
+
+### Follow-up: the focused row's whole band in view (2026-12-31)
+
+**Found by the keyboard checklist** (2026-12-30): on a crowded page, with Select's "+ Add" focused, Select's second line of chips stayed under the scroll fade. `scroll_to_me(None)` on the focused widget scrolls only as far as that widget, and "+ Add" is on the band's first line.
+
+**Decided** (the user asked for the fix): when any of a row's widgets has the focus, its whole band is scrolled just into view, wrapped lines included.
+
+**How:** `Frame::show` returns the band's response. After a row is drawn, if the focused id is one of the row's ids, `ui.scroll_to_rect(band.response.rect, None)`. egui keeps the last scroll request of a frame, so the band's request takes over from the widgets' `scroll_to_me`.
+
+**Tests: 1 new** in `gui/tests/menu/controls/bands.rs`: on the crowded page, moving down through every row and back up, the focused row's whole band is inside the scroll area. It fails without the fix, going down to a wrapped row. After the fix: **1,372 passed**.
+
+**Checked by eye** (release, 4×, dark): Down to Select shows its band whole above "Reset to defaults", and Up to Right doesn't move a page that already shows it.

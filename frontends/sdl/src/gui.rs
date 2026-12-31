@@ -995,13 +995,13 @@ fn controls_page(
                     // Shorter buttons than the theme's, so the bands still fit a 2× window.
                     ui.spacing_mut().button_padding = vec2(12.0, 4.0);
                     // The text colour, faint: light on the dark theme, dark on the light one.
-                    let band = ui.visuals().text_color().gamma_multiply(0.15);
+                    let band_color = ui.visuals().text_color().gamma_multiply(0.15);
                     // Each row's focusable ids, "+ Add" first, then its chips.
                     let mut rows: Vec<Vec<egui::Id>> = Vec::new();
                     for (button, name) in CONTROL_ROWS {
                         let mut ids = Vec::new();
-                        egui::Frame::new()
-                            .fill(band)
+                        let band = egui::Frame::new()
+                            .fill(band_color)
                             .corner_radius(6.0)
                             .inner_margin(vec2(6.0, 2.0))
                             .show(ui, |ui| {
@@ -1082,6 +1082,12 @@ fn controls_page(
                                     }
                                 })
                             });
+                        // Bring the whole band into view, wrapped lines included, when any of
+                        // its widgets has the focus.
+                        let focused = ui.ctx().memory(|memory| memory.focused());
+                        if focused.is_some_and(|id| ids.contains(&id)) {
+                            ui.scroll_to_rect(band.response.rect, None);
+                        }
                         rows.push(ids);
                     }
 
