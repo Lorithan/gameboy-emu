@@ -1017,10 +1017,6 @@ fn controls_page(
                                     if wanted_row == Some(button) {
                                         add.request_focus();
                                     }
-                                    if add.has_focus() {
-                                        // Centred, so the next row is in view too.
-                                        add.scroll_to_me(None);
-                                    }
                                     if add.clicked() {
                                         choice =
                                             Some(PageAction::Choice(MenuChoice::Capture(button)));
@@ -1063,9 +1059,6 @@ fn controls_page(
                                                     egui::RichText::new(text).size(16.0),
                                                 ));
                                                 ids.push(chip.id);
-                                                if chip.has_focus() {
-                                                    chip.scroll_to_me(None);
-                                                }
                                                 if chip.clicked() {
                                                     // The next chip takes this one's
                                                     // place; don't let it take the
