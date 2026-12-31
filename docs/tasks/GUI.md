@@ -2538,7 +2538,7 @@ The scale makes no clear difference.
 
 **Evidence of completion:** the baseline table repeated after the changes, for the same states, with the idle states near 0% and the 3,000-game library near the 3-game one. Plus tests for decisions 1 and 2, in a contract once these are agreed.
 
-## #139 test contract (proposed 2026-12-31, [#139](https://github.com/Lorithan/gameboy-emu/issues/139))
+## #139 test contract (agreed 2026-12-31, [#139](https://github.com/Lorithan/gameboy-emu/issues/139))
 
 **Interface** (proposed; the user implements it):
 - **`idle::idle_wait(now: Instant, repaint: Duration, due: impl IntoIterator<Item = Instant>) -> Option<u32>`.** A new module. It gives how long the loop may wait for an event, in whole milliseconds, which is what `wait_event_timeout` takes. `None` means no limit: the loop calls `wait_event`.
@@ -2603,3 +2603,25 @@ The existing library tests, among them `down_reaches_every_game_in_a_long_list` 
 6. **Window events:** a resize, minimise and restore, fullscreen and back all redraw correctly.
 7. **(the user) The pad** wakes the menus and the library at once, including the stick and the triggers (#141).
 8. **No regression in play:** play's CPU stays at its baseline (#142 owns it), with no extra audio underruns. A paused game and its menu keep the game image.
+
+### #139 tests written (2026-12-31)
+
+The 19 tests are in three new files, not yet wired in:
+- `frontends/sdl/src/idle/tests.rs` (7). `idle.rs` wires them with `#[cfg(test)] mod tests;` when it is written, and `lib.rs` declares `mod idle;`.
+- `frontends/sdl/src/notices/tests/next_change.rs` (6), wired by `mod next_change;` at the end of `notices/tests.rs`.
+- `frontends/sdl/src/gui/tests/library/viewport.rs` (6), wired by `mod viewport;` at the end of `gui/tests/library.rs`.
+
+**Checked against a throwaway implementation** in a scratch worktree, not committed:
+- all 1,428 tests passed, 3 times in a row for the library tests;
+- 22 deliberate breaks were each caught. They were: repaint ignored, `Duration::MAX` as a time, truncating, the latest winning, the first due time only, wrapping past `u32::MAX`, passed times ignored, waiting notices counted, unshown notices ignored, the latest expiry, the shown time for the expiry, a fixed 1.5 s, every card laid out, shifting card ids, the old card overwriting the new target, forgetting a focused card scrolled out of view, no scroll on a rescan, on `focus_game` or ever, Up left to egui, and greyed games not skipped.
+
+On the current list, the 3 tests below fail and the other 3 viewport tests pass:
+- the layout test: 9,017 widgets for 3,000 games against 917 for 300;
+- Up through the long list: the focused game ends out of view;
+- Down after the wheel: the next game ends out of view.
+
+**Found while checking (hints for the implementation, not decisions):**
+- **Card ids must not depend on the first card laid out.** `push_id(&game.path)` alone isn't enough: the cards' widgets still take ids from the order they're added in. With the first card in view changing, the focused card's id changes too and egui drops its focus. `ScrollArea::show_rows` avoids this with `Ui::skip_ahead_auto_ids`.
+- **egui moves the focus itself** at the end of a pass for an arrow key pressed in it. When the library handles Up or Down, it needs to cancel that move. Otherwise egui's choice replaces the library's.
+- **A card scrolled out of view is still the focused game.** For one frame, egui still reports it as focused; after that, nothing has the focus.
+- The tests wait up to a second for a scroll into view, so an animated scroll passes. Without the animation (`.animated(false)`, as on the Controls page), each step needs no waiting and the long-list test runs in about 2 s.
