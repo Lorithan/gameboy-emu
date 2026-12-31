@@ -2510,7 +2510,7 @@ The scale makes no clear difference.
 - The emulation update now takes 9–15%, so the APU and the audio path, added in M7, are the likely difference.
 - G0's 0.8% doesn't fit F3's 20% or today's figures. It was probably a mismeasurement, for example of a game paused by the menu.
 
-## #139 decisions (proposed 2026-12-31, [#139](https://github.com/Lorithan/gameboy-emu/issues/139))
+## #139 decisions (agreed 2026-12-31, [#139](https://github.com/Lorithan/gameboy-emu/issues/139))
 
 1. **Redraw only when something changed or became due.** When no game is running, or the game is paused, the loop stops waking every 50 ms. It waits for the earliest of:
    - an SDL event: input, window or display;
@@ -2522,7 +2522,7 @@ The scale makes no clear difference.
    - (a) **the threads push an SDL user event when they send their result,** so the wait ends at once;
    - (b) **keep a short timeout (50 ms) only while a scan or a dialog is outstanding.**
 
-   Recommended: (a). It's exact and adds nothing to idle time; (b) is simpler but keeps 20 passes a second during scans.
+   **Agreed (the user, 2026-12-31): (a).** It's exact and adds nothing to idle time; (b) would have kept 20 passes a second during scans.
 
    *Expected:* the idle screens near 0%. Most of the driver thread's work goes too, since it follows the presents.
 2. **Lay out only the cards in view.**
@@ -2530,7 +2530,7 @@ The scale makes no clear difference.
    - Proposed: `ScrollArea::show_viewport`. Each card's height comes from its line count, with no layout, which gives every card's offset. Only the cards overlapping the viewport are laid out, and the rest is space.
    - egui can only move the focus to a widget drawn that frame. So **the library handles Up and Down itself** while a card has the focus: it moves to the next playable card, scrolls it into view, and focuses it when it is drawn. G3's `focus_game` already does the last part.
    - The buttons above the list keep egui's own navigation.
-   - Alternative: give every card two lines and use `show_rows`. That's simpler, but it changes G3 decision 6's look.
+   - **Agreed (the user, 2026-12-31): each card keeps its own height.** The alternative was every card two lines with `show_rows`: simpler, but it would have changed G3 decision 6's look.
 
    *Expected:* the 3,000-game library costs about what a short one does.
 3. **Play is split off** into [#142](https://github.com/Lorithan/gameboy-emu/issues/142) (M9, created 2026-12-31 at the user's request): a headless speed test, then a sampling profile, then decisions. The figures above show the emulation update, not the GUI, is play's cost; #139 is about idle CPU.
