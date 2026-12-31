@@ -2107,3 +2107,49 @@ Each set was checked against a scratch reference with deliberate breaks before t
 - **D. Not reproduced:** once, Q as Start did nothing on Pokemon Red's title. Three repeats with the same layout and keys worked. It was most likely the driver's keys going to another window; the driver now checks the window is in front before every step.
 
 **Left for later:** icons for the buttons and pad controls ([#140](https://github.com/Lorithan/gameboy-emu/issues/140)).
+
+## #140 decisions: icons on the Controls page (agreed 2026-12-31, [#140](https://github.com/Lorithan/gameboy-emu/issues/140))
+
+Follow-up to G2b. The issue was raised on 2026-12-28 with a proposed approach; these decisions settle it. Two of its assumptions changed with G2b: the GUI has two themes (dark and light), not three, and the default rows have little room to spare.
+
+1. **Pad icons show the button's position,** not the connected pad's labels.
+   - Bindings are stored by position (`pad:south` is the same button on every pad), so no pad needs to be connected and there is no fallback case.
+   - Pad labels would mislead: an Xbox pad's bottom button says "A", but it is the Game Boy's B by default.
+   - SDL's labels (`SDL_GetGamepadButtonLabelForType`) are left out; they could be added later as a hint.
+2. **The icon replaces the words "Pad" and "Stick" in the chips:**
+   - pad buttons show the icon and the position: "South ×", "D-pad down ×", "Left shoulder ×";
+   - stick directions show the icon and the direction: "Down ×";
+   - keys stay text only. In Down's row, the Down arrow key's chip and the stick's both read "Down ×"; the icon tells them apart;
+   - notices keep the full `label()` ("Pad South moved from A to B"), since they have no icon.
+3. **Game Boy button icons sit before each row's name,** in a name column widened from 56 pt by 20 pt.
+4. **Painted with egui shapes, in code;** no SVGs, no icon set, no new dependency.
+   - **Why:** the shapes are simple; they follow the button's text colour, focus included, in both themes; they are tessellated at the window's scale, so they stay sharp at every size; SVGs would need `egui_extras`' `svg` feature (`resvg`, `usvg`, `tiny-skia`) and textures. A free set (such as Kenney's CC0 input prompts) has its own console-specific style, scales as textures, and would be a third-party asset needing its source and license recorded.
+   - **How:** a chip is `Button::new((icon, text))`, where the icon is an `Atom::paint(size, |ui, args| …)` that paints into `args.rect` in `args.fallback_text_color` (egui 0.38).
+   - **Generic shapes,** not copies of any console's or controller's artwork, one size (16 pt square, the chip text's size).
+5. **Which controls get their own icon:**
+   - **Game Boy buttons, all eight:** a D-pad cross with the pressed arm filled for the directions; circles with the letter for A and B; slanted pills for Start and Select.
+   - **Pad, own icons:** the four face buttons (a diamond of four dots, the pressed one filled); the four D-pad directions (a cross, that arm filled); both shoulders; both stick clicks; Start; Back.
+   - **Stick directions, own icons:** a circle with an arrow, one per direction.
+   - **One shared generic pad icon:** Misc 1–6, the four paddles and the touchpad; their text tells them apart. Guide is reserved and never shown.
+
+**Measured** (a throwaway change in a scratch worktree on `602cadd`: 16 pt placeholder icons in every pad and stick chip with "Pad" and "Stick" dropped, and in a 76 pt name column):
+
+| Row (defaults) | Room after the last chip, now | With icons |
+|---|---|---|
+| Up | 75.7 pt | 81.6 pt |
+| Down | 16.9 pt | 22.1 pt |
+| Left | 58.1 pt | 61.8 pt |
+| Right | 29.7 pt | 33.4 pt |
+| A | 210.2 pt | 200.6 pt |
+| B | 200.8 pt | 191.3 pt |
+| Start | 204.4 pt | 194.8 pt |
+| Select | 76.9 pt | 65.1 pt |
+
+- Every default row stays on one line; the tightest, Down, gains 5.2 pt. The crowded layout wraps as before.
+- Three existing tests fail with the change, all by looking for a chip's old text ("Pad D-pad up ×"): `the_page_shows_every_row_with_its_chips_in_order`, `each_row_sits_on_a_band_of_its_own` and `a_rows_name_add_and_chips_share_one_centre_line`. They are amended in the test contract. Chip text is no longer unique within a row ("Up ×" twice in Up's), so the amended tests find chips by order.
+
+**Evidence of completion** (the test contract details it):
+- pure tests that each Game Boy button, the common pad buttons and the stick directions map to distinct icons, and the rare pad buttons to the shared one;
+- each chip's and row name's icon is drawn to the left of its text, on the same centre line;
+- G2b's fit, wrapping and centre-line tests keep passing, amended for the new chip text;
+- every icon checked by eye, cropped and enlarged, in both themes at 2×.
