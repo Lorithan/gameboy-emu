@@ -2380,3 +2380,19 @@ The default page's 2× fit test covers the new "L up" chips.
 - (c) leave "D-pad" off the D-pad chips, since their icon shows a D-pad. This saves about 40 pt, but the chips then read "Up" beside "L up".
 
 The fit test stays as it is: every default row stays on one line. The width is part of the implementation (`ui.set_width` in the Controls page, `gui.rs`).
+
+**Implemented and wired** (`e44c0fb`, 2026-12-31). The user's review round fixed two bugs:
+- the right stick's state was never stored;
+- `trigger:` names weren't parsed.
+
+After the fixes: **1,409 passed with 104 ignored** in debug and release; fmt and strict Clippy clean in both; all 20 fixture scripts pass.
+
+**Manual checklist, the assistant's items** (release, 2026-12-31; client area only). The user's `settings.toml` was backed up first and restored byte for byte. It had already been saved in the new form by the user's own run.
+- ✅ **4. The old form:** a file with four `stick:` names loads with no notice. After K was captured onto Up, it was saved with `left_stick:` names.
+- ✅ **6. Icons**, cropped and enlarged at 2× and 4× in both themes:
+  - At 4× the eight stick icons are distinct: the head shows the direction and a small L or R sits opposite it. The triggers are tall outlined keys, clearly unlike the shoulder bars and the stick clicks.
+  - At 2× the stick letters can't be read, as expected, and the "L"/"R" in the chip text carries the side.
+  - Cosmetic, left to the user: the narrow trigger outline with its letter inside reads a little like a "0" or "8" at 2×.
+- ✅ **7. Notices** use the full label. "K moved from A to Up" was seen. An axis control's notice needs a pad to drive; its label ("Left trigger") is covered by `axis_labels.rs`, and the notice code uses `label()`.
+- ✅ **8. The default page fits at 2×** at 540 pt, with "L up" … "L right" on one line.
+- **Left for the user's controller:** 1 (capture and save), 2 (in a game), 3 (menus ignore the right stick and the triggers), 5 (unplugging while holding a trigger).
