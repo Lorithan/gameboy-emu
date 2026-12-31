@@ -4,7 +4,7 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-31
 
 The menus, a game library and controls you can change in the window.
 Emulation is unchanged from 0.1.0.
@@ -82,4 +82,5 @@ The first release: an original Game Boy (DMG) emulator for Windows x64.
 - Other systems should build from source but are untested.
 - Known accuracy problems are in the compatibility report.
 
+[0.2.0]: https://github.com/Lorithan/gameboy-emu/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Lorithan/gameboy-emu/releases/tag/v0.1.0

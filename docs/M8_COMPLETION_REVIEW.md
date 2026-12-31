@@ -1,6 +1,6 @@
 # M8 completion review
 
-**Proposed 2026-12-31; awaiting the user's acceptance.** M8's scope is "logging, egui foundation, app-owned notices, settings menu, library, remap screen, green game palette" ([plan](PROJECT_PLAN.md), [record](tasks/GUI.md)). All twelve issues in [M8 - GUI overhaul](https://github.com/Lorithan/gameboy-emu/milestone/9) are closed. The milestone closes when the user accepts this review. The user asked on 2026-12-31 for a release with M8's completion, since M8 changes how the emulator is used: see [The release](#the-release).
+**Accepted 2026-12-31** by the user, with version 0.2.0. M8's scope is "logging, egui foundation, app-owned notices, settings menu, library, remap screen, green game palette" ([plan](PROJECT_PLAN.md), [record](tasks/GUI.md)). All twelve issues in [M8 - GUI overhaul](https://github.com/Lorithan/gameboy-emu/milestone/9) are closed. The milestone closes when 0.2.0 is published. The user asked on 2026-12-31 for a release with M8's completion, since M8 changes how the emulator is used: see [The release](#the-release).
 
 ## How M8 was run
 
@@ -37,6 +37,8 @@ The user wrote the production code. At the user's request, the assistant gave co
 - **The core is unchanged since 0.1.0.** `git diff v0.1.0 -- src` is empty, so [COMPATIBILITY.md](COMPATIBILITY.md) and A13's survey still hold. Every gate ROM runs in the fixture scripts above.
 - **Play.** 59.8 frames per second before and after #139, at scales 2 and 7.
 - **Dependencies.** Since 0.1.0, G4 added `log`, `fern` and `humantime` (`21e13da`), and G0 added egui with its crates and fonts (`d7cea84`). [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) lists them all, updated in `d7cea84`, and `Cargo.lock` hasn't changed since.
+
+**At 0.2.0** (the version bump, 2026-12-31): the same again, with `--all-features --no-fail-fast`. 1,428 passed, zero failed, 104 ignored in debug and release; fmt and strict Clippy pass; all twenty fixture scripts pass. The notices were checked against `cargo tree` for the Windows target: every crate in the executable is listed at its exact version, and the build-time-only crates are named as such.
 
 ## Remaining limits and separate work
 

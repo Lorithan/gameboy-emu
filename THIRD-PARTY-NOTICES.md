@@ -4,9 +4,7 @@
 their copyright notices and licence terms. The emulator's own licence is in
 `LICENSE`.
 
-The list covers the Windows x64 release, version 0.1.0, and the crates
-added since: log, fern and humantime, for the log file, and egui with
-the crates and fonts it uses, for the menu. It was made from
+The list covers the Windows x64 release, version 0.2.0. It was made from
 `Cargo.lock`, from the source files that SDL's CMake build compiled for this
 target, and from the headers those files include.
 
