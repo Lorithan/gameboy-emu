@@ -1,6 +1,8 @@
 # M8 completion review
 
-**Accepted 2026-12-31** by the user, with version 0.2.0. M8's scope is "logging, egui foundation, app-owned notices, settings menu, library, remap screen, green game palette" ([plan](PROJECT_PLAN.md), [record](tasks/GUI.md)). All twelve issues in [M8 - GUI overhaul](https://github.com/Lorithan/gameboy-emu/milestone/9) are closed. The milestone closes when 0.2.0 is published. The user asked on 2026-12-31 for a release with M8's completion, since M8 changes how the emulator is used: see [The release](#the-release).
+**Accepted 2026-12-31** by the user, with version 0.2.0. **M8 is closed.** M8's scope is "logging, egui foundation, app-owned notices, settings menu, library, remap screen, green game palette" ([plan](PROJECT_PLAN.md), [record](tasks/GUI.md)). All twelve issues in [M8 - GUI overhaul](https://github.com/Lorithan/gameboy-emu/milestone/9) are closed. The milestone closed when 0.2.0 was published.
+
+**0.2.0 is out:** [gameboy-emu 0.2.0](https://github.com/Lorithan/gameboy-emu/releases/tag/v0.2.0), published 2026-12-31 (`2026-12-31T17:26:55Z`). It is a Windows x64 zip, `gameboy-emu-0.2.0-windows-x64.zip`, SHA-256 `8874B10E01D63FB08ECCB4C1484AA1E28F783579F0B9513E1CBB2D28E6642FBD`, built from tag `v0.2.0` (`9b952f7`). The user's clean-machine check passed, and the published asset was downloaded again and its hash matched. The user asked on 2026-12-31 for a release with M8's completion, since M8 changes how the emulator is used: see [The release](#the-release).
 
 ## How M8 was run
 
@@ -64,7 +66,7 @@ The user wrote the production code. At the user's request, the assistant gave co
 - the [README](../README.md) updated for the library, the menu, the Settings and Controls pages and the new settings keys;
 - the [CHANGELOG](../CHANGELOG.md) entry, as "Unreleased" until the tag.
 
-**Left, in order:**
+**Steps, all done 2026-12-31:**
 1. **The user** accepts this review and the version, and bumps `version` to `0.2.0` in `Cargo.toml` and `frontends/sdl/Cargo.toml`, with `Cargo.lock` to match. That is build configuration, so it's the user's to do, or the assistant's on request.
 2. **The assistant** renames the CHANGELOG entry to `[0.2.0]` with the date, and changes THIRD-PARTY-NOTICES.md's opening to name 0.2.0 rather than "0.1.0 and the crates added since". It runs the regression once more. It then tags `v0.2.0` locally and runs `scripts/package-release.ps1 -Tag v0.2.0`. The script builds the tag `--release --locked` in a fresh worktree, checks the imports and writes the zip and its SHA-256.
 3. **The user** checks the zip on a clean machine, as for 0.1.0. That means a first run with no `settings.toml`, choosing a library folder, playing a game, and changing a control.
