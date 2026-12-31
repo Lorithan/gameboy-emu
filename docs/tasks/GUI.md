@@ -2034,3 +2034,76 @@ The user chose the keyboard focus check.
 **Tests: 1 new** in `gui/tests/menu/controls/bands.rs`: on the crowded page, moving down through every row and back up, the focused row's whole band is inside the scroll area. It fails without the fix, going down to a wrapped row. After the fix: **1,372 passed**.
 
 **Checked by eye** (release, 4×, dark): Down to Select shows its band whole above "Reset to defaults", and Up to Right doesn't move a page that already shows it.
+
+## G2b result (2026-12-31, [#134](https://github.com/Lorithan/gameboy-emu/issues/134))
+
+**Who wrote what:** the user wrote the implementation:
+- `Bindings::add` and `remove`, `Control::label`, `Settings::set_bindings`;
+- the capture routing layer, the Controls page, and its bands and row-by-row arrows;
+- the wiring into `Application`;
+- `Capture` and commit-on-release, and the keyboard focus check.
+
+At the user's request the assistant gave code for the page's layout, the arrow handling, the band colour, the alignment fix and the band scroll. The assistant wrote and wired the tests.
+
+**Commits:**
+- decisions and contract: `0bbe26f`, `43ee310`, `d0ec0f2`;
+- steps 1–5: `77f4c62`, `4c5cd9f`, `72debec`, `c4d2e8a`;
+- the bands amendment: `05db7ad`, `b742add`, `82f2df2`, `bac4321`;
+- step 6, the wiring: `8953822`;
+- commit-on-release: `aee5623`, `5d29d78`, `186aa85`, `4f5c430`, with its focus follow-up `99b91e7`, `262bce9`;
+- the whole band in view: `88c8f37`, `8875e01`.
+
+**Review rounds fixed:**
+- `add` with the wrong signature, then a move that left the control on its old button;
+- labels from the file form ("a", "Dpad");
+- an unreachable match arm;
+- the theme arm below the capture arm in the routing;
+- notices in the file form ("key:K") rather than the label;
+- the capture ended on Back rather than when the menu closes;
+- unchanged layouts applied and saved;
+- `Capture::key_down` replacing the pending key, which would have broken chords.
+
+**Tests: 74 new and 4 amended.**
+- **The contract:** 48 new and 3 amended (`bindings/tests/changes.rs`, `input/tests/labels.rs`, `settings/tests/controls.rs`, `routing/tests/capture.rs`, `gui/tests/menu/controls.rs`).
+- **The bands amendment:** `controls/rows.rs` 9, `controls/bands.rs` 6.
+- **Commit-on-release:** `capture/tests.rs` 9, and the routing release test split in two.
+- **The whole band:** 1 in `controls/bands.rs`.
+
+Each set was checked against a scratch reference with deliberate breaks before the implementation.
+
+**Checks** (at `8875e01`):
+- **1,372 passed with 104 ignored** in debug and release (1,298 + 74);
+- fmt and strict Clippy clean in both, with no dead-code allowance;
+- all 20 fixture scripts pass.
+
+**Manual checklist.** The assistant drove the keyboard and mouse in release builds (2026-12-30 at `8953822`; the amendment's lines 2026-12-31 at `4f5c430` and `262bce9`). Only the window's client area was captured. The user's `settings.toml` was restored byte for byte after each run. Pokemon Red was played from a scratch copy, so the user's saves are unchanged. The user did the pad checks.
+1. ✅ **The page**, from the library and from a game. It fits at 2× and 4×. Checked cropped and enlarged in both themes at 2×: the bands are visible, the focus is clear on them, and the prompt's second line is dim.
+2. ✅ **Capturing:**
+   - Q, and Left Ctrl as Ctrl+M, Ctrl+P and Ctrl+O, with no mute, pause or file dialog. Ctrl+P was also checked in a game, which kept running.
+   - A pad button (West), East, Start and a stick push (the user).
+   - Each chip appears at the end of its row, a key's on its release.
+3. ✅ **Cancelling** with Escape, a click (the chip clicked was not removed) and Guide (the user). Nothing changes, and "+ Add" keeps the focus.
+4. ✅ **Notices:**
+   - "K moved from A to B", "Q moved from Up to Start" and "Left Ctrl moved from Up to Down";
+   - "F11 is reserved", on F11's release, with no fullscreen; the capture keeps waiting.
+5. ✅ **Removing** by Enter, a click and South (the user); the focus returns to the row's "+ Add". Emptying A saves `a = []`, and the game then ignores X.
+6. ✅ **Reset to defaults**, saved and applied in the game at once.
+7. ✅ **The file:**
+   - saved after every change and kept after a relaunch;
+   - a refused table (Escape on A) gives its notice, stays in the file, and is replaced by the defaults plus the change on the first change.
+8. ✅ **In a game:** a layout changed in Pokemon Red works as soon as the menu closes, and unbound keys do nothing.
+9. ✅ **The log:** no warnings in 12 runs; every run exited normally. The only ERROR was the refused table's notice, set up on purpose.
+10. ✅ **Crowded page:**
+    - the arrows move row by row, along wrapped rows, and to and from Reset;
+    - after the follow-up, the focused row's whole band scrolls into view.
+11. ✅ **Window focus:**
+    - an unbound key held while the window was minimized, or during Alt+Tab, isn't captured, and the capture keeps waiting;
+    - the next key is captured normally.
+
+**Findings, all resolved in G2b:**
+- **A. Ctrl+M captured Left Ctrl and then muted:** fixed by committing a key on its release (amendment of 2026-12-31).
+- **B. SDL releases every held key before the window's focus-lost event,** so a key held while switching windows was committed: fixed by the keyboard focus check (follow-up of 2026-12-31).
+- **C. The crowded page's last band was half hidden** when focused: fixed by scrolling the whole band into view (follow-up of 2026-12-31).
+- **D. Not reproduced:** once, Q as Start did nothing on Pokemon Red's title. Three repeats with the same layout and keys worked. It was most likely the driver's keys going to another window; the driver now checks the window is in front before every step.
+
+**Left for later:** icons for the buttons and pad controls ([#140](https://github.com/Lorithan/gameboy-emu/issues/140)).
