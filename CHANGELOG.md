@@ -4,6 +4,47 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+The menus, a game library and controls you can change in the window.
+Emulation is unchanged from 0.1.0.
+
+### Added
+
+- **Library:** pick a folder, and its games and subfolders are listed by
+  name, read in the background. Games that can't be played are greyed out
+  with the reason. Rescan reads the folder again.
+- **Settings:** a settings page in the menu for volume (to 1%), mute,
+  fullscreen, the menu's theme (system, light or dark), the game's
+  palette (grey or the original green) and the window size (2× to the
+  largest that fits).
+- **Controls:** a page to add, move and remove keyboard and gamepad
+  controls for each Game Boy button, with a picture of each control.
+  The right stick and the triggers can now be bound.
+- **Menu:** Esc or the gamepad's Guide button opens a menu over the game,
+  usable with the keyboard, the mouse or a gamepad.
+- **Log file:** `gameboy-emu.log` next to `settings.toml` records each run,
+  and a message box names it if the emulator stops unexpectedly.
+
+### Changed
+
+- The game picker is replaced by the library.
+- Notices show at the bottom of the window, up to three at a time, with
+  errors in red.
+- In the settings file, the sticks are `left_stick:` and `right_stick:`;
+  the old `stick:` names still work and mean the left stick.
+- The window, the library and the menus use under 1% of one CPU core
+  while nothing changes on screen.
+
+### Known limits
+
+- Gamepads still reach the emulator while its window isn't in front.
+- The hotkeys (Ctrl+O, Ctrl+P, volume, mute, F11) can't be changed.
+- Original Game Boy only: no colour, Super Game Boy borders or link cable.
+- No save states or fast-forward.
+- The executable isn't signed, so Windows SmartScreen may warn the first
+  time it runs.
+
 ## [0.1.0] - 2026-12-10
 
 The first release: an original Game Boy (DMG) emulator for Windows x64.

@@ -4,6 +4,7 @@ An emulator for the original Game Boy (DMG), written in Rust. It runs on
 the desktop through SDL3, with sound, gamepads and battery saves.
 
 - [Opening a game](#opening-a-game)
+- [The library](#the-library)
 - [Controls](#controls)
 - [Saves and the clock](#saves-and-the-clock)
 - [Settings](#settings)
@@ -14,21 +15,43 @@ the desktop through SDL3, with sound, gamepads and battery saves.
 ## Opening a game
 
 Unzip the release anywhere and run `gameboy-emu.exe`; nothing needs
-installing. The window starts on a picker. To open a game, do
-one of these:
+installing. The window starts on the [library](#the-library). To open a
+game, do one of these:
 
-- click **Open ROM**, or press **Enter** or **O**, and choose a `.gb` file;
+- choose it in the library;
+- choose **Open ROM…**, or press **Ctrl+O**, and pick a `.gb` or `.gbc`
+  file;
 - drag the file onto the window;
 - pass its path on the command line: `gameboy-emu.exe path\to\game.gb`.
 
-**Esc** opens the [menu](#the-menu), where **Back to picker** stops the
-game and returns to the picker; the game's save is written first.
+**Esc** opens the [menu](#the-menu), where **Back to library** stops the
+game and returns to the library; the game's save is written first.
 **Ctrl+O** opens another game at any time.
 
 No game files are included. Use games you own, or free homebrew.
 
 The release isn't signed, so the first time you run it Windows may say it
 "protected your PC". Choose **More info**, then **Run anyway**.
+
+## The library
+
+The library lists the games in one folder of your choice. Choose
+**Choose folder…** and pick the folder where you keep your games; it is
+remembered for next time.
+
+- Every `.gb` and `.gbc` file in the folder and its subfolders (up to
+  eight levels down) is listed by name, with its subfolder below it.
+  A folder with more than 10,000 files and folders is only partly read,
+  with a notice.
+- Games that can't be played, such as colour-only games or unsupported
+  cartridges, are greyed out with the reason, and can't be chosen.
+- Move with the arrow keys, W A S D, the D-pad or the left stick, and
+  press **Enter**, the bottom face button or click to play. When you go
+  back to the library, the game you were playing is selected.
+- **Rescan** reads the folder again, for games you've added or removed.
+  The folder is read in the background, so the list stays usable while
+  "Scanning…" shows.
+- **Open ROM…** opens a game from anywhere else.
 
 ## Controls
 
@@ -42,7 +65,7 @@ The release isn't signed, so the first time you run it Windows may say it
 | Start | Enter |
 | Select | Right Shift or Backspace |
 
-These can be changed; see [Changing the controls](#changing-the-controls).
+These can be changed in the menu; see [Changing the controls](#changing-the-controls).
 
 ### Gamepads
 
@@ -60,6 +83,8 @@ game runs. Every connected pad controls the game.
 Face buttons go by **position**, as on a Game Boy, where A is on the right
 and B below it. So on an Xbox pad, A is the **B** button and B is the
 **A** button; on a Nintendo pad the labels match.
+
+The right stick and the triggers aren't bound by default, but can be.
 
 ### Window and sound
 
@@ -79,8 +104,8 @@ These always work and cannot be changed.
 **Esc** opens the menu over the game, and pauses it; Esc again closes it.
 On a gamepad, the Guide button (Xbox, Home or PS button) does the same, if
 Windows passes it on: the Xbox Game Bar can take it. In a game the menu
-has **Resume**, **Back to picker** and **Quit**; on the picker it has
-**Quit**.
+has **Resume**, **Settings**, **Back to library** and **Quit**; in the
+library it has **Back**, **Settings** and **Quit**.
 
 | To | Keyboard | Mouse | Gamepad |
 | --- | --- | --- | --- |
@@ -90,6 +115,24 @@ has **Resume**, **Back to picker** and **Quit**; on the picker it has
 
 The game stays paused while the menu is open. If you paused it yourself
 with Ctrl+P first, it stays paused after the menu closes.
+
+### Settings
+
+**Settings** in the menu has:
+
+- **Volume:** a slider, and a box to type a number into, from 0 to 100.
+  Left and Right change it by 1.
+- **Mute** and **Fullscreen**.
+- **Theme:** the menu's colours, **System**, **Light** or **Dark**.
+  System follows Windows' light or dark app mode.
+- **Palette:** the game's colours, **Grey** or the original Game Boy's
+  **Green**.
+- **Window size:** the game's size, from 2× to the largest that fits your
+  screen, with **−** and **+**. It shows **Custom** after you resize the
+  window by hand.
+- **Controls…**: see [Changing the controls](#changing-the-controls).
+
+Every change takes effect at once and is saved.
 
 ## Saves and the clock
 
@@ -108,8 +151,8 @@ without it and shows a notice, and the file is left untouched.
 
 ## Settings
 
-Volume, mute, fullscreen, the menu's theme and the controls are kept in
-`settings.toml`, in your per-user settings folder:
+Everything in the [Settings](#settings) page is kept in `settings.toml`,
+with the library's folder, in your per-user settings folder:
 
 | System | Folder |
 | --- | --- |
@@ -121,32 +164,48 @@ The file is created the first time you change a setting. A file the
 emulator can't read gives the defaults and a notice, and is left alone
 until you change a setting.
 
-The menu has a light and a dark look, both in the original Game Boy's
-greens. `theme = "system"` follows Windows' light or dark app mode when the
-emulator starts. Any other value gives "system" and a
-notice.
+The file can also be edited with the emulator closed. A value it can't
+use gives the default for that setting and a notice naming it.
 
 ```toml
 volume = 50          # 0 to 100
 muted = false
 fullscreen = false
+scale = 4            # the window size: a whole number from 2 to 10
 theme = "system"     # the menu's colours: "system", "light" or "dark"
+palette = "grey"     # the game's colours: "grey" or "green"
+library = 'C:\Games\Game Boy'   # the library's folder
 
 [bindings]
 a = ["key:K", "key:X", "pad:east"]
 b = ["key:J", "key:Z", "pad:south"]
 start = ["key:Return", "pad:start"]
 select = ["key:Right Shift", "key:Backspace", "pad:back"]
-up = ["key:W", "key:Up", "pad:dpad up", "stick:up"]
-down = ["key:S", "key:Down", "pad:dpad down", "stick:down"]
-left = ["key:A", "key:Left", "pad:dpad left", "stick:left"]
-right = ["key:D", "key:Right", "pad:dpad right", "stick:right"]
+up = ["key:W", "key:Up", "pad:dpad up", "left_stick:up"]
+down = ["key:S", "key:Down", "pad:dpad down", "left_stick:down"]
+left = ["key:A", "key:Left", "pad:dpad left", "left_stick:left"]
+right = ["key:D", "key:Right", "pad:dpad right", "left_stick:right"]
 ```
 
 ### Changing the controls
 
-Edit the `[bindings]` table with the emulator closed. Changes apply the
-next time it starts.
+Choose **Controls…** in [Settings](#settings). Each Game Boy button has a
+row with its controls.
+
+- **+ Add**, then press a key or a gamepad control, adds it to that row.
+  A key is added when you let go of it. Esc, a click or Guide cancels.
+- A control already on another button moves to this one, with a notice.
+- Choosing a control removes it.
+- **Reset to defaults** brings back the controls above.
+
+Every change applies at once and is saved. Esc, F11, Keypad +, Keypad -
+and the Guide button are kept for the window and the menu, and can't be
+bound.
+
+#### In the settings file
+
+The controls are the `[bindings]` table. Edit it with the emulator
+closed; changes apply the next time it starts.
 
 - Each Game Boy button (`a`, `b`, `start`, `select`, `up`, `down`, `left`,
   `right`) lists the controls that press it.
@@ -161,8 +220,9 @@ next time it starts.
   `left shoulder`, `right shoulder`, `dpad up`, `dpad down`, `dpad left`,
   `dpad right`, `misc1` to `misc6`, `left paddle1`, `left paddle2`,
   `right paddle1`, `right paddle2`, `touchpad`.
-- **The left stick** is `stick:up`, `stick:down`, `stick:left` and
-  `stick:right`.
+- **The sticks** are `left_stick:` and `right_stick:` with `up`, `down`,
+  `left` or `right`. The older `stick:up` and so on mean the left stick.
+- **The triggers** are `trigger:left` and `trigger:right`.
 - Names are not case-sensitive.
 - A control may press only one button. Esc, F11, Keypad +, Keypad - and
   `pad:guide` are kept for the window and the menu, and can't be bound. Modifier keys such as Ctrl
@@ -209,8 +269,7 @@ What has been tested, and how, is in the
 - No save states or fast-forward.
 - The boot logo is skipped; games start as the boot ROM leaves the
   console.
-- The controls are changed in `settings.toml`; a settings screen is
-  planned.
+- Gamepads still reach the emulator while its window isn't in front.
 - Known accuracy problems are listed in the
   [compatibility report](docs/COMPATIBILITY.md) and the
   [issue tracker](https://github.com/Lorithan/gameboy-emu/issues).
@@ -232,7 +291,7 @@ cargo build --release -p gameboy-sdl
 The executable is `target/release/gameboy-emu` (`.exe` on Windows). The
 first build takes a few minutes while SDL3 compiles. Developer
 documentation, including how the tests are run, starts at
-[docs/README.md](https://github.com/Lorithan/gameboy-emu/blob/v0.1.0/docs/README.md).
+[docs/README.md](https://github.com/Lorithan/gameboy-emu/blob/v0.2.0/docs/README.md).
 
 ## Licence
 
