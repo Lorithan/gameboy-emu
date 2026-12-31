@@ -2533,7 +2533,7 @@ The scale makes no clear difference.
    - Alternative: give every card two lines and use `show_rows`. That's simpler, but it changes G3 decision 6's look.
 
    *Expected:* the 3,000-game library costs about what a short one does.
-3. **Play is split off** into a new issue, profiling emulation with audio. The figures above show the emulation update, not the GUI, is play's cost; #139 is about idle CPU.
+3. **Play is split off** into [#142](https://github.com/Lorithan/gameboy-emu/issues/142) (M9, created 2026-12-31 at the user's request): a headless speed test, then a sampling profile, then decisions. The figures above show the emulation update, not the GUI, is play's cost; #139 is about idle CPU.
 4. **The display query stays as it is**: 0.07% isn't worth changing.
 
 **Evidence of completion:** the baseline table repeated after the changes, for the same states, with the idle states near 0% and the 3,000-game library near the 3-game one. Plus tests for decisions 1 and 2, in a contract once these are agreed.
