@@ -2282,14 +2282,14 @@ After the implementation: **1,387 passed** (1,372 + 15).
 
 **Still proposed:** 6–10, to be confirmed with the test contract. The issue stays in M8.
 
-## #141 test contract (proposed 2026-12-31, [#141](https://github.com/Lorithan/gameboy-emu/issues/141))
+## #141 test contract (agreed 2026-12-31, [#141](https://github.com/Lorithan/gameboy-emu/issues/141))
 
 The user agreed decisions 6–10 as proposed on 2026-12-31, so every decision above is now agreed.
 
 **Interface** (proposed; the user implements it):
 - **`input::Side { Left, Right }`.** `Control` uses it, and `icons.rs` reuses it in place of its own `Side`.
 - **`Control::Stick(Side, StickDirection)`** and **`Control::Trigger(Side)`**.
-- **`Control::from_gamepad(&self) -> bool`:** false for a key, true for every other control.
+- **`Control::is_gamepad(&self) -> bool`:** false for a key, true for every other control. It was first named `from_gamepad`; strict Clippy refuses a `from_` method that takes `self` (`wrong_self_convention`).
   - `Session`'s `GamepadRemoved` arm calls it in place of its `matches!` list.
   - An exhaustive match makes the compiler flag the next new variant. Today's list would quietly miss it, as it would miss `Trigger`.
 - **`GamepadAxes` (`Default`) replaces `Stick`.** `motion(&mut self, axis: gamepad::Axis, value: i16) -> AxisChange`.
@@ -2317,7 +2317,7 @@ The user agreed decisions 6–10 as proposed on 2026-12-31, so every decision ab
 4. axis names are read case-insensitively (`Left_Stick:Up`, `TRIGGER:Right`, `Stick:Up`);
 5. unknown axis names are errors: `left_stick:`, `right_stick:north`, `trigger:`, `trigger:up`, `trigger:middle`, `lstick:up`, `stick:left up`, `right stick:up`, `pad:left trigger`;
 6. the default layout binds the left stick's four directions and no right-stick direction or trigger;
-7. only keys are not `from_gamepad`: every key tried, pad button, stick direction and trigger is.
+7. only keys are not gamepad controls: `is_gamepad` is false for every key tried, and true for every pad button, stick direction and trigger.
 
 `input/tests/axis_labels.rs` (4):
 1. a stick direction's label names its side: "Left stick up", "Right stick right";
@@ -2361,3 +2361,22 @@ The default page's 2× fit test covers the new "L up" chips.
 6. Every new icon, cropped and enlarged at 2× and 4× in both themes. The eight stick icons and two triggers are recognisable and distinct.
 7. A notice uses the full label: "Left trigger moved from A to B".
 8. The default page fits at 2× with the "L up" chips.
+
+**Written** (2026-12-31): the four new files are committed unwired. The amendments and the `mod` lines change wired files, which won't compile until the interface exists, so they are applied as a patch when the tests are wired.
+
+**Validation** (a throwaway reference in a scratch worktree on `5550e89`, 2026-12-31):
+- **1,409 passed with 104 ignored** in debug and release; strict Clippy clean in both.
+- **All 20 deliberate breaks fail at least one test:**
+  - **the axes:** the right stick ignored; reported as the left stick; sharing the left stick's state; its Y not inverted; a trigger with no hysteresis; a trigger reading a value below zero as pulled; the two triggers sharing state;
+  - **names:** the left stick written in the old form; the old form not read; `rstick:` accepted;
+  - **labels:** a stick's label without its side; a short label without the letter; a trigger's short label "LT";
+  - **`is_gamepad`:** false for a trigger;
+  - **icons:** a stick's icon ignoring its side; a trigger with the shoulder's icon; a trigger icon in a fixed colour, or drawn outside its rect;
+  - **the GUI:** the right stick moving the menus; chips showing the full label.
+
+**Found by the tests: "L down" doesn't fit the default page.** The default Down row is S, Down, D-pad down and L down. At the page's 520 pt width, "L down" wraps to a second line. It needs about 5 pt more: its chip ends near 577 pt against about 572 available. The other rows fit; Right is the closest, ending at 564. Up to now "Down" fitted. The reference passed with the page at 540 pt. This is open for the user to decide (agreed decision 4, "L up", stands):
+- (a) **widen the Controls page from 520 to 540 pt.** The window is 640 pt wide at every scale, so 50 pt of margin is left on each side;
+- (b) narrow the chips' horizontal padding, now 12 pt, which saves 2 pt per chip for each point taken off;
+- (c) leave "D-pad" off the D-pad chips, since their icon shows a D-pad. This saves about 40 pt, but the chips then read "Up" beside "L up".
+
+The fit test stays as it is, so whichever is chosen must keep every default row on one line.
