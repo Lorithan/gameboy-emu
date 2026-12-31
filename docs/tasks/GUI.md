@@ -2537,3 +2537,69 @@ The scale makes no clear difference.
 4. **The display query stays as it is**: 0.07% isn't worth changing.
 
 **Evidence of completion:** the baseline table repeated after the changes, for the same states, with the idle states near 0% and the 3,000-game library near the 3-game one. Plus tests for decisions 1 and 2, in a contract once these are agreed.
+
+## #139 test contract (proposed 2026-12-31, [#139](https://github.com/Lorithan/gameboy-emu/issues/139))
+
+**Interface** (proposed; the user implements it):
+- **`idle::idle_wait(now: Instant, repaint: Duration, due: impl IntoIterator<Item = Instant>) -> Option<u32>`.** A new module. It gives how long the loop may wait for an event, in whole milliseconds, which is what `wait_event_timeout` takes. `None` means no limit: the loop calls `wait_event`.
+  - `repaint` is egui's `repaint_delay`; `Duration::MAX` means egui asks for nothing.
+  - `due` is the application's own due times.
+  - The earliest of `repaint` and every due time sets the wait. A time already passed gives `Some(0)`.
+  - A fraction of a millisecond is rounded up, so the loop never spins on a sub-millisecond remainder.
+  - A wait longer than `u32::MAX` ms is capped at that.
+- **`NoticeQueue::next_change(&self, now: Instant) -> Option<Instant>`.** When what the notices show next changes:
+  - **a notice with a place but not yet shown** (pushed after this pass's `update`) is due at once: `now`;
+  - **a shown notice** is due at its expiry, its shown time plus its duration;
+  - **a notice waiting for a place** adds nothing: it gets its place at another notice's expiry.
+
+  `None` when the queue is empty.
+- **The loop.** When `wake_at` is `None` (no game, or a paused one), the loop waits for `idle_wait(now, repaint, [next_change, …])` in place of the 50 ms cap. While a game plays, `wake_at` decides, as now.
+- **Waking from a thread.** The scan and dialog threads push an SDL user event right after sending their result. `sdl3`'s `EventSubsystem::event_sender()` gives an `EventSender` that can move to another thread, together with `register_custom_event` and `push_custom_event`. Any such event only ends the wait; the loop then reads the channels as now.
+- **The library list.** `ScrollArea::show_viewport` with each card's height from its line count, laying out only the cards that overlap the viewport.
+  - Up and Down are handled by the library while a game has the focus. It moves from `library_game` to the next or previous playable game, scrolls it wholly into view, and gives it the focus when it is drawn.
+  - It works from `library_game`, not egui's focus, because egui drops the focus of a widget that isn't laid out (after the wheel scrolls it away, for instance).
+  - Up from the first playable game still reaches the buttons.
+
+**New tests: 19**, in three new files committed unwired.
+
+`idle/tests.rs` (7), wired by `#[cfg(test)] mod tests;` in `idle.rs`:
+1. with nothing due and nothing to repaint, the wait has no limit;
+2. egui's repaint delay limits the wait (250 ms gives 250);
+3. a due time limits the wait (1.5 s ahead gives 1500);
+4. the earliest of the repaint and every due time wins, whichever it is;
+5. a due time already passed, or a zero repaint, gives no wait (`Some(0)`);
+6. a fraction of a millisecond is rounded up: 0.3 ms gives 1, 16.2 ms gives 17, and 16 ms exactly gives 16;
+7. a wait longer than `u32::MAX` ms is capped there.
+
+`notices/tests/next_change.rs` (6), wired by `mod next_change;` in `notices/tests.rs`:
+1. an empty queue has no next change;
+2. a notice pushed since the last update is due at once;
+3. a shown info changes at its expiry, 1.5 s after it was shown, and an error at 5 s;
+4. with several shown, the earliest expiry wins;
+5. a fourth error waiting for a place adds nothing: the next change is the first shown error's expiry;
+6. after that expiry's update, the waiting error is shown, and its own expiry is next.
+
+`gui/tests/library/viewport.rs` (6), wired by `mod viewport;` in `gui/tests/library.rs`. Each test uses a long, mixed list: one-line and two-line cards, with every seventh game greyed. The tests read the pass's widgets from `ctx.viewport(|v| v.prev_pass.widgets)`, and the drawn shapes with their clip rects.
+1. **the layout doesn't grow with the list:** the widgets laid out for 3,000 games are no more than for 300 (with 2 to spare), at the top and scrolled to the middle;
+2. **Down reaches every playable game and Up comes back:**
+   - on 300 games, Down moves to each playable game in turn to the last, and Up back to the first;
+   - after every step the focused card is wholly inside the list's clip rect, with its name drawn;
+   - Return at the ends launches the last game, then the first;
+3. **`focus_game` on a far game** (the 250th) scrolls it wholly into view, and Return launches it;
+4. **a rescan keeps a far focused game in view** and launches it;
+5. **the wheel scrolls the list:** after the wheel moves down over the list, the first card's name is no longer drawn and later cards' names are;
+6. **after the wheel scrolls the focused game away, Down moves from that game,** to the next playable one, and scrolls it wholly into view.
+
+The existing library tests, among them `down_reaches_every_game_in_a_long_list` (60 games), keep running unchanged.
+
+**Expected after the implementation: 1,428 passed** (1,409 + 19).
+
+**Manual checklist** (release; the assistant, except where noted):
+1. **CPU:** the #139 baseline table repeated with the same method and states. The idle states should be near 0%, and 3,000 games near 3.
+2. **A scan wakes the screen:** a folder scanned cold shows its spinner, and its list appears as the scan ends, with no input.
+3. **Dialogs:** "Open ROM…" cancelled returns at once; a ROM chosen starts at once.
+4. **Notices:** an info disappears after 1.5 s with no input, an error after 5 s, and a waiting error takes its place on time.
+5. **Smoothness:** hover fades and the spinner animate. Holding Down scrolls the 3,000-game list smoothly with key repeat. The menus and the Controls page respond at once.
+6. **Window events:** a resize, minimise and restore, fullscreen and back all redraw correctly.
+7. **(the user) The pad** wakes the menus and the library at once, including the stick and the triggers (#141).
+8. **No regression in play:** play's CPU stays at its baseline (#142 owns it), with no extra audio underruns. A paused game and its menu keep the game image.
