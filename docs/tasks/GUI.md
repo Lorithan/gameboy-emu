@@ -2374,9 +2374,9 @@ The default page's 2× fit test covers the new "L up" chips.
   - **icons:** a stick's icon ignoring its side; a trigger with the shoulder's icon; a trigger icon in a fixed colour, or drawn outside its rect;
   - **the GUI:** the right stick moving the menus; chips showing the full label.
 
-**Found by the tests: "L down" doesn't fit the default page.** The default Down row is S, Down, D-pad down and L down. At the page's 520 pt width, "L down" wraps to a second line. It needs about 5 pt more: its chip ends near 577 pt against about 572 available. The other rows fit; Right is the closest, ending at 564. Up to now "Down" fitted. The reference passed with the page at 540 pt. This is open for the user to decide (agreed decision 4, "L up", stands):
+**Found by the tests: "L down" doesn't fit the default page.** The default Down row is S, Down, D-pad down and L down. At the page's 520 pt width, "L down" wraps to a second line. It needs about 5 pt more: its chip ends near 577 pt against about 572 available. The other rows fit; Right is the closest, ending at 564. Up to now "Down" fitted. The reference passed with the page at 540 pt. **Decided by the user (2026-12-31): (a), the page widens to 540 pt.** The options were (agreed decision 4, "L up", stands):
 - (a) **widen the Controls page from 520 to 540 pt.** The window is 640 pt wide at every scale, so 50 pt of margin is left on each side;
 - (b) narrow the chips' horizontal padding, now 12 pt, which saves 2 pt per chip for each point taken off;
 - (c) leave "D-pad" off the D-pad chips, since their icon shows a D-pad. This saves about 40 pt, but the chips then read "Up" beside "L up".
 
-The fit test stays as it is, so whichever is chosen must keep every default row on one line.
+The fit test stays as it is: every default row stays on one line. The width is part of the implementation (`ui.set_width` in the Controls page, `gui.rs`).
