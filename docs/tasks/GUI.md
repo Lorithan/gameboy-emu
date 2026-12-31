@@ -2153,3 +2153,59 @@ Follow-up to G2b. The issue was raised on 2026-12-28 with a proposed approach; t
 - each chip's and row name's icon is drawn to the left of its text, on the same centre line;
 - G2b's fit, wrapping and centre-line tests keep passing, amended for the new chip text;
 - every icon checked by eye, cropped and enlarged, in both themes at 2×.
+
+## #140 test contract (proposed 2026-12-31, [#140](https://github.com/Lorithan/gameboy-emu/issues/140))
+
+**Proposed interface** (the names are the user's to change; the tests need only what is listed):
+- **`Control::short_label(&self) -> String`** in `input.rs`, the chip's text:
+  - keys: the same as `label()` ("K", "Left Ctrl");
+  - pad buttons: the position name with its first letter capitalised, "dpad" written "D-pad" ("South", "D-pad down", "Left shoulder", "Start", "Misc1", "Touchpad");
+  - stick directions: the direction ("Up", "Down").
+  - `label()` is unchanged; notices keep using it.
+- **A new `icons.rs`** in the frontend, with:
+  - `Icon`: `Copy`, `PartialEq`, `Eq` and `Debug`. Its variants are the user's choice; the tests only compare icons;
+  - `Icon::for_button(button) -> Icon`: the eight Game Boy buttons;
+  - `Icon::for_control(control) -> Option<Icon>`: `None` for keys;
+  - `Icon::paint(self, painter: &egui::Painter, rect: egui::Rect, color: egui::Color32)`: draws inside `rect`, in `color`;
+  - `ICON_SIZE`: 16 pt, the square an icon is drawn in.
+- **On the page:**
+  - a pad or stick chip is `Button::new((icon, text))`, its icon an `Atom::paint` of `ICON_SIZE` that calls `paint` with `args.rect` and `args.fallback_text_color`;
+  - a row's name has its icon before it, in a 76 pt name column.
+
+**Tests: 15 new, 3 amended.**
+
+`icons/tests.rs` (new, 7), wired with `#[cfg(test)] mod tests;` at the end of `icons.rs`:
+1. the eight Game Boy buttons have eight different icons;
+2. keys have no icon (letters, arrows, modifiers, Return, Escape);
+3. the fourteen common pad buttons have fourteen different icons: the four face buttons, the four D-pad directions, both shoulders, both stick clicks, Start and Back;
+4. the rare pad buttons (Misc 1–6, the four paddles, the touchpad) share one icon, different from every common one;
+5. the four stick directions have four different icons, none the same as a pad button's;
+6. every icon (each Game Boy button's and each control's) draws something, all of it inside its rect;
+7. every icon draws only in the colour it is given (or transparent), so it follows the theme and the focus.
+
+Tests 6 and 7 paint into a bare `egui::Context`'s painter and read the shapes back.
+
+`input/tests/labels.rs` (3 new):
+8. a key's short label is its label;
+9. a pad button's short label is its position: South, East, "D-pad up", "Left shoulder", Start, Back, Misc1, Touchpad;
+10. a stick direction's short label is its direction.
+
+`gui/tests/menu/controls/icons.rs` (new, 5), wired with `mod icons;` at the end of `gui/tests/menu/controls.rs`. An icon is read back as the non-text shapes no larger than `ICON_SIZE`; chip frames and bands are larger:
+11. every pad and stick chip shows its short label, with an icon to the left of the text, inside the chip, on the text's centre line (defaults);
+12. key chips draw no icon;
+13. every row's name has an icon to its left, on the name's centre line;
+14. an icon takes its chip's text colour, focused and unfocused, in the dark and light themes;
+15. with icons, the default page still fits: no row wraps and no scroll fade (the G2b checks, rerun with the icons in place).
+
+Amended (finding chips by their new text, and by order, since "Up ×" now appears twice in Up's row):
+- `controls.rs`: `chip()` uses `short_label`; `the_page_shows_every_row_with_its_chips_in_order` looks for each chip after the previous one;
+- `controls/bands.rs`: `chip()` uses `short_label`; `a_rows_name_add_and_chips_share_one_centre_line` is otherwise unchanged;
+- `controls/rows.rs`: `each_row_sits_on_a_band_of_its_own` finds chips the same way.
+
+After the implementation: **1,387 passed** (1,372 + 15).
+
+**Manual checklist** (release):
+1. Every icon, cropped and enlarged, in both themes at 2×: the eight Game Boy buttons, every common pad button, the stick directions and the shared icon (set `pad:misc1` and `pad:touchpad` in `settings.toml`). Each is recognisable, and the common ones are told apart at a glance.
+2. A focused chip's icon is as clear as its text.
+3. The default page fits at 2× unscrolled; a crowded page wraps and scrolls as before.
+4. Notices still use the full name ("Pad South moved from A to B").
