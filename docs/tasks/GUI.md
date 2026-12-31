@@ -2625,3 +2625,55 @@ On the current list, the 3 tests below fail and the other 3 viewport tests pass:
 - **egui moves the focus itself** at the end of a pass for an arrow key pressed in it. When the library handles Up or Down, it needs to cancel that move. Otherwise egui's choice replaces the library's.
 - **A card scrolled out of view is still the focused game.** For one frame, egui still reports it as focused; after that, nothing has the focus.
 - The tests wait up to a second for a scroll into view, so an animated scroll passes. Without the animation (`.animated(false)`, as on the Controls page), each step needs no waiting and the long-list test runs in about 2 s.
+
+### #139 checklist: the assistant's items (2026-12-31, release at 211b71c)
+
+**1. CPU.** Process CPU over 10 s, three times, measured in the same states and the same way as the baseline. Each cell reads "before → after".
+
+| State | Scale 2 | Scale 7 |
+| --- | --- | --- |
+| library-3 | 5.3, 4.5, 5.6 → 0.3, 0.3, 0.5 | 6.9, 5.2, 3.8 → 0.5, 0.6, 0.0 |
+| library-3-menu | 6.1, 5.0, 5.0 → 0.6, 0.5, 0.3 | 4.8, 7.2, 7.2 → 0.5, 0.2, 0.9 |
+| library-3000 | 18.6, 20.0, 16.4 → 0.8, 0.9, 0.3 | 19.5, 19.4, 20.5 → 0.5, 0.3, 0.0 |
+| library-3000-menu | 15.0, 16.4, 18.1 → 0.0, 0.2, 0.9 | 20.5, 18.9, 16.4 → 0.0, 0.3, 0.3 |
+| game-playing | 24.5, 22.2, 17.8 → 23.4, 15.5, 15.0 | 22.0, 21.9, 19.8 → 15.3, 19.1, 22.8 |
+| game-menu | 7.7, 7.2, 6.7 → 0.5, 0.5, 0.9 | 3.1, 4.2, 4.2 → 0.3, 0.0, 0.3 |
+| game-paused | 4.7, 5.6, 6.1 → 0.3, 0.6, 0.3 | 6.7, 5.8, 6.4 → 0.3, 0.5, 0.5 |
+
+Every idle state is now under 1%, and 3,000 games cost the same as 3. Play is unchanged, as expected: #142 owns it. The screenshots show each state drawn as before. A first run of these measurements used a stale release exe; it was discarded, the exe rebuilt, and the table above measured again.
+
+**2 and 3. Background results wake the loop.**
+- Black-box screenshots can't isolate the SDL event:
+  - the scans finish in about 0.1 s, before the window's first frame;
+  - while a scan runs, the spinner asks egui to repaint every frame;
+  - a dialog that closes refocuses the window, and that also wakes the loop.
+- So a scratch build logged each SDL user event the loop received. A launch scan, a rescan, a cancelled "Open ROM…" and a chosen ROM each woke it once. The result was handled in the same millisecond: the library line, or "loading …".
+- On the real exe:
+  - a ROM chosen in the dialog was playing 1.5 s later, with no input;
+  - the dialog was gone after Esc.
+
+**4. Notices.** With no input:
+- an info ("Muted") was shown at 0.65 s and gone at 1.6 s;
+- an error (a missing ROM at launch) was shown at 1.5 s and 4 s and gone at 6.5 s.
+
+A waiting error taking a place on time wasn't checked by hand. `notices/tests/next_change.rs` covers it.
+
+**5. Smoothness.**
+- The hover fade animates: frames 10 ms apart change for about 100 ms, then settle.
+- 31 key-downs in a row, as Windows sends while a key is held, moved the focus down the 3,000-game list with the focused card wholly in view.
+  - A key held with `keybd_event` sends no repeats, because Windows doesn't auto-repeat injected keys, so a plain hold moved the focus only one game. That's the harness, not a fault.
+- The menu opens and closes at once. Up from the second game reaches the first, then the buttons.
+
+**6. Window events.** Each redrew correctly:
+- fullscreen at 2560×1440 and back;
+- minimise and restore;
+- a resize to 884×761.
+
+**8. Play.** Play is unchanged:
+- 59.80 to 59.82 frames per second before and after;
+- play's CPU as in the table;
+- a paused game keeps its image.
+
+The audio underrun count is only logged at debug level, so it wasn't compared.
+
+**Left:** item 7, the pad (the user).
