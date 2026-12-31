@@ -2676,4 +2676,31 @@ A waiting error taking a place on time wasn't checked by hand. `notices/tests/ne
 
 The audio underrun count is only logged at debug level, so it wasn't compared.
 
-**Left:** item 7, the pad (the user).
+**7. The pad** (the user): passed. The pad wakes the library and the menus at once, the stick and triggers included.
+
+### #139 result (2026-12-31)
+
+**Complete.** Commits:
+- 211b71c: the implementation by the user, plus the test wiring;
+- 69f6f5e: the tests;
+- 56ec3fa: the checklist record.
+
+**What changed:**
+- **The loop waits for something to happen.** When no game runs, or the game is paused, it waits for whichever comes first:
+  - an SDL event;
+  - egui's repaint delay;
+  - the next notice change (`NoticeQueue::next_change`).
+
+  `idle::idle_wait` turns these into a timeout, or no limit. The old 50 ms cap is gone.
+- **Threads wake the loop.** The scan and dialog threads push a `Wake` SDL user event after sending their result.
+- **The library lays out only the cards in view.** It uses `ScrollArea::show_viewport`, with each card's height from its line count (`card_lines`). The library moves Up and Down between games itself, from `LibraryFocus`, so the focused game stays in view and survives the wheel and rescans.
+
+**Evidence:**
+- 1,428 tests pass in debug and release, 19 of them new. They were checked against a throwaway implementation with 22 deliberate breaks.
+- fmt and strict Clippy are clean, and the 20 fixture scripts pass.
+- The CPU table above: every idle state under 1% of one core, down from 5-20%; 3,000 games the same as 3; play unchanged at 59.8 frames per second.
+- The checklist passes, with item 7 checked by the user.
+
+**Left out on purpose:**
+- Play's CPU is [#142](https://github.com/Lorithan/gameboy-emu/issues/142), in M9.
+- The display query stays, as decision 4 agreed.
