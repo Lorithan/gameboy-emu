@@ -2299,7 +2299,7 @@ The user agreed decisions 6–10 as proposed on 2026-12-31, so every decision ab
 - **Icons:** `Icon::Stick(Side, Direction)` and `Icon::Trigger(Side)`.
 - **The default layout** still binds only the left stick; `DEFAULT_STICK_BINDINGS` is unchanged.
 
-**New tests: 22**, in five new files committed unwired, plus three new tests in wired files.
+**New tests: 22**: 20 in four new files committed unwired, and 2 in wired files.
 
 `input/tests/axes.rs` (7): `GamepadAxes` beyond the left stick.
 1. the right stick presses and releases its four directions at the same thresholds, with up negative on Y;
@@ -2335,7 +2335,7 @@ The existing paint tests (inside the rect, only the given colour) cover the new 
 - `gui/tests.rs`: `the_right_stick_and_the_triggers_send_nothing`. `axis_key` is `None` for the right stick's four directions, both triggers, a key and a pad button.
 - `gui/tests/menu/controls/icons.rs`: `right_stick_and_trigger_chips_show_their_short_labels_with_an_icon`. A layout binding the right stick and both triggers shows "R up ×", "Left trigger ×" and so on, each with an icon to its left on the text's centre line.
 
-That makes 5 + 1 new tests in the wired files; with the 7 + 7 + 4 + 2 above minus the replacement, **22 new tests** and **1,409 expected** (1,387 + 22).
+That is 7 + 7 + 4 + 2 = 20 in the new files and 2 in wired files: **1,409 expected** (1,387 + 22). The replaced `other_axes_change_nothing` keeps the count unchanged.
 
 **Amended** (types and expectations; no test is dropped):
 - **`input/tests/gamepad.rs`:**
