@@ -2252,40 +2252,32 @@ After the implementation: **1,387 passed** (1,372 + 15).
 - **B. Binding Guide is refused** ("pad:guide is reserved"), as agreed in G2b; the test file was corrected.
 - **C. Triggers can't be bound,** and the right stick isn't read at all: SDL reports triggers as axes, and only the left stick's axes are handled. This is new work, not part of #140: [#141](https://github.com/Lorithan/gameboy-emu/issues/141) (see the next section).
 
-## Right stick and triggers: decisions (proposed 2026-12-31, [#141](https://github.com/Lorithan/gameboy-emu/issues/141))
+## Right stick and triggers: decisions (proposed 2026-12-31, partly agreed 2026-12-31, [#141](https://github.com/Lorithan/gameboy-emu/issues/141))
 
 **The problem.** SDL reports both sticks and both triggers as `GamepadAxisMotion`. `Stick::motion` handles only `LeftX` and `LeftY` and ignores every other axis. So the right stick and the triggers can't be bound, captured or used in a game. This was found in the #140 checks.
 
 **Agreed (the user, 2026-12-31):**
 1. **One struct for a gamepad's axes.** It holds both sticks and both triggers, and replaces `Stick` in `Application`'s `gamepads` map. Every axis event goes through it, and it reports which controls were released and pressed.
 2. **Icons show the stick's side as well as its direction.**
+3. **The settings file:**
+   - `left_stick:up` … `right_stick:right`, and `trigger:left`, `trigger:right`. The user preferred a kind for each stick (`lstick:` or `left_stick:`) to `stick:left up`. The assistant chose `left_stick:` because it reads without a key for anyone editing the file.
+   - The existing `stick:up` form is still read, as the left stick, because the user's current file uses it. Each save writes the new form.
+4. **Short labels**, for chips: "L up", "R right" and so on. They carry the side because at 2× an icon's letters can't be read (#140 result).
+5. **Order:** #141 comes before #139, while the user is working on the controls.
 
 **Proposed:**
-3. **Controls.** `Control::Stick` carries a side and a direction. A new `Control::Trigger(Side)` covers the triggers. Both are digital: pressed past a threshold and released below a lower one. The triggers reuse the stick's values (press at 16,384, release at 13,107). A trigger runs only from 0 up, so it has no direction to resolve.
-4. **The settings file:**
-   - `stick:left up` … `stick:right right` and `trigger:left`, `trigger:right`.
-   - The existing `stick:up` form is still read, as the left stick, because the user's current file uses it. Each save writes the new form.
-   - The alternative, `lstick:` and `rstick:`, avoids the awkward `stick:left right` but adds two kinds where one will do.
-5. **Labels:**
+6. **Controls.** `Control::Stick` carries a side and a direction. A new `Control::Trigger(Side)` covers the triggers. Both are digital: pressed past a threshold and released below a lower one. The triggers reuse the stick's values (press at 16,384, release at 13,107). A trigger runs only from 0 up, so it has no direction to resolve.
+7. **The other labels:**
    - **Full labels**, for notices: "Left stick up", "Right stick left", "Left trigger", "Right trigger".
-   - **Short labels**, for chips: these must say the side, because at 2× an icon's letters can't be read (#140 result). There are two options:
-     - (a) "L up", "R right": compact, and the default page still fits;
-     - (b) "Left stick up": clearer, but the default page may wrap at 2×.
-   - Recommended: (a). The widths get measured before this is agreed.
    - A trigger's short label is "Left trigger" or "Right trigger", like "Left shoulder".
    - The stick clicks keep "Left stick" and "Right stick".
-6. **Icons:**
+8. **Icons:**
    - `Icon::Stick(Side, Direction)`: the ring with its head pushed to one side, plus the side, for example an L or R on the side away from the head.
    - `Icon::Trigger(Side)`: a shape distinct from the shoulder bumper, for example taller and curved, with L or R.
    - The #140 rules still hold: each common control has its own icon, and each icon is drawn only in the colour it is given.
-7. **Menus.** The left stick still moves through the menus, as before. The right stick and the triggers do nothing there, so a resting or drifting right stick can't move the focus.
-8. **Edge cases:**
+9. **Menus.** The left stick still moves through the menus, as before. The right stick and the triggers do nothing there, so a resting or drifting right stick can't move the focus.
+10. **Edge cases:**
    - Some pads report a trigger as a button rather than an axis. SDL's gamepad mapping makes them axes, so nothing extra is needed.
-   - When a pad is unplugged, its held axis controls are released, the same way a held stick direction is today.
+   - When a pad is unplugged, its held triggers are released, as its buttons and stick directions are today (`Session`'s `GamepadRemoved` arm matches `Control::Pad` and `Control::Stick`; `Control::Trigger` joins them).
 
-**Open:**
-- the settings spelling (4);
-- the short labels (5);
-- the milestone: M8, after #139, is proposed. The work is input handling and the Controls page, and it is small enough not to need a milestone of its own.
-
-The test contract follows once these are agreed.
+**Still proposed:** 6–10, to be confirmed with the test contract. The issue stays in M8.
