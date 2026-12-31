@@ -447,6 +447,8 @@ The user implemented G0 with walkthroughs of the egui glue (frame, textures, pai
 
 **Found, not caused by G0:** SDL delivers gamepad events while the window is unfocused, so a pad used for another program drives the emulator (seen when the user played another game during a check). This has been true since A11. A possible follow-up: ignore pad input, or pause, while the window is unfocused.
 
+**Corrected 2026-12-31 (M8 review):** not so. The user checked that the pad does nothing while another window is in front, which is SDL's default (`SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS` = 0). The check script had most likely brought the emulator to the front during the G0 run.
+
 **Next:** the user chose G1 notices ([#122](https://github.com/Lorithan/gameboy-emu/issues/122)) on 2026-12-16; G5 ([#136](https://github.com/Lorithan/gameboy-emu/issues/136), added 2026-12-15 at the user's request) waits.
 
 ## G1 decisions (agreed 2026-12-16, [#122](https://github.com/Lorithan/gameboy-emu/issues/122))

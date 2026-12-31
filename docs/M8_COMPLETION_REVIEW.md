@@ -42,7 +42,7 @@ The user wrote the production code. At the user's request, the assistant gave co
 
 ## Remaining limits and separate work
 
-- **Gamepads reach the emulator while its window isn't in front** (found at G0). SDL delivers pad events to an unfocused window, so a pad used for another program also drives the game. There's no issue for it yet. **Proposed:** an issue to ignore pad input, or pause, while the window is unfocused.
+- **Withdrawn:** G0's note that gamepads reach the emulator while its window isn't in front. The user checked on 2026-12-31, and the pad does nothing while another window is in front, as SDL's default (`SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS` = 0) says. At G0 the check script had most likely brought the emulator to the front.
 - **Play's CPU**, 15-23% of one core, is [#142](https://github.com/Lorithan/gameboy-emu/issues/142) in M9.
 - **Hotkeys are fixed** (decision 7).
 - **Accepted looks and behaviour:**

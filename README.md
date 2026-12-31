@@ -269,7 +269,6 @@ What has been tested, and how, is in the
 - No save states or fast-forward.
 - The boot logo is skipped; games start as the boot ROM leaves the
   console.
-- Gamepads still reach the emulator while its window isn't in front.
 - Known accuracy problems are listed in the
   [compatibility report](docs/COMPATIBILITY.md) and the
   [issue tracker](https://github.com/Lorithan/gameboy-emu/issues).

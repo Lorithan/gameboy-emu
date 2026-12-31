@@ -38,7 +38,6 @@ Emulation is unchanged from 0.1.0.
 
 ### Known limits
 
-- Gamepads still reach the emulator while its window isn't in front.
 - The hotkeys (Ctrl+O, Ctrl+P, volume, mute, F11) can't be changed.
 - Original Game Boy only: no colour, Super Game Boy borders or link cable.
 - No save states or fast-forward.
