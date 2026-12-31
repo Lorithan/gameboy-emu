@@ -2396,3 +2396,43 @@ After the fixes: **1,409 passed with 104 ignored** in debug and release; fmt and
 - ✅ **7. Notices** use the full label. "K moved from A to Up" was seen. An axis control's notice needs a pad to drive; its label ("Left trigger") is covered by `axis_labels.rs`, and the notice code uses `label()`.
 - ✅ **8. The default page fits at 2×** at 540 pt, with "L up" … "L right" on one line.
 - **Left for the user's controller:** 1 (capture and save), 2 (in a game), 3 (menus ignore the right stick and the triggers), 5 (unplugging while holding a trigger).
+
+## #141 result (2026-12-31, [#141](https://github.com/Lorithan/gameboy-emu/issues/141))
+
+**Who wrote what:** the user wrote the implementation:
+- `Side`, `Control::Stick(Side, …)` and `Control::Trigger`, and their names and labels;
+- `Control::is_gamepad`;
+- `GamepadAxes` and `AxisChange`, which replace `Stick` and `StickChange`;
+- `axis_key` and `push_stick`;
+- the stick and trigger icons;
+- the 540 pt page.
+
+At the user's request the assistant gave code for the trigger state, `axis_key`, `push_stick` and the two icons. The assistant wrote and wired the tests.
+
+**Commits:**
+- decisions: `36fc7c5`, `a086e5e`;
+- contract: `b47da13`, `5550e89`;
+- tests: `fd162fa`;
+- page width: `8bd1cdf`;
+- implementation and wiring: `e44c0fb`;
+- checklist record: `5ee345f`.
+
+**Review round fixed:**
+- the right stick's state was never stored, so it pressed again on every motion and never released;
+- `trigger:` names weren't parsed.
+
+**Tests: 22 new and 10 files amended,** as the contract lists. **1,409 passed with 104 ignored** in debug and release; fmt and strict Clippy clean in both; all 20 fixture scripts pass.
+
+**Manual checklist:**
+- **The assistant's items** (4, 6, 7, 8): see the entries above.
+- **The user's pad checks** (1, 2, 3, 5), all passed (2026-12-31):
+  - the right stick's four directions and both triggers capture, save and survive a relaunch;
+  - in a game they work alongside the left stick;
+  - the right stick and the triggers don't move the menus' focus;
+  - unplugging while holding a trigger releases its button.
+
+**Findings, both resolved in #141:**
+- **A. "L down" didn't fit the default page** at 520 pt. Fixed by widening the page to 540 pt (the user's choice).
+- **B. `from_gamepad` broke Clippy's `wrong_self_convention`.** Renamed to `is_gamepad`.
+
+**Left as it is:** at 2× the trigger icon reads a little like a "0" or "8". It's cosmetic, and the chip text names the trigger.
