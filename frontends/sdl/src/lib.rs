@@ -725,11 +725,19 @@ impl Application {
                     Sdl3Event::KeyUp {
                         scancode: Some(key),
                         ..
-                    } => self
-                        .capture
-                        .as_mut()
-                        .and_then(|c| c.key_up(key))
-                        .map(Control::Key),
+                    } => {
+                        if self._sdl.keyboard().focused_window_id().is_none() {
+                            if let Some(capture) = self.capture.as_mut() {
+                                capture.drop_pending();
+                            }
+                            None
+                        } else {
+                            self.capture
+                                .as_mut()
+                                .and_then(|c| c.key_up(key))
+                                .map(Control::Key)
+                        }
+                    }
                     Sdl3Event::GamepadButtonDown { button, .. } => Some(Control::Pad(button)),
                     Sdl3Event::GamepadAxisMotion {
                         which, axis, value, ..
