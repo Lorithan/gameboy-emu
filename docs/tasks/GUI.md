@@ -1993,3 +1993,32 @@ After the implementation: **1,371 passed** (1,361 + 10). Until then, `key_releas
 - F11 is refused on release, without going fullscreen, and the capture keeps waiting.
 - Holding a key, switching to another window and back: the capture is still waiting, and nothing was added.
 - Pad buttons and stick pushes are still committed on the press (the user, with a pad).
+
+### Follow-up: a key held while the window loses focus (agreed 2026-12-31)
+
+**Found by the checklist** (release, `4f5c430`): with G held during a capture, minimizing the window and restoring it added G to the button. Decision 7 says the pending key is dropped.
+
+**Why:** when the window loses the keyboard focus, SDL first sends a release for every held key, then `SDL_EVENT_WINDOW_FOCUS_LOST` (`SDL_SetKeyboardFocus` calls `SDL_ResetKeyboard` before it sends the window event, in SDL 3.4.20's `src/events/SDL_keyboard.c`). So `key_up` commits the held key before `drop_pending` runs on `FocusLost`.
+
+It matters most for **Alt+Tab** during a capture: Alt becomes the pending key, and the release SDL sends on the way out binds Left Alt. Committing on the press did the same, so it isn't a regression, but the amendment says it shouldn't happen.
+
+**Options considered:**
+- telling SDL's releases apart by their keyboard id (`SDL_GLOBAL_KEYBOARD_ID`, 0): on Windows, real keys can carry id 0 too unless raw input is on;
+- accepting it and amending decision 7.
+
+The user chose the keyboard focus check.
+
+**Decided:**
+1. **A key release that arrives while no window has the keyboard focus drops the pending key** and commits nothing. SDL has already cleared the focus when `Application` handles the releases it sent, so they are recognised by that.
+2. **`drop_pending` on `FocusLost` stays,** as a backstop.
+3. **Unchanged:** `Capture` and its tests, and the routing. The check belongs to `Application`, which owns the SDL context.
+
+**Hints:**
+- `Sdl::keyboard().focused_window_id()` (`SDL_GetKeyboardFocus`) is `None` when no window has the keyboard focus. `Application` already keeps the `Sdl` as `_sdl`; rename the field once it is used, or keep the `KeyboardUtil`.
+- In the `Route::Capture` arm, a `KeyUp` with no focus calls `drop_pending()` instead of `key_up`.
+- **The limit:** if the focus is lost and regained before `Application` handles the release, the focus is back and the key is committed. That needs both changes within one batch of events, so it's left alone.
+
+**Tests:** none automated. The keyboard focus is SDL's state, and a fake for it would shape `Application` around a test. The checklist covers it:
+- holding an unbound key (G) during a capture, minimizing and restoring the window: the capture is still waiting, and nothing was added;
+- Alt+Tab during a capture, then back: nothing was added, and the capture is still waiting;
+- a normal capture after that still commits on release.
