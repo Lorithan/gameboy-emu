@@ -2222,3 +2222,70 @@ After the implementation: **1,387 passed** (1,372 + 15).
 2. A focused chip's icon is as clear as its text.
 3. The default page fits at 2× unscrolled; a crowded page wraps and scrolls as before.
 4. Notices still use the full name ("Pad South moved from A to B").
+
+## #140 result (2026-12-31, [#140](https://github.com/Lorithan/gameboy-emu/issues/140))
+
+**Who wrote what:** the user wrote the implementation: `Control::short_label`, `icons.rs`, the name column and the chips' icons. At the user's request the assistant gave code for `icons.rs` and for the Select outline. The assistant wrote and wired the tests.
+
+**Commits:**
+- decisions and contract: `e3fe649`, `77a683b`, `83c37ef`;
+- the implementation and wiring: `07bbb42`;
+- the Select outline: `9adf7cf`.
+
+**Tests: 15 new and 3 amended,** as the contract lists (`icons/tests.rs` 7, `input/tests/short_labels.rs` 3, `gui/tests/menu/controls/icons.rs` 5). One test helper was corrected at wiring (see "Found at wiring" above).
+
+**Checks** (at `9adf7cf`):
+- **1,387 passed with 104 ignored** in debug and release (1,372 + 15);
+- fmt and strict Clippy clean in both;
+- all 20 fixture scripts pass (at `07bbb42`; `9adf7cf` changes only the Select icon).
+
+**Manual checklist.** The assistant drove the keyboard and mouse in release builds on 2026-12-31. Only the window's client area was captured. A test `settings.toml` bound every icon at once: all fourteen common pad buttons, the four stick directions, and Misc1 and Touchpad for the shared icon. The user's file was restored byte for byte after each run.
+1. ✅ **Every icon**, cropped and enlarged, at 2× and 4× in both themes.
+   - At 4× (16 px) every icon is recognisable, and the pairs are told apart at a glance: D-pad and face directions, stick directions, the shoulders, stick clicks, and play and back.
+   - At 2× (8 px) the kinds still differ and the D-pad's pressed arm shows. The finer detail fades: the face buttons' dot, the A, B, L and R letters, and the thin outlines (faintest in the dark theme). The text beside every icon carries the meaning, so this is accepted as it is.
+2. ✅ **A focused chip's icon** takes the focused text colour with its label, clear in both themes.
+3. ✅ **The default page fits at 2×** unscrolled. A crowded page wraps its chips under the names, and the focused row's band scrolls fully into view.
+4. ✅ **Notices** keep the full label: "K moved from A to Up" was seen. A pad's notice wasn't driven, since only keys can be sent; both notices are built from `label()` (`lib.rs`).
+
+**Findings:**
+- **A. The Select icon read as a chain link:** its outline was two lines and two full circles, whose inner halves showed. Fixed in `9adf7cf` by one closed path around the pill; rechecked at 2× and 4× in both themes.
+- **B. Binding Guide is refused** ("pad:guide is reserved"), as agreed in G2b; the test file was corrected.
+- **C. Triggers can't be bound,** and the right stick isn't read at all: SDL reports triggers as axes, and only the left stick's axes are handled. This is new work, not part of #140: [#141](https://github.com/Lorithan/gameboy-emu/issues/141) (see the next section).
+
+## Right stick and triggers: decisions (proposed 2026-12-31, [#141](https://github.com/Lorithan/gameboy-emu/issues/141))
+
+**The problem.** SDL reports both sticks and both triggers as `GamepadAxisMotion`. `Stick::motion` handles only `LeftX` and `LeftY` and ignores every other axis. So the right stick and the triggers can't be bound, captured or used in a game. This was found in the #140 checks.
+
+**Agreed (the user, 2026-12-31):**
+1. **One struct for a gamepad's axes.** It holds both sticks and both triggers, and replaces `Stick` in `Application`'s `gamepads` map. Every axis event goes through it, and it reports which controls were released and pressed.
+2. **Icons show the stick's side as well as its direction.**
+
+**Proposed:**
+3. **Controls.** `Control::Stick` carries a side and a direction. A new `Control::Trigger(Side)` covers the triggers. Both are digital: pressed past a threshold and released below a lower one. The triggers reuse the stick's values (press at 16,384, release at 13,107). A trigger runs only from 0 up, so it has no direction to resolve.
+4. **The settings file:**
+   - `stick:left up` … `stick:right right` and `trigger:left`, `trigger:right`.
+   - The existing `stick:up` form is still read, as the left stick, because the user's current file uses it. Each save writes the new form.
+   - The alternative, `lstick:` and `rstick:`, avoids the awkward `stick:left right` but adds two kinds where one will do.
+5. **Labels:**
+   - **Full labels**, for notices: "Left stick up", "Right stick left", "Left trigger", "Right trigger".
+   - **Short labels**, for chips: these must say the side, because at 2× an icon's letters can't be read (#140 result). There are two options:
+     - (a) "L up", "R right": compact, and the default page still fits;
+     - (b) "Left stick up": clearer, but the default page may wrap at 2×.
+   - Recommended: (a). The widths get measured before this is agreed.
+   - A trigger's short label is "Left trigger" or "Right trigger", like "Left shoulder".
+   - The stick clicks keep "Left stick" and "Right stick".
+6. **Icons:**
+   - `Icon::Stick(Side, Direction)`: the ring with its head pushed to one side, plus the side, for example an L or R on the side away from the head.
+   - `Icon::Trigger(Side)`: a shape distinct from the shoulder bumper, for example taller and curved, with L or R.
+   - The #140 rules still hold: each common control has its own icon, and each icon is drawn only in the colour it is given.
+7. **Menus.** The left stick still moves through the menus, as before. The right stick and the triggers do nothing there, so a resting or drifting right stick can't move the focus.
+8. **Edge cases:**
+   - Some pads report a trigger as a button rather than an axis. SDL's gamepad mapping makes them axes, so nothing extra is needed.
+   - When a pad is unplugged, its held axis controls are released, the same way a held stick direction is today.
+
+**Open:**
+- the settings spelling (4);
+- the short labels (5);
+- the milestone: M8, after #139, is proposed. The work is input handling and the Controls page, and it is small enough not to need a milestone of its own.
+
+The test contract follows once these are agreed.
