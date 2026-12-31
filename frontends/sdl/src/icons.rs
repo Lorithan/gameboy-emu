@@ -7,7 +7,7 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKi
 use gameboy_emu::memory::Button;
 use sdl3::gamepad::Button as PadButton;
 
-use crate::input::{Control, StickDirection};
+use crate::input::{Control, Side, StickDirection};
 
 /// The side of the square an icon is drawn in, in points.
 pub const ICON_SIZE: f32 = 16.0;
@@ -16,12 +16,6 @@ pub const ICON_SIZE: f32 = 16.0;
 pub enum Direction {
     Up,
     Down,
-    Left,
-    Right,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
     Left,
     Right,
 }
@@ -43,7 +37,8 @@ pub enum Icon {
     PadStart,
     PadBack,
     /// A stick pushed one way.
-    Stick(Direction),
+    Stick(Side, Direction),
+    Trigger(Side),
     /// Every other pad button: misc, paddles, touchpad.
     OtherPadButton,
 }
@@ -66,12 +61,16 @@ impl Icon {
     pub fn for_control(control: Control) -> Option<Icon> {
         let icon = match control {
             Control::Key(_) => return None,
-            Control::Stick(direction) => Icon::Stick(match direction {
-                StickDirection::Up => Direction::Up,
-                StickDirection::Down => Direction::Down,
-                StickDirection::Left => Direction::Left,
-                StickDirection::Right => Direction::Right,
-            }),
+            Control::Stick(side, direction) => Icon::Stick(
+                side,
+                match direction {
+                    StickDirection::Up => Direction::Up,
+                    StickDirection::Down => Direction::Down,
+                    StickDirection::Left => Direction::Left,
+                    StickDirection::Right => Direction::Right,
+                },
+            ),
+            Control::Trigger(side) => Icon::Trigger(side),
             Control::Pad(button) => match button {
                 PadButton::North => Icon::Face(Direction::Up),
                 PadButton::South => Icon::Face(Direction::Down),
@@ -204,16 +203,25 @@ impl Icon {
                 let points = vec![at(11.0, 3.0), at(3.0, 8.0), at(11.0, 13.0)];
                 painter.add(Shape::closed_line(points, line));
             }
-            Icon::Stick(direction) => {
-                // The stick's ring, its head pushed to one side.
+            Icon::Stick(side, direction) => {
+                // The stick's ring, its head pushed one way and its side opposite.
                 painter.circle_stroke(at(8.0, 8.0), 6.75 * unit, line);
-                let (x, y) = match direction {
-                    Direction::Up => (8.0, 5.0),
-                    Direction::Down => (8.0, 11.0),
-                    Direction::Left => (5.0, 8.0),
-                    Direction::Right => (11.0, 8.0),
+                let (dx, dy) = match direction {
+                    Direction::Up => (0.0, -1.0),
+                    Direction::Down => (0.0, 1.0),
+                    Direction::Left => (-1.0, 0.0),
+                    Direction::Right => (1.0, 0.0),
                 };
-                painter.circle_filled(at(x, y), 3.25 * unit, color);
+                painter.circle_filled(at(8.0 + 3.0 * dx, 8.0 + 3.0 * dy), 3.25 * unit, color);
+                let text = if side == Side::Left { "L" } else { "R" };
+                letter(text, at(8.0 - 3.5 * dx, 8.25 - 3.5 * dy), 6.0);
+            }
+            Icon::Trigger(side) => {
+                // A trigger: a tall rounded key, outlined, with L or R inside.
+                let key = Rect::from_two_pos(at(3.5, 1.0), at(12.5, 15.0));
+                painter.rect_stroke(key, 4.0 * unit, line, StrokeKind::Inside);
+                let text = if side == Side::Left { "L" } else { "R" };
+                letter(text, at(8.0, 8.75), 8.0);
             }
             Icon::OtherPadButton => {
                 // A rounded square with three dots: "another button".

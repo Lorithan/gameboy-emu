@@ -7,37 +7,46 @@
 //! `default_controls()`; the layout itself is tested with `Bindings`). A `Stick` turns one stick's axis motion into
 //! direction presses and releases: a direction presses at `STICK_PRESS`
 //! (half tilt) and releases below `STICK_RELEASE` (40%).
+//!
+//! Amended for #141: `GamepadAxes` replaces `Stick` and reports every axis
+//! as an `AxisChange` of controls. These tests cover the left stick; the
+//! right stick and the triggers are in `axes.rs`.
 
 use gameboy_emu::memory::Button;
 use sdl3::gamepad::{Axis, Button as PadButton};
 use sdl3::keyboard::Scancode;
 
 use super::super::{
-    Control, DEFAULT_PAD_BINDINGS, Input, STICK_PRESS, STICK_RELEASE, Stick, StickChange,
-    StickDirection,
+    AxisChange, Control, DEFAULT_PAD_BINDINGS, GamepadAxes, Input, STICK_PRESS, STICK_RELEASE,
+    Side, StickDirection,
 };
 use super::{ALL, changes, press, release};
 use crate::bindings::Bindings;
 
-fn moved(stick: &mut Stick, axis: Axis, value: i16) -> StickChange {
+fn moved(stick: &mut GamepadAxes, axis: Axis, value: i16) -> AxisChange {
     stick.motion(axis, value)
 }
 
-fn pressed(direction: StickDirection) -> StickChange {
-    StickChange {
+/// The left stick pushed one way.
+fn left(direction: StickDirection) -> Control {
+    Control::Stick(Side::Left, direction)
+}
+
+fn pressed(direction: StickDirection) -> AxisChange {
+    AxisChange {
         released: None,
-        pressed: Some(direction),
+        pressed: Some(left(direction)),
     }
 }
 
-fn released(direction: StickDirection) -> StickChange {
-    StickChange {
-        released: Some(direction),
+fn released(direction: StickDirection) -> AxisChange {
+    AxisChange {
+        released: Some(left(direction)),
         pressed: None,
     }
 }
 
-const NOTHING: StickChange = StickChange {
+const NOTHING: AxisChange = AxisChange {
     released: None,
     pressed: None,
 };
@@ -80,7 +89,7 @@ fn every_game_boy_button_is_reachable_from_a_pad_alone() {
 fn the_dpad_and_the_stick_hold_a_direction_together() {
     let mut input = Input::new(&Bindings::default());
     let dpad = Control::Pad(PadButton::DPadLeft);
-    let stick = Control::Stick(StickDirection::Left);
+    let stick = left(StickDirection::Left);
     assert_eq!(changes(input.key_down(dpad)), [press(Button::Left)]);
     assert!(changes(input.key_down(stick)).is_empty());
     assert!(
@@ -111,7 +120,7 @@ fn a_direction_presses_at_half_tilt() {
         (STICK_PRESS, StickDirection::Right),
         (-STICK_PRESS, StickDirection::Left),
     ] {
-        let mut stick = Stick::default();
+        let mut stick = GamepadAxes::default();
         assert_eq!(
             moved(&mut stick, Axis::LeftX, value - value.signum()),
             NOTHING
@@ -123,7 +132,7 @@ fn a_direction_presses_at_half_tilt() {
 #[test]
 fn a_held_direction_releases_below_forty_percent() {
     for (sign, direction) in [(1, StickDirection::Right), (-1, StickDirection::Left)] {
-        let mut stick = Stick::default();
+        let mut stick = GamepadAxes::default();
         assert_eq!(
             moved(&mut stick, Axis::LeftX, sign * i16::MAX),
             pressed(direction)
@@ -147,7 +156,7 @@ fn a_held_direction_releases_below_forty_percent() {
 
 #[test]
 fn between_the_thresholds_nothing_new_is_pressed() {
-    let mut stick = Stick::default();
+    let mut stick = GamepadAxes::default();
     for value in [
         STICK_RELEASE,
         STICK_PRESS - 1,
@@ -162,7 +171,7 @@ fn between_the_thresholds_nothing_new_is_pressed() {
 #[test]
 fn the_y_axis_is_up_when_negative() {
     // SDL's Y axis grows downwards.
-    let mut stick = Stick::default();
+    let mut stick = GamepadAxes::default();
     assert_eq!(
         moved(&mut stick, Axis::LeftY, -STICK_PRESS),
         pressed(StickDirection::Up)
@@ -179,16 +188,16 @@ fn the_y_axis_is_up_when_negative() {
 
 #[test]
 fn a_flick_across_releases_one_side_and_presses_the_other() {
-    let mut stick = Stick::default();
+    let mut stick = GamepadAxes::default();
     assert_eq!(
         moved(&mut stick, Axis::LeftX, i16::MAX),
         pressed(StickDirection::Right)
     );
     assert_eq!(
         moved(&mut stick, Axis::LeftX, i16::MIN),
-        StickChange {
-            released: Some(StickDirection::Right),
-            pressed: Some(StickDirection::Left),
+        AxisChange {
+            released: Some(left(StickDirection::Right)),
+            pressed: Some(left(StickDirection::Left)),
         }
     );
     // A flick that stops short of half tilt only releases.
@@ -200,7 +209,7 @@ fn a_flick_across_releases_one_side_and_presses_the_other() {
 
 #[test]
 fn the_full_range_is_safe() {
-    let mut stick = Stick::default();
+    let mut stick = GamepadAxes::default();
     assert_eq!(
         moved(&mut stick, Axis::LeftX, i16::MIN),
         pressed(StickDirection::Left)
@@ -212,16 +221,16 @@ fn the_full_range_is_safe() {
     );
     assert_eq!(
         moved(&mut stick, Axis::LeftY, i16::MAX),
-        StickChange {
-            released: Some(StickDirection::Up),
-            pressed: Some(StickDirection::Down),
+        AxisChange {
+            released: Some(left(StickDirection::Up)),
+            pressed: Some(left(StickDirection::Down)),
         }
     );
 }
 
 #[test]
 fn the_axes_are_independent_so_diagonals_work() {
-    let mut stick = Stick::default();
+    let mut stick = GamepadAxes::default();
     assert_eq!(
         moved(&mut stick, Axis::LeftX, i16::MAX),
         pressed(StickDirection::Right)
@@ -243,7 +252,7 @@ fn the_axes_are_independent_so_diagonals_work() {
 
 #[test]
 fn repeated_motion_reports_nothing_new() {
-    let mut stick = Stick::default();
+    let mut stick = GamepadAxes::default();
     assert_eq!(
         moved(&mut stick, Axis::LeftX, 20_000),
         pressed(StickDirection::Right)
@@ -254,8 +263,14 @@ fn repeated_motion_reports_nothing_new() {
 }
 
 #[test]
-fn other_axes_change_nothing() {
-    let mut stick = Stick::default();
+fn the_other_axes_leave_the_left_stick_alone() {
+    // The right stick and the triggers report controls of their own (see
+    // `axes.rs`), never one of the left stick's.
+    let mut stick = GamepadAxes::default();
+    assert_eq!(
+        moved(&mut stick, Axis::LeftX, i16::MAX),
+        pressed(StickDirection::Right)
+    );
     for axis in [
         Axis::RightX,
         Axis::RightY,
@@ -263,17 +278,18 @@ fn other_axes_change_nothing() {
         Axis::TriggerRight,
     ] {
         for value in [i16::MIN, i16::MAX, 0] {
-            assert_eq!(moved(&mut stick, axis, value), NOTHING, "{axis:?}");
+            let change = moved(&mut stick, axis, value);
+            for control in change.released.into_iter().chain(change.pressed) {
+                assert!(
+                    !matches!(control, Control::Stick(Side::Left, _)),
+                    "{axis:?} at {value} reported {control}"
+                );
+            }
         }
     }
-    // And they leave the left stick's state alone.
-    assert_eq!(
-        moved(&mut stick, Axis::LeftX, i16::MAX),
-        pressed(StickDirection::Right)
-    );
-    assert_eq!(moved(&mut stick, Axis::RightX, 0), NOTHING);
     assert_eq!(
         moved(&mut stick, Axis::LeftX, 0),
-        released(StickDirection::Right)
+        released(StickDirection::Right),
+        "Right was still held"
     );
 }

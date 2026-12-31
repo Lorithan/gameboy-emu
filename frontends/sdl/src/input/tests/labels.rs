@@ -8,12 +8,16 @@
 //! - a pad button is "Pad " and its position name with a capital first
 //!   letter, "dpad" written "D-pad": "Pad South", "Pad D-pad up";
 //! - a stick direction is "Stick " and the direction: "Stick up".
+//!
+//! Amended for #141: a stick direction names its side, "Left stick up",
+//! and is written `left_stick:up` (`axis_labels.rs` covers the right stick
+//! and the triggers).
 
 use std::collections::HashSet;
 
 use sdl3::{gamepad::Button as PadButton, keyboard::Scancode};
 
-use crate::input::{Control, StickDirection};
+use crate::input::{Control, Side, StickDirection};
 
 const PAD_BUTTONS: [PadButton; 26] = [
     PadButton::South,
@@ -92,14 +96,18 @@ fn every_pad_button_has_its_own_label() {
 }
 
 #[test]
-fn a_stick_direction_is_stick_and_the_direction() {
+fn a_left_stick_direction_is_left_stick_and_the_direction() {
     for (direction, label) in [
-        (StickDirection::Up, "Stick up"),
-        (StickDirection::Down, "Stick down"),
-        (StickDirection::Left, "Stick left"),
-        (StickDirection::Right, "Stick right"),
+        (StickDirection::Up, "Left stick up"),
+        (StickDirection::Down, "Left stick down"),
+        (StickDirection::Left, "Left stick left"),
+        (StickDirection::Right, "Left stick right"),
     ] {
-        assert_eq!(Control::Stick(direction).label(), label, "{direction:?}");
+        assert_eq!(
+            Control::Stick(Side::Left, direction).label(),
+            label,
+            "{direction:?}"
+        );
     }
 }
 
@@ -107,5 +115,8 @@ fn a_stick_direction_is_stick_and_the_direction() {
 fn the_file_keeps_its_own_names() {
     assert_eq!(Control::Key(Scancode::K).to_string(), "key:K");
     assert_eq!(Control::Pad(PadButton::DPadUp).to_string(), "pad:dpad up");
-    assert_eq!(Control::Stick(StickDirection::Up).to_string(), "stick:up");
+    assert_eq!(
+        Control::Stick(Side::Left, StickDirection::Up).to_string(),
+        "left_stick:up"
+    );
 }

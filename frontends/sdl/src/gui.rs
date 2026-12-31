@@ -22,7 +22,7 @@ use crate::{
     audio::MAX_VOLUME,
     bindings::Bindings,
     icons::{ICON_SIZE, Icon},
-    input::{Control, StickChange, StickDirection},
+    input::{AxisChange, Control, Side, StickDirection},
     library::{Game, Library},
     repeat::KeyRepeat,
     scale::current_scale,
@@ -52,12 +52,15 @@ pub fn pad_key(button: Button) -> Option<egui::Key> {
     }
 }
 
-pub fn stick_key(direction: StickDirection) -> egui::Key {
-    match direction {
-        StickDirection::Up => egui::Key::ArrowUp,
-        StickDirection::Down => egui::Key::ArrowDown,
-        StickDirection::Left => egui::Key::ArrowLeft,
-        StickDirection::Right => egui::Key::ArrowRight,
+pub fn axis_key(control: Control) -> Option<egui::Key> {
+    match control {
+        Control::Stick(Side::Left, direction) => Some(match direction {
+            StickDirection::Up => egui::Key::ArrowUp,
+            StickDirection::Down => egui::Key::ArrowDown,
+            StickDirection::Left => egui::Key::ArrowLeft,
+            StickDirection::Right => egui::Key::ArrowRight,
+        }),
+        _ => None,
     }
 }
 
@@ -430,14 +433,12 @@ impl Gui {
         }
     }
 
-    pub fn push_stick(&mut self, change: StickChange) {
-        if let Some(direction) = change.released {
-            let key = stick_key(direction);
+    pub fn push_stick(&mut self, change: AxisChange) {
+        if let Some(key) = change.released.and_then(axis_key) {
             self.repeat.release(key);
             self.key(key, false, false, egui::Modifiers::NONE);
         }
-        if let Some(direction) = change.pressed {
-            let key = stick_key(direction);
+        if let Some(key) = change.pressed.and_then(axis_key) {
             self.repeat.press(key, Instant::now());
             self.key(key, true, false, egui::Modifiers::NONE);
         }
@@ -964,7 +965,7 @@ fn controls_page(
         .frame(egui::Frame::popup(ui.style()).inner_margin(16.0))
         .show(ui.ctx(), |ui| {
             // 520 wide plus the margin and the shadow fits a 2× window.
-            ui.set_width(520.0);
+            ui.set_width(540.0);
 
             // Which row's "+ Add" asks for the focus: Up's when the page
             // opens, and the remembered row's when nothing has the focus

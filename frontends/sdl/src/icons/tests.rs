@@ -10,6 +10,9 @@
 //! - `Icon::paint` draws inside the rect it is given, in the colour it is
 //!   given (or transparent), so an icon follows the theme and the focus.
 //!
+//! Amended for #141: a stick direction's icon shows its side, and the
+//! triggers have icons (`axes.rs`); `every_icon()` lists them all.
+//!
 //! The tests compare icons only; which variants `Icon` has is up to the
 //! implementation.
 
@@ -18,7 +21,7 @@ use gameboy_emu::memory::Button;
 use sdl3::{gamepad::Button as PadButton, keyboard::Scancode};
 
 use super::{ICON_SIZE, Icon};
-use crate::input::{Control, StickDirection};
+use crate::input::{Control, Side, StickDirection};
 
 const GAME_BOY_BUTTONS: [Button; 8] = [
     Button::Up,
@@ -73,9 +76,9 @@ fn pad(button: PadButton) -> Icon {
     Icon::for_control(Control::Pad(button)).unwrap_or_else(|| panic!("{button:?} has no icon"))
 }
 
-fn stick(direction: StickDirection) -> Icon {
-    Icon::for_control(Control::Stick(direction))
-        .unwrap_or_else(|| panic!("{direction:?} has no icon"))
+fn stick(side: Side, direction: StickDirection) -> Icon {
+    Icon::for_control(Control::Stick(side, direction))
+        .unwrap_or_else(|| panic!("the {side:?} stick's {direction:?} has no icon"))
 }
 
 /// Fails, naming both, if any two of `icons` are the same.
@@ -98,7 +101,12 @@ fn every_icon() -> Vec<(String, Icon)> {
         .iter()
         .chain(&RARE_PAD_BUTTONS)
         .map(|&button| Control::Pad(button))
-        .chain(STICK_DIRECTIONS.iter().map(|&d| Control::Stick(d)));
+        .chain([Side::Left, Side::Right].into_iter().flat_map(|side| {
+            STICK_DIRECTIONS
+                .iter()
+                .map(move |&d| Control::Stick(side, d))
+        }))
+        .chain([Control::Trigger(Side::Left), Control::Trigger(Side::Right)]);
     for control in controls {
         if let Some(icon) = Icon::for_control(control) {
             icons.push((control.to_string(), icon));
@@ -260,13 +268,13 @@ fn the_rare_pad_buttons_share_one_icon_unlike_any_common_one() {
 fn the_stick_directions_have_four_icons_of_their_own() {
     let icons: Vec<(StickDirection, Icon)> = STICK_DIRECTIONS
         .iter()
-        .map(|&direction| (direction, stick(direction)))
+        .map(|&direction| (direction, stick(Side::Left, direction)))
         .collect();
     all_different(&icons);
     for direction in STICK_DIRECTIONS {
         for button in COMMON_PAD_BUTTONS.iter().chain(&RARE_PAD_BUTTONS) {
             assert_ne!(
-                stick(direction),
+                stick(Side::Left, direction),
                 pad(*button),
                 "Stick {direction:?} and {button:?} share an icon"
             );
@@ -315,3 +323,5 @@ fn every_icon_draws_only_in_the_colour_it_is_given() {
         }
     }
 }
+
+mod axes;

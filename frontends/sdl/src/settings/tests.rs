@@ -620,10 +620,18 @@ fn the_layout_is_written_even_when_the_file_had_none() {
 fn bindings_round_trip_through_text() {
     let mut original = settings(35, false);
     original.bindings = layout(&[
-        (Button::A, &["key:Left Ctrl", "pad:east", "stick:right"]),
+        (
+            Button::A,
+            &[
+                "key:Left Ctrl",
+                "pad:east",
+                "left_stick:right",
+                "trigger:left",
+            ],
+        ),
         (Button::B, &["key:Right Shift"]),
         (Button::Start, &["key:Return"]),
-        (Button::Up, &["key:Keypad 8"]),
+        (Button::Up, &["key:Keypad 8", "right_stick:up"]),
     ]);
     let text = original.to_text();
     let read = parsed(&text);

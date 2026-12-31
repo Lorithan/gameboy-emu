@@ -135,7 +135,7 @@ fn default_bindings() -> HashMap<Button, Vec<Control>> {
     }
     for (stick, button) in DEFAULT_STICK_BINDINGS {
         let controls = bindings.entry(button).or_insert(Vec::new());
-        controls.push(Control::Stick(stick));
+        controls.push(Control::Stick(crate::input::Side::Left, stick));
     }
 
     bindings

@@ -11,6 +11,9 @@
 //! - An icon is drawn in its chip's text colour, focused or not, in both
 //!   themes.
 //!
+//! Amended for #141: the right stick's and the triggers' chips show their
+//! short labels ("R up", "Left trigger") with an icon too.
+//!
 //! An icon is read back as the drawn shapes no larger than `ICON_SIZE`, its
 //! letters included (text shorter than `ICON_SIZE`): chip frames, bands, and
 //! chip and name text are larger.
@@ -286,6 +289,57 @@ fn a_pad_or_stick_chip_shows_its_short_label_with_an_icon_to_the_left() {
         }
     }
     assert_eq!(seen, 12, "pad and stick chips in the default layout");
+}
+
+#[test]
+fn right_stick_and_trigger_chips_show_their_short_labels_with_an_icon() {
+    let named = |names: &[&str]| -> Vec<Control> {
+        names.iter().map(|name| name.parse().unwrap()).collect()
+    };
+    let layout = Bindings::new([
+        (
+            Button::Up,
+            named(&["key:W", "right_stick:up", "left_stick:up"]),
+        ),
+        (Button::Down, named(&["right_stick:down"])),
+        (Button::Left, named(&["right_stick:left"])),
+        (Button::Right, named(&["right_stick:right"])),
+        (Button::A, named(&["trigger:left"])),
+        (Button::B, named(&["trigger:right"])),
+    ])
+    .unwrap();
+    let drawn = draw(&mut on_controls_with(layout.clone()));
+    let mut shown = Vec::new();
+    for (button, name) in ORDER.into_iter().zip(NAMES) {
+        for (control, text) in drawn.chips(&layout, button, name) {
+            if !has_icon(control) {
+                continue;
+            }
+            shown.push(text.text.clone());
+            assert_eq!(text.text, format!("{} \u{d7}", control.short_label()));
+            let (icon, _) = drawn
+                .icon_left_of(text.rect)
+                .unwrap_or_else(|| panic!("{control}: no icon"));
+            assert_on_line(icon, text.rect, &control.to_string());
+            let frame = drawn.frame_around(text.rect);
+            assert!(
+                frame.expand(0.5).contains_rect(icon),
+                "{control}: icon {icon:?} outside its chip {frame:?}"
+            );
+        }
+    }
+    assert_eq!(
+        shown,
+        [
+            "R up \u{d7}",
+            "L up \u{d7}",
+            "R down \u{d7}",
+            "R left \u{d7}",
+            "R right \u{d7}",
+            "Left trigger \u{d7}",
+            "Right trigger \u{d7}",
+        ]
+    );
 }
 
 #[test]

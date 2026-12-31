@@ -8,12 +8,15 @@
 //! control is bound twice, no button is given twice and no reserved key is
 //! bound; a button it is not given is unbound. `Bindings::default()` is
 //! A11's layout. `Input::new` takes a `&Bindings` (tested with `Input`).
+//!
+//! Amended for #141: a stick direction names its side (`left_stick:up`);
+//! the right stick and the triggers are in `axis_names.rs`.
 
 use gameboy_emu::memory::Button;
 use sdl3::{gamepad::Button as PadButton, keyboard::Scancode};
 
 use super::Bindings;
-use crate::input::{Control, DEFAULT_BINDINGS, DEFAULT_PAD_BINDINGS, StickDirection};
+use crate::input::{Control, DEFAULT_BINDINGS, DEFAULT_PAD_BINDINGS, Side, StickDirection};
 
 const ALL: [Button; 8] = [
     Button::A,
@@ -57,10 +60,10 @@ const PAD_NAMES: [(PadButton, &str); 26] = [
 ];
 
 const STICK_NAMES: [(StickDirection, &str); 4] = [
-    (StickDirection::Up, "stick:up"),
-    (StickDirection::Down, "stick:down"),
-    (StickDirection::Left, "stick:left"),
-    (StickDirection::Right, "stick:right"),
+    (StickDirection::Up, "left_stick:up"),
+    (StickDirection::Down, "left_stick:down"),
+    (StickDirection::Left, "left_stick:left"),
+    (StickDirection::Right, "left_stick:right"),
 ];
 
 fn control(name: &str) -> Control {
@@ -122,8 +125,9 @@ fn every_pad_button_has_a_position_name_both_ways() {
 #[test]
 fn every_stick_direction_has_a_name_both_ways() {
     for (direction, name) in STICK_NAMES {
-        assert_eq!(Control::Stick(direction).to_string(), name);
-        assert_eq!(control(name), Control::Stick(direction), "{name}");
+        let stick = Control::Stick(Side::Left, direction);
+        assert_eq!(stick.to_string(), name);
+        assert_eq!(control(name), stick, "{name}");
     }
 }
 
@@ -154,7 +158,7 @@ fn names_are_read_case_insensitively() {
         ("key:x", Control::Key(Scancode::X)),
         ("Pad:East", Control::Pad(PadButton::East)),
         ("PAD:DPAD UP", Control::Pad(PadButton::DPadUp)),
-        ("Stick:Up", Control::Stick(StickDirection::Up)),
+        ("Stick:Up", Control::Stick(Side::Left, StickDirection::Up)),
     ] {
         assert_eq!(control(name), expected, "{name}");
     }
@@ -218,7 +222,7 @@ fn the_default_layout_is_a11s_keyboard_pad_and_stick() {
                             | (StickDirection::Right, Button::Right)
                     )
                 })
-                .map(Control::Stick),
+                .map(|direction| Control::Stick(Side::Left, direction)),
         );
         assert_eq!(bound.len(), expected.len(), "{button:?}: {bound:?}");
         for control in expected {
@@ -318,3 +322,5 @@ fn modifier_keys_on_their_own_may_be_buttons() {
 }
 
 mod changes;
+
+mod axis_names;

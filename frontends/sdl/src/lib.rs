@@ -32,7 +32,7 @@ use crate::{
     display::{RGBA_LEN, integer_viewport, shade_rgba},
     gui::{Gui, GuiTextures, MenuChoice, View},
     hotkeys::Hotkey,
-    input::{Control, Input, Stick},
+    input::{Control, GamepadAxes, Input},
     library::{Library, ScanDone},
     notices::NoticeQueue,
     routing::{Layer, PauseReason, PauseReasons, Route},
@@ -76,7 +76,7 @@ impl Screen {
         &mut self,
         event: &sdl3::event::Event,
         input: &mut Input,
-        gamepads: &mut HashMap<JoystickId, (Gamepad, Stick)>,
+        gamepads: &mut HashMap<JoystickId, (Gamepad, GamepadAxes)>,
     ) {
         if let Screen::Running(session) = self {
             session.handle_input(event, input, gamepads);
@@ -147,7 +147,7 @@ pub struct Application {
     audio: Option<AudioOutput>,
     settings: Settings,
     settings_path: Option<PathBuf>,
-    gamepads: HashMap<JoystickId, (Gamepad, Stick)>,
+    gamepads: HashMap<JoystickId, (Gamepad, GamepadAxes)>,
     pauses: PauseReasons,
     notice_queue: NoticeQueue,
     library: Library,
@@ -649,7 +649,8 @@ impl Application {
                                 gamepad.name().unwrap_or(String::from("unknown"))
                             ),
                         ));
-                        self.gamepads.insert(which, (gamepad, Stick::default()));
+                        self.gamepads
+                            .insert(which, (gamepad, GamepadAxes::default()));
                     }
 
                     None
@@ -745,8 +746,7 @@ impl Application {
                     } => self
                         .gamepads
                         .get_mut(&which)
-                        .and_then(|(_, stick)| stick.motion(axis, value).pressed)
-                        .map(Control::Stick),
+                        .and_then(|(_, stick)| stick.motion(axis, value).pressed),
                     _ => None,
                 };
 

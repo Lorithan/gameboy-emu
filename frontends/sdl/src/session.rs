@@ -18,7 +18,7 @@ use crate::{
     audio::{AudioPipeline, AudioStats, DeviceWatch, interleave},
     clock_sync::ClockSync,
     display::{RGBA_LEN, write_rgba32},
-    input::{Control, Input, Stick},
+    input::{Control, GamepadAxes, Input},
     pacing::{MCYCLES_PER_FRAME, QueuePacer, TimedPacer},
     saves::SaveFile,
     settings::Palette,
@@ -225,7 +225,7 @@ impl Session {
         &mut self,
         event: &Sdl3Event,
         input: &mut Input,
-        gamepads: &mut HashMap<JoystickId, (Gamepad, Stick)>,
+        gamepads: &mut HashMap<JoystickId, (Gamepad, GamepadAxes)>,
     ) {
         match event {
             Sdl3Event::KeyDown {
@@ -257,22 +257,16 @@ impl Session {
                 };
                 let stick_event = stick.motion(*axis, *value);
 
-                if let Some(stick_direction) = stick_event.released {
-                    input
-                        .key_up(Control::Stick(stick_direction))
-                        .apply(&mut self.system);
+                if let Some(control) = stick_event.released {
+                    input.key_up(control).apply(&mut self.system);
                 }
-                if let Some(stick_direction) = stick_event.pressed {
-                    input
-                        .key_down(Control::Stick(stick_direction))
-                        .apply(&mut self.system);
+                if let Some(control) = stick_event.pressed {
+                    input.key_down(control).apply(&mut self.system);
                 }
             }
             Sdl3Event::GamepadRemoved { .. } => {
                 input
-                    .release_matching(|control| {
-                        matches!(control, Control::Pad(_) | Control::Stick(_))
-                    })
+                    .release_matching(|control| control.is_gamepad())
                     .iter()
                     .for_each(|event| event.apply(&mut self.system));
             }

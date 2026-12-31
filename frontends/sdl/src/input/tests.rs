@@ -478,3 +478,7 @@ mod gamepad;
 mod labels;
 
 mod short_labels;
+
+mod axes;
+
+mod axis_labels;

@@ -108,7 +108,7 @@ pub enum StickDirection {
 
 impl std::fmt::Display for StickDirection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Stick {}", find_name(&STICK_NAMES, self))
+        write!(f, "stick {}", find_name(&STICK_NAMES, self))
     }
 }
 
@@ -121,22 +121,37 @@ impl StickDirection {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct StickChange {
-    pub released: Option<StickDirection>,
-    pub pressed: Option<StickDirection>,
+#[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl std::fmt::Display for Side {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Side::Left => write!(f, "left"),
+            Side::Right => write!(f, "right"),
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Stick {
+pub struct AxisChange {
+    pub released: Option<Control>,
+    pub pressed: Option<Control>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Stick {
     horizontal: Option<StickDirection>,
     vertical: Option<StickDirection>,
 }
 
 impl Stick {
-    pub fn motion(&mut self, axis: gamepad::Axis, value: i16) -> StickChange {
+    pub fn motion(&mut self, side: Side, axis: gamepad::Axis, value: i16) -> AxisChange {
         let (old_input, new_input) = match axis {
-            gamepad::Axis::LeftX => {
+            gamepad::Axis::LeftX | gamepad::Axis::RightX => {
                 let old = self.horizontal;
                 let new = if value >= STICK_PRESS {
                     Some(StickDirection::Right)
@@ -147,7 +162,7 @@ impl Stick {
                 };
                 (old, new)
             }
-            gamepad::Axis::LeftY => {
+            gamepad::Axis::LeftY | gamepad::Axis::RightY => {
                 let old = self.vertical;
                 let new = if value >= STICK_PRESS {
                     Some(StickDirection::Down)
@@ -158,11 +173,11 @@ impl Stick {
                 };
                 (old, new)
             }
-            _ => return StickChange::default(),
+            _ => return AxisChange::default(),
         };
 
         if old_input == new_input {
-            return StickChange::default();
+            return AxisChange::default();
         }
 
         let released = match old_input {
@@ -181,19 +196,65 @@ impl Stick {
         // Calculate whether to store the new input
         if released.is_some() || old_input.is_none() {
             match axis {
-                gamepad::Axis::LeftX => {
+                gamepad::Axis::LeftX | gamepad::Axis::RightX => {
                     self.horizontal = new_input;
                 }
-                gamepad::Axis::LeftY => {
+                gamepad::Axis::LeftY | gamepad::Axis::RightY => {
                     self.vertical = new_input;
                 }
                 _ => {}
             }
         }
 
-        StickChange {
-            released,
-            pressed: new_input,
+        AxisChange {
+            released: released.map(|dir| Control::Stick(side, dir)),
+            pressed: new_input.map(|dir| Control::Stick(side, dir)),
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct GamepadAxes {
+    left: Stick,
+    right: Stick,
+    left_trigger: bool,
+    right_trigger: bool,
+}
+
+impl GamepadAxes {
+    pub fn motion(&mut self, axis: gamepad::Axis, value: i16) -> AxisChange {
+        match axis {
+            gamepad::Axis::LeftX | gamepad::Axis::LeftY => {
+                self.left.motion(Side::Left, axis, value)
+            }
+            gamepad::Axis::RightX | gamepad::Axis::RightY => {
+                self.right.motion(Side::Right, axis, value)
+            }
+            gamepad::Axis::TriggerLeft => self.trigger(Side::Left, value),
+            gamepad::Axis::TriggerRight => self.trigger(Side::Right, value),
+        }
+    }
+
+    fn trigger(&mut self, side: Side, value: i16) -> AxisChange {
+        let held = match side {
+            Side::Left => &mut self.left_trigger,
+            Side::Right => &mut self.right_trigger,
+        };
+        let control = Some(Control::Trigger(side));
+        if !*held && value >= STICK_PRESS {
+            *held = true;
+            AxisChange {
+                released: None,
+                pressed: control,
+            }
+        } else if *held && value < STICK_RELEASE {
+            *held = false;
+            AxisChange {
+                released: control,
+                pressed: None,
+            }
+        } else {
+            AxisChange::default()
         }
     }
 }
@@ -213,7 +274,8 @@ impl std::fmt::Display for ControlParseError {
 pub enum Control {
     Key(Scancode),
     Pad(gamepad::Button),
-    Stick(StickDirection),
+    Stick(Side, StickDirection),
+    Trigger(Side),
 }
 
 impl FromStr for Control {
@@ -227,7 +289,18 @@ impl FromStr for Control {
         let control = match kind {
             "key" => Scancode::from_name(name).map(Control::Key),
             "pad" => find_by_name(&PAD_NAMES, name).map(Control::Pad),
-            "stick" => find_by_name(&STICK_NAMES, name).map(Control::Stick),
+            "stick" => find_by_name(&STICK_NAMES, name).map(|dir| Control::Stick(Side::Left, dir)),
+            "left_stick" => {
+                find_by_name(&STICK_NAMES, name).map(|dir| Control::Stick(Side::Left, dir))
+            }
+            "right_stick" => {
+                find_by_name(&STICK_NAMES, name).map(|dir| Control::Stick(Side::Right, dir))
+            }
+            "trigger" => match name {
+                "left" => Some(Control::Trigger(Side::Left)),
+                "right" => Some(Control::Trigger(Side::Right)),
+                _ => None,
+            },
             _ => None,
         };
         control.ok_or_else(unknown)
@@ -239,7 +312,10 @@ impl fmt::Display for Control {
         match self {
             Control::Key(key) => write!(f, "key:{key}"),
             Control::Pad(pad) => write!(f, "pad:{}", find_name(&PAD_NAMES, pad)),
-            Control::Stick(direction) => write!(f, "stick:{}", find_name(&STICK_NAMES, direction)),
+            Control::Stick(side, direction) => {
+                write!(f, "{side}_stick:{}", find_name(&STICK_NAMES, direction))
+            }
+            Control::Trigger(side) => write!(f, "trigger:{side}"),
         }
     }
 }
@@ -254,7 +330,10 @@ impl Control {
 
                 format!("Pad {pad_name}")
             }
-            Control::Stick(stick_direction) => stick_direction.to_string(),
+            Control::Stick(side, stick_direction) => {
+                format!("{} {stick_direction}", capitalise(&side.to_string()))
+            }
+            Control::Trigger(side) => format!("{} trigger", capitalise(&side.to_string())),
         }
     }
 
@@ -265,8 +344,16 @@ impl Control {
                 let pad_name = find_name(&PAD_NAMES, button).replace("dpad", "D-pad");
                 capitalise(&pad_name)
             }
-            Control::Stick(stick_direction) => capitalise(find_name(&STICK_NAMES, stick_direction)),
+            Control::Stick(side, stick_direction) => match side {
+                Side::Left => format!("L {}", find_name(&STICK_NAMES, stick_direction)),
+                Side::Right => format!("R {}", find_name(&STICK_NAMES, stick_direction)),
+            },
+            Control::Trigger(_) => self.label(),
         }
+    }
+
+    pub fn is_gamepad(&self) -> bool {
+        !matches!(self, Control::Key(_))
     }
 }
 

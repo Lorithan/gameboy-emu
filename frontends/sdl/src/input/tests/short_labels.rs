@@ -7,10 +7,13 @@
 //! - a key's is its label: "K", "Left Ctrl";
 //! - a pad button's is its position: "South", "D-pad up", "Left shoulder";
 //! - a stick direction's is the direction: "Up".
+//!
+//! Amended for #141: a stick direction's short label starts with its side's
+//! letter, "L up" (`axis_labels.rs` covers the right stick and the triggers).
 
 use sdl3::{gamepad::Button as PadButton, keyboard::Scancode};
 
-use crate::input::{Control, StickDirection};
+use crate::input::{Control, Side, StickDirection};
 
 #[test]
 fn a_keys_short_label_is_its_label() {
@@ -47,15 +50,15 @@ fn a_pad_buttons_short_label_is_its_position() {
 }
 
 #[test]
-fn a_stick_directions_short_label_is_the_direction() {
+fn a_left_stick_directions_short_label_is_l_and_the_direction() {
     for (direction, label) in [
-        (StickDirection::Up, "Up"),
-        (StickDirection::Down, "Down"),
-        (StickDirection::Left, "Left"),
-        (StickDirection::Right, "Right"),
+        (StickDirection::Up, "L up"),
+        (StickDirection::Down, "L down"),
+        (StickDirection::Left, "L left"),
+        (StickDirection::Right, "L right"),
     ] {
         assert_eq!(
-            Control::Stick(direction).short_label(),
+            Control::Stick(Side::Left, direction).short_label(),
             label,
             "{direction:?}"
         );

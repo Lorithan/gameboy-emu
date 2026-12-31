@@ -31,7 +31,7 @@ use sdl3::{gamepad::Button as PadButton, keyboard::Scancode};
 use super::{Down, Menu, Return, Right, Tab, view};
 use crate::bindings::Bindings;
 use crate::gui::MenuChoice;
-use crate::input::{Control, StickDirection};
+use crate::input::{Control, Side, StickDirection};
 use crate::scale::gui_scale;
 
 const ORDER: [Button; 8] = [
@@ -170,7 +170,7 @@ fn crowded() -> Bindings {
         let mut controls: Vec<Control> = keys[3 * i..3 * i + 3].iter().map(|&k| key(k)).collect();
         controls.extend(pads[2 * i..2 * i + 2].iter().map(|&p| Control::Pad(p)));
         if i < 4 {
-            controls.push(Control::Stick(sticks[i]));
+            controls.push(Control::Stick(Side::Left, sticks[i]));
         }
         (button, controls)
     }))
