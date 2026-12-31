@@ -2436,3 +2436,43 @@ At the user's request the assistant gave code for the trigger state, `axis_key`,
 - **B. `from_gamepad` broke Clippy's `wrong_self_convention`.** Renamed to `is_gamepad`.
 
 **Left as it is:** at 2× the trigger icon reads a little like a "0" or "8". It's cosmetic, and the chip text names the trigger.
+
+## #139 idle CPU: measurement plan (proposed 2026-12-31, [#139](https://github.com/Lorithan/gameboy-emu/issues/139))
+
+**The problem** (from the issue, measured in the #124 and G3b checklists):
+- The library idles at 12–20% of one core with 3,000 games, and at 4–8% with a few.
+- A game's menu idles at 5–11% and play at 15–24%, at scale 2 and 7. G2 recorded 0.4% and 0.8%.
+
+The issue says to measure before changing anything.
+
+**What the code suggests** (`Application::run`, read 2026-12-31). These are candidates, not findings:
+1. **Every pass of the loop redraws:** egui layout, tessellation, texture upload, paint and present, whether or not anything changed.
+   - With no game running, the loop waits for an event for at most 50 ms (or less, if egui asks to repaint sooner), so the library and menus redraw about 20 times a second while nothing happens.
+2. **The library lays out every row on every frame.** `ScrollArea::show` builds all 3,000 cards, not just the dozen in view.
+3. **Each pass asks SDL for the display's usable bounds** (`largest_fitting_scale`). Its cost on Windows is unknown.
+4. **While playing, the loop wakes on the audio pacer's schedule.** Each wake does a full egui pass and a present. `wake_after` returns zero whenever the audio queue is below its target, so the loop may spin rather than sleep. That would fit play's 15–24%.
+
+**Step 1: a baseline** (release build at `0d97027`, no code changes):
+- **Method:** process CPU time over 10 s, three runs per state, with the mouse parked inside the window and no input.
+- **States:**
+  - the library with 3 games and with 3,000 games, at scale 2 and 7;
+  - the library with the menu open;
+  - a game playing (Pokemon Red, from a scratch copy);
+  - a game with its menu open (paused);
+  - a game paused with Ctrl+P.
+- **Settings:** the user's `settings.toml` is backed up first and restored byte for byte.
+
+**Step 2: where the time goes.** A throwaway instrumented build in a scratch worktree, never committed.
+- For each state, it logs every 5 s:
+  - passes of the loop per second;
+  - time in each phase: the screen update, `gui.run`, tessellation, texture upload, the draw and present, `largest_fitting_scale`, and the wait or sleep;
+  - for play, how often `wake_at` is already in the past, which would mean the loop spins.
+- The figures decide which candidates are real and in what order to fix them.
+
+**Step 3: decisions.** Proposed after the figures, with the evidence. Likely directions, to be confirmed by the measurements:
+- redraw only when something changed, or something becomes due (a notice expiring, a key repeat, the spinner, a finished scan or dialog);
+- lay out only the visible rows of a long list, keeping arrow and pad navigation;
+- check the display only when it may have changed;
+- in a game, draw once per new frame rather than once per wake.
+
+**Evidence of completion** (from the issue): CPU figures before and after, for the same states.
