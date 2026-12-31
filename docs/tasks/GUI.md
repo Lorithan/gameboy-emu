@@ -2281,3 +2281,83 @@ After the implementation: **1,387 passed** (1,372 + 15).
    - When a pad is unplugged, its held triggers are released, as its buttons and stick directions are today (`Session`'s `GamepadRemoved` arm matches `Control::Pad` and `Control::Stick`; `Control::Trigger` joins them).
 
 **Still proposed:** 6–10, to be confirmed with the test contract. The issue stays in M8.
+
+## #141 test contract (proposed 2026-12-31, [#141](https://github.com/Lorithan/gameboy-emu/issues/141))
+
+The user agreed decisions 6–10 as proposed on 2026-12-31, so every decision above is now agreed.
+
+**Interface** (proposed; the user implements it):
+- **`input::Side { Left, Right }`.** `Control` uses it, and `icons.rs` reuses it in place of its own `Side`.
+- **`Control::Stick(Side, StickDirection)`** and **`Control::Trigger(Side)`**.
+- **`Control::from_gamepad(&self) -> bool`:** false for a key, true for every other control.
+  - `Session`'s `GamepadRemoved` arm calls it in place of its `matches!` list.
+  - An exhaustive match makes the compiler flag the next new variant. Today's list would quietly miss it, as it would miss `Trigger`.
+- **`GamepadAxes` (`Default`) replaces `Stick`.** `motion(&mut self, axis: gamepad::Axis, value: i16) -> AxisChange`.
+- **`AxisChange { released: Option<Control>, pressed: Option<Control> }` replaces `StickChange`.** A single axis event releases at most one control and presses at most one: a flick across one stick axis does both.
+- **Thresholds:** `STICK_PRESS` and `STICK_RELEASE` keep their names and values, and apply to the triggers too. SDL gives a trigger 0 to 32,767. A value below zero counts as released.
+- **`gui::axis_key(control: Control) -> Option<egui::Key>` replaces `stick_key`.** The left stick's directions give the arrow keys; every other control gives `None`. `Gui::push_stick` takes an `AxisChange` (renaming it is the user's choice).
+- **Icons:** `Icon::Stick(Side, Direction)` and `Icon::Trigger(Side)`.
+- **The default layout** still binds only the left stick; `DEFAULT_STICK_BINDINGS` is unchanged.
+
+**New tests: 22**, in five new files committed unwired, plus three new tests in wired files.
+
+`input/tests/axes.rs` (7): `GamepadAxes` beyond the left stick.
+1. the right stick presses and releases its four directions at the same thresholds, with up negative on Y;
+2. a flick across the right stick releases one side and presses the other;
+3. the sticks are independent: a direction held on one stick stays held while the other stick moves, and the same direction on each is a different control;
+4. a trigger presses at `STICK_PRESS`, holds between the thresholds, releases below `STICK_RELEASE`, and repeated motion reports nothing new;
+5. the triggers are independent of each other and of the sticks;
+6. a value below zero presses nothing and releases a held trigger;
+7. a bound trigger and a bound right-stick direction press their buttons through `Input`, and share a button with a key as other controls do.
+
+`bindings/tests/axis_names.rs` (7):
+1. all eight stick directions have a name both ways (`left_stick:up` … `right_stick:right`);
+2. both triggers have a name both ways (`trigger:left`, `trigger:right`);
+3. `stick:up` … `stick:right` read as the left stick and are written in the new form;
+4. axis names are read case-insensitively (`Left_Stick:Up`, `TRIGGER:Right`, `Stick:Up`);
+5. unknown axis names are errors: `left_stick:`, `right_stick:north`, `trigger:`, `trigger:up`, `trigger:middle`, `lstick:up`, `stick:left up`, `right stick:up`, `pad:left trigger`;
+6. the default layout binds the left stick's four directions and no right-stick direction or trigger;
+7. only keys are not `from_gamepad`: every key tried, pad button, stick direction and trigger is.
+
+`input/tests/axis_labels.rs` (4):
+1. a stick direction's label names its side: "Left stick up", "Right stick right";
+2. a trigger's label is "Left trigger" or "Right trigger";
+3. a stick direction's short label is its side's letter and the direction: "L up", "R right";
+4. a trigger's short label is its label.
+
+`icons/tests/axes.rs` (2):
+1. the eight stick directions have icons of their own, unlike each other and unlike every pad button's;
+2. the two triggers have icons of their own, unlike each other, the shoulders, and every other pad and stick icon.
+
+The existing paint tests (inside the rect, only the given colour) cover the new icons, because `every_icon()` is amended to list them.
+
+**New tests in wired files** (applied at wiring, with the amendments):
+- `gui/tests.rs`: `the_right_stick_and_the_triggers_send_nothing`. `axis_key` is `None` for the right stick's four directions, both triggers, a key and a pad button.
+- `gui/tests/menu/controls/icons.rs`: `right_stick_and_trigger_chips_show_their_short_labels_with_an_icon`. A layout binding the right stick and both triggers shows "R up ×", "Left trigger ×" and so on, each with an icon to its left on the text's centre line.
+
+That makes 5 + 1 new tests in the wired files; with the 7 + 7 + 4 + 2 above minus the replacement, **22 new tests** and **1,409 expected** (1,387 + 22).
+
+**Amended** (types and expectations; no test is dropped):
+- **`input/tests/gamepad.rs`:**
+  - `Stick` becomes `GamepadAxes`, and the helpers build `AxisChange`s of the left stick, so the test bodies stay as they are.
+  - `other_axes_change_nothing` becomes `the_other_axes_leave_the_left_stick_alone`. The right stick and the triggers now report changes of their own, but never a left-stick control.
+- **`bindings/tests.rs`:** `STICK_NAMES` lists `left_stick:` names, with `Control::Stick(Side::Left, …)`. The case test keeps `Stick:Up`, read as the left stick. `mod axis_names;` is added.
+- **`input/tests/labels.rs`:** "Stick up" becomes "Left stick up".
+- **`input/tests/short_labels.rs`:** "Up" becomes "L up".
+- **`input/tests.rs`:** `mod axes;` and `mod axis_labels;` are added.
+- **`settings/tests.rs`:** `bindings_round_trip_through_text` adds `right_stick:up` and `trigger:left`.
+- **`icons/tests.rs`:** the stick directions become eight controls, the triggers join `every_icon()`, `the_stick_directions_have_four_icons_of_their_own` covers the left stick under its new type, and `mod axes;` is added.
+- **`gui/tests.rs`:** `the_stick_moves_focus` uses `axis_key(Control::Stick(Side::Left, …))`.
+- **`gui/tests/menu/controls.rs`:** the crowded layout's stick controls take `Side::Left`.
+
+The default page's 2× fit test covers the new "L up" chips.
+
+**Manual checklist** (release; the pad items need the user's controller):
+1. On the Controls page, the right stick's four directions and both triggers are captured. Their chips read "R up" … and "Left trigger", each with its icon. The file saves `right_stick:` and `trigger:` names, which survive a relaunch.
+2. In a game, a trigger bound to A and the right stick bound to the directions work. The left stick still works.
+3. In the menus, the left stick moves the focus. A pushed right stick and pulled triggers do nothing.
+4. A file with `stick:up` loads with no notice. After a change it is saved with `left_stick:up`.
+5. Unplugging the pad while a trigger is held releases its button.
+6. Every new icon, cropped and enlarged at 2× and 4× in both themes. The eight stick icons and two triggers are recognisable and distinct.
+7. A notice uses the full label: "Left trigger moved from A to B".
+8. The default page fits at 2× with the "L up" chips.
