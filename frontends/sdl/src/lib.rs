@@ -42,6 +42,7 @@ use crate::{
 
 mod audio;
 mod bindings;
+mod capture;
 mod clock_sync;
 mod display;
 mod gui;

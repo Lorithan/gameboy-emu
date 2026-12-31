@@ -992,7 +992,6 @@ fn controls_page(
                 .animated(false)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.spacing_mut().item_spacing.y = 4.0;
                     // Shorter buttons than the theme's, so the bands still fit a 2× window.
                     ui.spacing_mut().button_padding = vec2(12.0, 4.0);
                     // The text colour, faint: light on the dark theme, dark on the light one.
