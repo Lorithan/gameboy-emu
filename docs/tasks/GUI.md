@@ -2154,9 +2154,9 @@ Follow-up to G2b. The issue was raised on 2026-12-28 with a proposed approach; t
 - G2b's fit, wrapping and centre-line tests keep passing, amended for the new chip text;
 - every icon checked by eye, cropped and enlarged, in both themes at 2×.
 
-## #140 test contract (proposed 2026-12-31, [#140](https://github.com/Lorithan/gameboy-emu/issues/140))
+## #140 test contract (agreed 2026-12-31, [#140](https://github.com/Lorithan/gameboy-emu/issues/140))
 
-**Proposed interface** (the names are the user's to change; the tests need only what is listed):
+**Interface** (agreed 2026-12-31; the names are the user's to change; the tests need only what is listed):
 - **`Control::short_label(&self) -> String`** in `input.rs`, the chip's text:
   - keys: the same as `label()` ("K", "Left Ctrl");
   - pad buttons: the position name with its first letter capitalised, "dpad" written "D-pad" ("South", "D-pad down", "Left shoulder", "Start", "Misc1", "Touchpad");
@@ -2170,7 +2170,7 @@ Follow-up to G2b. The issue was raised on 2026-12-28 with a proposed approach; t
   - `ICON_SIZE`: 16 pt, the square an icon is drawn in.
 - **On the page:**
   - a pad or stick chip is `Button::new((icon, text))`, its icon an `Atom::paint` of `ICON_SIZE` that calls `paint` with `args.rect` and `args.fallback_text_color`;
-  - a row's name has its icon before it, in a 76 pt name column.
+  - a row's name has its icon before it, in an 80 pt name column. (76 pt, as first proposed, is too narrow: "Select", its icon and the 8 pt gap come to 78.3 pt, which pushed Select's "+ Add" out of line. Found by test 15 against the reference.)
 
 **Tests: 15 new, 3 amended.**
 
@@ -2185,7 +2185,7 @@ Follow-up to G2b. The issue was raised on 2026-12-28 with a proposed approach; t
 
 Tests 6 and 7 paint into a bare `egui::Context`'s painter and read the shapes back.
 
-`input/tests/labels.rs` (3 new):
+`input/tests/short_labels.rs` (3 new), wired with `mod short_labels;` at the end of `input/tests.rs` (`labels.rs` is already wired, and `short_label` doesn't exist yet):
 8. a key's short label is its label;
 9. a pad button's short label is its position: South, East, "D-pad up", "Left shoulder", Start, Back, Misc1, Touchpad;
 10. a stick direction's short label is its direction.
@@ -2195,7 +2195,7 @@ Tests 6 and 7 paint into a bare `egui::Context`'s painter and read the shapes ba
 12. key chips draw no icon;
 13. every row's name has an icon to its left, on the name's centre line;
 14. an icon takes its chip's text colour, focused and unfocused, in the dark and light themes;
-15. with icons, the default page still fits: no row wraps and no scroll fade (the G2b checks, rerun with the icons in place).
+15. every row's name and its icon fit before its "+ Add", every row's "+ Add" starts at the same place, and no default row wraps. (G2b's tests of the scroll fade and the 2× fit run with the icons in place too.)
 
 Amended (finding chips by their new text, and by order, since "Up ×" now appears twice in Up's row):
 - `controls.rs`: `chip()` uses `short_label`; `the_page_shows_every_row_with_its_chips_in_order` looks for each chip after the previous one;
@@ -2203,6 +2203,18 @@ Amended (finding chips by their new text, and by order, since "Up ×" now appear
 - `controls/rows.rs`: `each_row_sits_on_a_band_of_its_own` finds chips the same way.
 
 After the implementation: **1,387 passed** (1,372 + 15).
+
+**Written** (2026-12-31): the three new files are committed unwired. The amendments and the two `mod` lines change wired files, which would not compile before `short_label` exists, so they are applied when the tests are wired.
+
+**Validation** (a throwaway reference in a scratch worktree on `77a683b`, 2026-12-31):
+- **1,387 passed with 104 ignored** in debug and release; strict Clippy clean.
+- **All 17 deliberate breaks fail at least one test:**
+  - **the mapping:** A and B sharing an icon; keys given an icon; two common pad buttons sharing; a rare pad button with its own icon; a stick direction sharing the D-pad's icon;
+  - **painting:** an icon drawn outside its rect; part of an icon in a fixed colour; an icon that draws nothing;
+  - **labels:** `short_label` keeping the first letter's lower case;
+  - **chips:** no icons; the icon after the text; icons in the resting text colour rather than the button's; the long label kept; icons larger than `ICON_SIZE`;
+  - **names:** no icons; the icon after the name; a name column too narrow.
+- **Found by the tests:** the 76 pt name column was too narrow (see the interface above).
 
 **Manual checklist** (release):
 1. Every icon, cropped and enlarged, in both themes at 2×: the eight Game Boy buttons, every common pad button, the stick directions and the shared icon (set `pad:misc1` and `pad:touchpad` in `settings.toml`). Each is recognisable, and the common ones are told apart at a glance.
