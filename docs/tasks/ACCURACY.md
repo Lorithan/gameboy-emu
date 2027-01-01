@@ -243,3 +243,54 @@ The ten `undef_ops` ROMs pass and no other survey result changes. This is a pred
 | After #131 | 1,511 | 816 | 1 | 38 |
 
 The deliberate breaks were run against the throwaway version, not repeated on this code.
+
+## #129 experiments (2027-01-01)
+
+A scratch version made the sampling point adjustable: after how many of an M-cycle's four clocks the CPU sees each interrupt source, separately for running code and HALT. Every setting ran against the whole survey, compared with the result after #131.
+
+| Change | Fixed | Broken |
+| --- | ---: | ---: |
+| A halted CPU sees timer requests one M-cycle later | 50 | 0 |
+| The same for STAT requests from mode 0 | 16 | 0 |
+| The same for every other STAT request, with mode 0 | 17 | 13, of them 6 gated |
+| The same for VBlank | 0 | 6, of them 3 gated |
+| Running code sees timer requests one M-cycle later | 2 | 9, of them 1 gated |
+| **Timer and mode 0 together** | **66** | **0** |
+| ... and DMA pauses in HALT, except in its first and its waking M-cycle | 68 | 0 |
+| ... and acknowledging also clears a request arriving in the next M-cycle | 73 | 1, not gated |
+
+- **The cause is narrower than it looked.** The earlier experiment delayed every wake, which broke 17. Only some sources wake HALT later.
+- **A likely reason,** from SameBoy: a halted DMG CPU looks at IF halfway through the M-cycle, not at its end. A request in the second half is then seen one M-cycle later. Sampling after two clocks gives the same 66, so the timer and mode 0 behave as second-half requests, and VBlank, LYC and mode 2 as first-half ones. Which half each belongs to is inferred from the ROMs, not read from hardware documentation.
+- **DMA:** without its two extra M-cycles the pause copies two bytes too few; each of them supplies one.
+- **The one ROM that breaks,** `late_m0irq_retrigger_scx1_1`, needs mode 0 to start one clock later when SCX is 1. It passes when mode 3 gets longer with SCX, which is #125.
+
+## #129 decisions (proposed 2027-01-01, not yet agreed)
+
+1. **While halted, the CPU sees some requests one M-cycle later:** those from the timer, the serial port, and STAT when mode 0 caused it. VBlank, the other STAT sources and the joypad wake it as now. Serial follows the timer by analogy, as it runs off the same counter; no ROM shows a difference either way.
+2. **Running code is unchanged.** It sees every request in the M-cycle it arrives, as now.
+3. **OAM DMA pauses while the CPU is halted,** except in HALT's first M-cycle and in the one that wakes it. OAM stays blocked and the transfer resumes where it was. This replaces OAM_DMA.md rule 8 for HALT. A CPU locked up by an undefined opcode doesn't pause it (#131, decision 2).
+4. **Acknowledging an interrupt also clears the same request if it arrives in the next M-cycle,** the last one of the interrupt's entry. This fixes 5 ROMs and breaks one until #125. The alternative is to leave it to #125 and have nothing get worse now.
+5. **Ownership.** `Bus` knows when in the M-cycle each request arrived, so it tells the CPU side which are visible to a halted CPU. `Ppu` has to say when mode 0 caused a STAT request. `System` passes on whether the CPU is halted. Names are open.
+
+### Expected result
+
+With all five, 73 ROMs are fixed: 67 of #129's 82, 3 of #128's leftovers, 2 of #126 and 1 of #132. One gets worse. These 15 of #129's stay, and move:
+
+| ROMs | Cause | Goes to |
+| ---: | --- | --- |
+| 4 | Mode 3's length with SCX: they pass when it is added | #125 |
+| 7 | `late_m0irq_*` (6) and AGE's `halt-m0-interrupt`: mode 0's exact clock is suspected | #125 |
+| 2 | `*ifandie*_m2int_*`: mode 2's interrupt is suspected to come too late | #126 |
+| 1 | `m1int_ly_3`: STAT from VBlank wakes HALT one M-cycle early | #126 |
+| 1 | `halt_op_dupe_delay`: not understood; it times HBlank after switching the LCD on | #126 |
+
+Two of #128's leftovers also stay: `late_halt_stat_2` (#125) and `busyint0002`, whose cause is still unknown and moves to #126.
+
+### Done when
+
+- **Local tests** cover each source against HALT and running code, with IME on and off; the DMA pause from the first to the waking M-cycle; and the acknowledge window. Existing tests that pin the old timing are updated. Deliberate breaks are caught.
+- **A new gate** pins the fixed ROMs, and three known failures in the OAM DMA gate move to its passing list.
+- **The survey** shows exactly the changes above.
+- **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass.
+- **Games:** the pinned homebrew passes, and the user plays Pokémon for a few minutes. Most games wait in HALT every frame, so this reaches further than #128 or #131 did.
+- **Docs:** CPU.md, DEVICES.md and OAM_DMA.md match.
