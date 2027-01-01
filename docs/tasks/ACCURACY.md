@@ -137,7 +137,7 @@ Everything is tested through `Bus` and `System` as they are, so the implementati
 
 ## #128 result (2027-01-01)
 
-Implemented by the user and reviewed. One check remains before #128 closes: **the user plays Pokémon for a few minutes with sprites correct.**
+**Done.** Implemented by the user and reviewed. The user played Pokémon on 2027-01-01 with sprites correct, the last check.
 
 | Check | Result |
 | --- | --- |
