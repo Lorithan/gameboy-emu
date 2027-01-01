@@ -571,11 +571,26 @@ fn press_every_button(system: &mut System, started: Instant) -> Result<(), Verdi
     Ok(())
 }
 
+/// Gambatte's runner forces DMG mode, and a DMG ignores the CGB flag. The
+/// emulator refuses a Colour-only flag (C0), so clear it in memory and fix
+/// the header checksum, which nothing else in these ROMs reads.
+fn clear_colour_only(rom: &mut [u8]) {
+    if rom[0x0143] & 0xC0 == 0xC0 {
+        rom[0x0143] = 0x80;
+        rom[0x014D] = rom[0x0134..0x014D]
+            .iter()
+            .fold(0u8, |sum, byte| sum.wrapping_sub(*byte).wrapping_sub(1));
+    }
+}
+
 fn run_job(job: &Job) -> Verdict {
     if let Check::NotRead(reason) = &job.check {
         return Verdict::NotRead((*reason).into());
     }
-    let rom = fs::read(&job.rom).unwrap_or_else(|e| panic!("{}: {e}", job.rom.display()));
+    let mut rom = fs::read(&job.rom).unwrap_or_else(|e| panic!("{}: {e}", job.rom.display()));
+    if job.suite == "gambatte" {
+        clear_colour_only(&mut rom);
+    }
     let cartridge = match Cartridge::from_bytes(&rom) {
         Ok(cartridge) => cartridge,
         Err(error) => return Verdict::Refused(format!("{error}")),
@@ -673,7 +688,10 @@ fn run_job(job: &Job) -> Verdict {
             }
             result.map(|()| match last {
                 Some(0x01) => Verdict::Pass,
-                Some(value) => Verdict::Fail(format!("FF82 = {value:02X}")),
+                Some(0xFF) => Verdict::Fail("FF82 = FF".into()),
+                // A result is 01 or FF. Two DMA benches copy their routine
+                // over FF82 and never report.
+                Some(value) => Verdict::NotRead(format!("FF82 = {value:02X}, not a result")),
                 // Benches and manual ROMs never report: none has a direct
                 // store to FF82 (LDH (82),A or LD (FF82),A).
                 None if !rom.windows(2).any(|w| w == [0xE0, 0x82])

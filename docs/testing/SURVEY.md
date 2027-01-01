@@ -2,6 +2,7 @@
 
 Every ROM the [A13](../tasks/AUDIO.md#a13-harness-2026-12-10-115) survey ran, with the result as measured on 2026-12-10 (harness `a7aa8ad`; the emulator unchanged since `c27ea03`), release build, Windows x64. The summary for players is in [the compatibility report](../COMPATIBILITY.md).
 
+- **Since then:** the harness changed on 2027-01-01, so a rerun gives different totals: [M9 baseline](../tasks/ACCURACY.md#survey-baseline-2027-01-01).
 - **Rerun:** `tests/scripts/run-survey.ps1` writes `target/survey/results.csv`; [tests/fixtures/survey.json](../../tests/fixtures/survey.json) records the archives, sources and licences.
 - **Gated ROMs:** the 124 ROMs the gate scripts already pin were run too, and all 124 pass. They are not listed here; their manifests are in `tests/fixtures`.
 - **Results:** *pass*; *fail* (the ROM reported a failure or showed a wrong result); *refused* (the emulator would not load it); *not read* (the harness has no result to read).
