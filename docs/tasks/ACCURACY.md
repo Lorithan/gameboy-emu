@@ -297,7 +297,7 @@ Two of #128's leftovers also stay: `late_halt_stat_2` (#125) and `busyint0002`, 
 - **Games:** the pinned homebrew passes, and the user plays Pokémon for a few minutes. Most games wait in HALT every frame, so this reaches further than #128 or #131 did.
 - **Docs:** CPU.md, DEVICES.md and OAM_DMA.md match.
 
-## #129 test contract (proposed 2027-01-01, not yet agreed)
+## #129 test contract (agreed 2027-01-01)
 
 **Interface.** The tests need no new names, so they also compile on today's core. One thing must stay: `Bus::advance_mcycle()` takes no arguments, as about 60 existing tests call it.
 
