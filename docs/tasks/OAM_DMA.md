@@ -1,5 +1,7 @@
 # OAM DMA (FF46) contract
 
+> **Changed by [#128](https://github.com/Lorithan/gameboy-emu/issues/128) (M9, 2027-01-01):** rule 7 is superseded, because bus conflicts are now modelled. In rule 3 a restart also switches the running transfer's source page at once, and in rule 6 FEA0-FEFF reads 00 or FF. See the [#128 decisions](ACCURACY.md#128-decisions-agreed-2027-01-01). The text below is the M4 contract as agreed.
+
 Complete 2026-11-21 ([result](#result-complete-2026-11-21)). Proposed and agreed 2026-11-21 for the M4 slice ([#80](https://github.com/Lorithan/gameboy-emu/issues/80)): the user chose Bus ownership (decision 3); decisions 1 and 2 are adopted as proposed and each is pinned by one named test, so either can be revisited cheaply. The user implements; the assistant owns the tests, fixture wiring and review.
 
 OAM DMA copies 160 bytes from `XX00-XX9F` into OAM (`FE00-FE9F`) when the CPU writes `XX` to FF46. Games start it from an HRAM routine every frame to update sprites, so sprite rendering will depend on it.

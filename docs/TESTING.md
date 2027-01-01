@@ -1,5 +1,13 @@
 # Testing and ROM evidence
 
+## OAM DMA bus conflicts (#128)
+
+Contract and result: [M9](tasks/ACCURACY.md#128-result-2027-01-01). On 2027-01-01, `cargo test --workspace --all-features` passes **1,438, zero failed, 105 ignored** in debug and in release. fmt and workspace-wide strict Clippy pass, and so do all 21 fixture scripts.
+
+- **Bus tests (7),** `memory::tests::oam_dma_conflicts`, and **System tests (4),** `system::tests::oam_dma_conflicts`: see the [contract](tasks/ACCURACY.md#128-test-contract-agreed-2027-01-01).
+- **Gate:** `run-gambatte-oamdma.ps1` ([manifest](../tests/fixtures/gambatte-oamdma.json)) checks 393 ROMs by SHA-256. 376 must pass; the other 17 are known failures with a reason each.
+- **What this proves:** the CPU's view of memory during a transfer, as Gambatte's ROMs record it for a DMG. It doesn't cover DMA during HALT (#129).
+
 Latest fixture-inclusive regression, #101 G7 and the M6 review on 2026-12-05: **898 passed, zero failed, zero ignored**, with `--include-ignored` across the workspace; a run without fixtures passes 805 and ignores 93. Formatting and workspace-wide strict Clippy pass. All seventeen checksum-gated fixture scripts pass, including the new run-mbc3-clock-software.ps1 (totp-gb). Against `52e6299`, before M6, every Mooneye ROM that existed then still passes exactly 1,523 M-cycles later (G3's serial reporting), and dmg-acid2, the demo ROMs and Tobu Tobu Girl are identical ([G7](tasks/MAPPERS.md#g7-software-2026-12-05-101), [M6 review](M6_COMPLETION_REVIEW.md)). Earlier: [G6](tasks/MAPPERS.md#g6-result-2026-12-05) (the new run-mooneye-mbc2.ps1), [G5](tasks/MAPPERS.md#g5-result-2026-12-05) (frontend only, identical to G4b), [G4b](tasks/MAPPERS.md#g4b-result-2026-12-03) (identical to G4), [G4](tasks/MAPPERS.md#g4-result-2026-12-02) (the new run-mbc3-rtc.ps1: Mealybug mbc3_rtc and rtc3test), [G3](tasks/MAPPERS.md#g3-result-2026-12-01) (every Mooneye count 1,523 M-cycles above G2 from serial reporting), [G2](tasks/MAPPERS.md#g2-mapper-result-2026-12-01), [G1](tasks/MAPPERS.md#g1-mapper-result-2026-11-29); M5 results: [C1](tasks/MBC1.md#c1-result-complete-2026-11-27), [C2](tasks/MBC1.md#c2-result-complete-2026-11-28), [C3](tasks/MBC1.md#c3-result-complete-2026-11-29).
 
 ## Frontend F5: opening a ROM from the window (#89)
@@ -155,7 +163,7 @@ Six new tests verify the [slice C contract](DEVICES.md#vram-and-oam-access-restr
 - `memory::ppu::tests::access` (4), against the shared independent position model (`memory::ppu::tests::model`, extracted from the #76 tests unchanged):
   - at every M-cycle for two frames, from the seed and from enable, reads and read-after-write at ten VRAM/OAM boundary and interior addresses match the model (FF when blocked); blocked and allowed accesses both occur in each region; the first enabled line allows OAM at exactly its 19 sampled HBlank M-cycles; LY/STAT/IF/timing equal an access-free reference Bus; with the LCD off afterwards every stored byte matches, so no blocked write landed;
   - LCD off: every access round-trips for a frame, and disabling in Drawing unblocks the very next access;
-  - FEA0-FEFF reads FF and ignores writes in all four modes and with the LCD off, without aliasing OAM;
+  - FEA0-FEFF reads 00 when OAM is readable and FF when it is blocked (#128; always FF before), and ignores writes, without aliasing OAM;
   - writing every VRAM/OAM byte in Drawing changes no visible memory or state, and the hidden storage equals a reference Bus once the LCD is off.
 - `system::tests::ppu_access` (2): a program using `LD (HL),A`, `LD A,(HL)`, `LD (a16),A`, `LD A,(a16)`, `PUSH` and `POP` in VRAM and OAM runs three frames. Every VRAM/OAM read and store is checked against STAT's mode on a lockstep reference Bus at that M-cycle (FF and no store when blocked), with blocked and allowed reads and writes in both regions; hidden storage matches afterwards. Instruction-budget pauses give identical CPU state and storage.
 

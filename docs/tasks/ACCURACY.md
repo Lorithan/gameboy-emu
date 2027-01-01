@@ -134,3 +134,22 @@ Everything is tested through `Bus` and `System` as they are, so the implementati
 - Not run against it: the twenty existing fixture scripts. The survey covers their Mooneye, Gambatte, SameSuite and dmg-acid2 ROMs; the scripts themselves run at review.
 
 **Expected after wiring:** 1,438 tests pass (1,428 today, 11 new, 1 removed) and 105 are ignored.
+
+## #128 result (2027-01-01)
+
+Implemented by the user and reviewed. One check remains before #128 closes: **the user plays Pokémon for a few minutes with sprites correct.**
+
+| Check | Result |
+| --- | --- |
+| Workspace tests, debug and release | 1,438 passed, none failed, 105 ignored, as predicted |
+| fmt, strict Clippy | Clean |
+| Fixture scripts | All 21 pass, including Mooneye's OAM DMA ROMs and the pinned homebrew |
+| New gate | 376 of 376; none of the 17 known failures passes yet |
+| Survey | 260 fixed, none worse; every ROM's result matches the throwaway version's |
+
+| Survey | Pass | Fail | Refused | Not read |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 1,241 | 1,086 | 1 | 38 |
+| After #128 | 1,501 | 826 | 1 | 38 |
+
+The deliberate breaks were run against the throwaway version, not repeated on this code.

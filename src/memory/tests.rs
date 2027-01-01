@@ -11,6 +11,7 @@ mod cartridge_bus;
 mod joypad;
 mod lcd_registers;
 mod oam_dma;
+mod oam_dma_conflicts;
 mod ppu;
 mod serial;
 mod timer_registers;
@@ -179,7 +180,7 @@ fn every_unimplemented_address_ignores_writes_without_corrupting_storage() {
     bus.write(0xC000, 0x35);
     bus.write(0xDFFF, 0x76);
     for address in 0u16..=u16::MAX {
-        if matches!(address, 0x0000..=0x7FFF | 0x8000..=0x9FFF | 0xC000..=0xFDFF | 0xFE00..=0xFE9F | 0xFF80..=0xFFFF | 0xFF00..=0xFF02 | 0xFF04..=0xFF07 | 0xFF0F | 0xFF10..=0xFF14 | 0xFF16..=0xFF1E | 0xFF20..=0xFF26 | 0xFF30..=0xFF3F | 0xFF40..=0xFF4B)
+        if matches!(address, 0x0000..=0x7FFF | 0x8000..=0x9FFF | 0xC000..=0xFDFF | 0xFE00..=0xFEFF | 0xFF80..=0xFFFF | 0xFF00..=0xFF02 | 0xFF04..=0xFF07 | 0xFF0F | 0xFF10..=0xFF14 | 0xFF16..=0xFF1E | 0xFF20..=0xFF26 | 0xFF30..=0xFF3F | 0xFF40..=0xFF4B)
         {
             continue;
         }
@@ -206,7 +207,8 @@ fn full_address_space_routes_to_expected_storage() {
     for address in 0u16..=u16::MAX {
         let expected = match address {
             0x0000..=0x7FFF => rom[usize::from(address)],
-            0x8000..=0x9FFF | 0xFE00..=0xFE9F => 0,
+            // FEA0-FEFF reads 00 while OAM is accessible (#128 decision 5).
+            0x8000..=0x9FFF | 0xFE00..=0xFEFF => 0,
             0xC000..=0xDFFF => expected_ram[usize::from(address - 0xC000)],
             0xE000..=0xFDFF => expected_ram[usize::from(address - 0xE000)],
             0xFF80..=0xFFFE => expected_hram[usize::from(address - 0xFF80)],

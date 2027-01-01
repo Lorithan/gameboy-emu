@@ -103,7 +103,7 @@ fn unusable_oam_tail_does_not_extend_or_alias_oam_storage() {
     for addr in 0xFEA0..=0xFEFF {
         for value in [0, 0x5A, 0xFF] {
             bus.write(addr, value);
-            assert_eq!(bus.read(addr), 0xFF); // Declared project fallback.
+            assert_eq!(bus.read(addr), 0x00); // OAM is accessible (#128 decision 5).
         }
     }
     for addr in 0u16..=u16::MAX {

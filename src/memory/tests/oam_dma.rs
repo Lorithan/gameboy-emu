@@ -4,7 +4,8 @@
 //! Each test treats `bus.write(0xFF46, ..)` as the CPU access of M0. Before
 //! the CPU access of Mk the test calls `advance_mcycle` k times, as System
 //! does. The expected values come from the independent models below, never
-//! from production routing.
+//! from production routing. Rule 7 (no bus conflicts) is superseded: see
+//! `oam_dma_conflicts`, which also checks that nothing else changes.
 
 use super::{Bus, Cartridge};
 
@@ -218,44 +219,5 @@ fn the_copy_ignores_ppu_mode_locks_with_the_lcd_on() {
         advance(&mut bus, 162);
         bus.write(0xFF40, 0x11);
         assert_eq!(oam(&bus), page(0x80), "start M{start} after enable");
-    }
-}
-
-#[test]
-fn no_bus_conflicts_and_no_other_state_changes_while_active() {
-    // Rules 7-8 (decision 1: no bus conflicts). With the LCD on and off,
-    // every address except OAM and FF46 reads as on a reference Bus that
-    // never started a transfer, at every M-cycle, while the CPU also writes
-    // WRAM, VRAM and HRAM. FEA0-FEFF keeps its fallback.
-    for lcdc in [0x11u8, 0x91] {
-        let mut bus = bus_lcd_off(0x5A);
-        let mut reference = bus_lcd_off(0x5A);
-        bus.write(0xFF40, lcdc);
-        reference.write(0xFF40, lcdc);
-        bus.write(0xFF46, 0xC0);
-        for k in 1..=170u32 {
-            bus.advance_mcycle();
-            reference.advance_mcycle();
-            let (addr, value) = match k % 3 {
-                0 => (0xC000 + k as u16, k as u8),
-                1 => (0x8000 + k as u16, !(k as u8)),
-                _ => (0xFF80 + (k as u16 % 0x7F), k as u8 ^ 0x55),
-            };
-            bus.write(addr, value);
-            reference.write(addr, value);
-            for probe in 0u16..=u16::MAX {
-                if (OAM..OAM + OAM_LEN).contains(&probe) || probe == 0xFF46 {
-                    continue;
-                }
-                assert_eq!(
-                    bus.read(probe),
-                    reference.read(probe),
-                    "LCDC {lcdc:02X}, M{k}, {probe:04X}"
-                );
-            }
-            assert_eq!(bus.pending_interrupts(), reference.pending_interrupts());
-        }
-        // LY/STAT are compared through FF44/FF41 above.
-        assert_eq!(bus.timer, reference.timer, "LCDC {lcdc:02X}");
     }
 }

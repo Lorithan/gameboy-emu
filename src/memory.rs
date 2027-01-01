@@ -51,6 +51,15 @@ impl DmaRunningTransfer {
     fn finished(&self) -> bool {
         self.next_index == 160
     }
+
+    fn current_source_addr(&self) -> u16 {
+        let addr = ((self.page as u16) << 8) | self.current_index() as u16;
+        if addr >= 0xE000 { addr - 0x2000 } else { addr }
+    }
+
+    fn current_index(&self) -> u8 {
+        self.next_index - 1
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +118,30 @@ impl OamDma {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BusType {
+    Vram,
+    External,
+}
+
+impl BusType {
+    fn of(addr: u16) -> Option<Self> {
+        match addr {
+            0x8000..0xA000 => Some(Self::Vram),
+            0x0000..0xFE00 => Some(Self::External),
+            _ => None,
+        }
+    }
+}
+
+fn dma_conflict_addr(cpu_addr: u16, dma_addr: u16) -> Option<u16> {
+    if BusType::of(cpu_addr).is_some() && BusType::of(cpu_addr) == BusType::of(dma_addr) {
+        Some(dma_addr)
+    } else {
+        None
+    }
+}
+
 pub struct Bus {
     cart: Cartridge,
     ram: [u8; 8 * 1024],
@@ -138,9 +171,16 @@ impl Bus {
         }
     }
 
-    pub fn read(&self, addr: u16) -> u8 {
+    pub fn read(&self, mut addr: u16) -> u8 {
         if self.dma.running_transfer.is_some() && matches!(addr, 0xFE00..=0xFE9F) {
             return 0xFF;
+        }
+
+        if let Some(dma) = self.dma.running_transfer {
+            let dma_addr = dma.current_source_addr();
+            if let Some(source) = dma_conflict_addr(addr, dma_addr) {
+                addr = source;
+            }
         }
 
         match addr {
@@ -173,6 +213,13 @@ impl Bus {
             0xFF4B => self.ppu.read_wx(),
             0xFFFF => self.interrupt_controller.read_enable(),
             0xFF80..=0xFFFE => self.hram[(addr - 0xFF80) as usize],
+            0xFEA0..0xFF00 => {
+                if self.dma.running_transfer.is_some() || self.ppu.oam_read_blocked() {
+                    0xFF
+                } else {
+                    0
+                }
+            }
             _ => 0xFF,
         }
     }
@@ -180,6 +227,22 @@ impl Bus {
     pub fn write(&mut self, addr: u16, value: u8) {
         if self.dma.running_transfer.is_some() && matches!(addr, 0xFE00..=0xFE9F) {
             return;
+        }
+
+        if let Some(dma) = self.dma.running_transfer {
+            let dma_addr = dma.current_source_addr();
+            if let Some(source) = dma_conflict_addr(addr, dma_addr) {
+                let index = dma.current_index();
+
+                let write_value = if source >= 0xC000 {
+                    self.read_for_dma(source) & value
+                } else {
+                    value
+                };
+
+                self.ppu.write_oam_dma(index as usize, write_value);
+                return;
+            }
         }
 
         match addr {
@@ -221,6 +284,10 @@ impl Bus {
             }
             0xFF46 => {
                 self.dma.register = value;
+                if let Some(transfer) = self.dma.running_transfer.as_mut() {
+                    transfer.page = value;
+                }
+
                 let pending = DmaPendingStart {
                     page: value,
                     cycles_left: 2,

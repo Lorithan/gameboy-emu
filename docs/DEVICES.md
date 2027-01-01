@@ -96,19 +96,24 @@ Write-raised requests set IF after the access, so the CPU samples them one step 
   The line-end window is dots 452-455 of lines 0-142. STAT still reports mode 2 at 76-79 and mode 0 at 452-455; the locks and the STAT mode are separate observers.
 - **Blocked:** reads return FF with no effect; writes are ignored. LY, STAT, IF and timing are unaffected.
 - **LCD off:** never blocked; disabling mid-Drawing unblocks the next access.
-- **FEA0-FEFF:** unchanged FF/ignored fallback in every mode. The DMG 00 read and the OAM corruption bug are deferred together.
+- **FEA0-FEFF:** reads 00 when OAM is readable, and FF when the PPU or an OAM DMA transfer blocks OAM ([#128](https://github.com/Lorithan/gameboy-emu/issues/128)). Writes are ignored. The OAM corruption bug is not modelled ([#78](https://github.com/Lorithan/gameboy-emu/issues/78)).
 
 Accesses see the position after their M-cycle's ticks. VBlank-line transitions, the ends of lines 143-153 and the line-153 window are not covered by the pinned ROMs and stay provisional. The renderer and OAM DMA read storage directly and bypass these locks (see below).
 
 ## OAM DMA
 
-[#80](https://github.com/Lorithan/gameboy-emu/issues/80) implements FF46 OAM DMA to the [agreed contract](tasks/OAM_DMA.md). Bus owns the state: the FF46 byte, an optional running transfer (source page, next index) and an optional pending start (source page, cycles left). The register starts at FF and reads back the last write at all times.
+[#80](https://github.com/Lorithan/gameboy-emu/issues/80) implements FF46 OAM DMA to the [agreed contract](tasks/OAM_DMA.md), and [#128](https://github.com/Lorithan/gameboy-emu/issues/128) adds bus conflicts ([decisions](tasks/ACCURACY.md#128-decisions-agreed-2027-01-01)). Bus owns the state: the FF46 byte, an optional running transfer (source page, next index) and an optional pending start (source page, cycles left). The register starts at FF and reads back the last write at all times.
 
 - **Timeline:** the FF46 write is M0. `advance_mcycle` steps DMA once per M-cycle, after the four PPU/timer ticks: the pending start first, then one byte. Byte 0 is copied in M2's advance and byte 159 in M161's; the transfer is active for the CPU accesses of M2-M161 and cleared in M162's advance.
-- **Restart:** a write while active only replaces the pending start; the old transfer keeps copying through M1 and is replaced at M2. A write before a start has begun replaces that pending start.
+- **Restart:** a write while active replaces the pending start and switches the running transfer to the new source page at once; that transfer keeps its index, copies through M1 and is replaced at M2. A write before a start has begun replaces that pending start.
 - **Source:** a Bus-only read maps E000 and above down by 0x2000, reads ROM, WRAM and VRAM storage directly (VRAM through Ppu's lock-free `read_vram_dma`), returns FF for A000-BFFF and other areas, and has no side effects.
 - **Destination:** Ppu's `write_oam_dma` writes OAM without the PPU-mode locks.
-- **CPU access:** while a transfer is active, CPU reads of FE00-FE9F return FF and writes are ignored, checked in Bus before the PPU's own locks. All other addresses behave normally: no bus conflicts are modelled.
+- **CPU access:** while a transfer is active, CPU reads of FE00-FE9F return FF and writes are ignored, checked in Bus before the PPU's own locks.
+- **Bus conflicts:** VRAM (8000-9FFF) is one bus, and everything else below FE00 is the other. While a transfer is active, a CPU access to the bus its source is on never reaches its target:
+  - a read, including an opcode fetch or a stack pop, returns the byte being copied in that M-cycle;
+  - a write changes that OAM byte instead. The CPU's value replaces it, or is ANDed with it when the source page is C0-FF. Mapper registers are covered too.
+
+  HRAM, I/O and IE never conflict.
 - **Independence:** runs with the LCD on or off and during HALT; does not advance during STOP; requests no interrupts.
 
 ## Frame output and background

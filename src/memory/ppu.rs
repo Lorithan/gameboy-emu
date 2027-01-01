@@ -282,7 +282,7 @@ impl Ppu {
         self.lcd_on() && self.timing.vram_write_blocked()
     }
 
-    fn oam_read_blocked(&self) -> bool {
+    pub(super) fn oam_read_blocked(&self) -> bool {
         self.lcd_on() && self.timing.oam_read_blocked()
     }
 

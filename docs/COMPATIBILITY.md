@@ -34,6 +34,7 @@ These suites gate every change. All of them pass.
 | --- | ---: | --- |
 | Mooneye Test Suite | 71 | CPU instructions and timing, interrupts, HALT, the timer, OAM DMA, PPU timing, serial, MBC1, MBC2, MBC5 |
 | Gambatte sound tests | 139 | Every DMG sound test with an exact expected result (3 more are marked inexact, `xout`) |
+| Gambatte OAM DMA tests | 376 | What the CPU reads and writes while OAM DMA is running (17 more are known failures) |
 | SameSuite | 2 | The APU tests that apply to the DMG |
 | dmg-acid2 | 1 | Rendering, matched pixel for pixel |
 | Mealybug Tearoom `mbc3_rtc`, rtc3test | 2 | The MBC3 real-time clock (all 23 rtc3test checks) |
@@ -100,7 +101,7 @@ shows the change from the next line instead.
   hardware shows it blank.
 - **The boot ROM is skipped.** Games start from the state the boot ROM
   leaves (the DMG-CPU A/B/C state), and the logo is not shown.
-- **The OAM corruption bug** and reads from FEA0-FEFF are not modelled
+- **The OAM corruption bug** is not modelled
   ([#78](https://github.com/Lorithan/gameboy-emu/issues/78)).
 - **Undefined instructions stop the game** with an error, where the
   hardware locks up ([#131](https://github.com/Lorithan/gameboy-emu/issues/131)).

@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Accuracy:** while OAM DMA is running, the CPU no longer sees normal
+  memory on the bus the transfer is using, as on hardware. FEA0-FEFF
+  reads 00 when sprite memory is accessible.
+
 ## [0.2.0] - 2026-12-31
 
 The menus, a game library and controls you can change in the window.

@@ -138,26 +138,32 @@ fn lcd_off_never_blocks_and_disabling_mid_drawing_unblocks_the_next_access() {
 }
 
 #[test]
-fn unusable_fea0_feff_keeps_its_fallback_in_every_mode() {
+fn fea0_to_feff_read_00_or_ff_with_the_oam_read_lock_and_ignore_writes() {
+    // #128 decision 5. An active OAM DMA also blocks it: `oam_dma_conflicts`.
     let mut bus = fresh_bus();
     for (index, addr) in (0xFE00u16..=0xFE9F).enumerate() {
         bus.write(addr, value(1, index));
     }
     let oam_before: Vec<u8> = (0xFE00u16..=0xFE9F).map(|addr| bus.read(addr)).collect();
     let mut modes = [false; 4];
+    let mut pos = Pos::SEED;
     for mcycle in 0..MCYCLES_PER_FRAME {
+        let expected = if pos.oam_read_blocked() { 0xFF } else { 0x00 };
         modes[usize::from(bus.read(0xFF41) & 0x03)] = true;
         for addr in 0xFEA0u16..=0xFEFF {
             bus.write(addr, value(mcycle, 0));
-            assert_eq!(bus.read(addr), 0xFF, "{addr:04X}, mcycle {mcycle}");
+            assert_eq!(bus.read(addr), expected, "{addr:04X}, mcycle {mcycle}");
         }
         bus.advance_mcycle();
+        for _ in 0..4 {
+            pos = pos.next();
+        }
     }
     assert_eq!(modes, [true; 4], "every mode visited");
     bus.write(0xFF40, 0x11);
     for addr in 0xFEA0u16..=0xFEFF {
         bus.write(addr, 0x12);
-        assert_eq!(bus.read(addr), 0xFF, "off, {addr:04X}");
+        assert_eq!(bus.read(addr), 0x00, "off, {addr:04X}");
     }
     let oam_after: Vec<u8> = (0xFE00u16..=0xFE9F).map(|addr| bus.read(addr)).collect();
     assert_eq!(oam_after, oam_before, "the tail does not alias OAM");
