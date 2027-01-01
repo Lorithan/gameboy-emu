@@ -96,3 +96,16 @@ pub fn read_digits(pixel: impl Fn(usize, usize) -> Shade, glyphs: &[[u8; 8]; 16]
     }
     digits
 }
+
+/// Gambatte's runner forces DMG mode, and a DMG ignores the CGB flag. The
+/// emulator refuses a Colour-only flag (C0), so clear it in memory and fix
+/// the header checksum, which nothing else in these ROMs reads.
+#[allow(dead_code)] // The sound gate shares this module and needs no change.
+pub fn clear_colour_only(rom: &mut [u8]) {
+    if rom[0x0143] & 0xC0 == 0xC0 {
+        rom[0x0143] = 0x80;
+        rom[0x014D] = rom[0x0134..0x014D]
+            .iter()
+            .fold(0u8, |sum, byte| sum.wrapping_sub(*byte).wrapping_sub(1));
+    }
+}

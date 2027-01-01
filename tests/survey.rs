@@ -36,7 +36,7 @@ use gameboy_emu::{
     video::{Frame, Shade},
 };
 use runner::{Limits, Outcome, PASS_SIGNATURE};
-use screen_roms::{Breakpoint, expected_digits, glyphs, read_digits};
+use screen_roms::{Breakpoint, clear_colour_only, expected_digits, glyphs, read_digits};
 
 const FRAME: u64 = 17_556;
 /// About 9.5 s of emulated time. The longest known run is Mooneye's MBC2
@@ -569,18 +569,6 @@ fn press_every_button(system: &mut System, started: Instant) -> Result<(), Verdi
         run_for(system, 6 * FRAME, started)?;
     }
     Ok(())
-}
-
-/// Gambatte's runner forces DMG mode, and a DMG ignores the CGB flag. The
-/// emulator refuses a Colour-only flag (C0), so clear it in memory and fix
-/// the header checksum, which nothing else in these ROMs reads.
-fn clear_colour_only(rom: &mut [u8]) {
-    if rom[0x0143] & 0xC0 == 0xC0 {
-        rom[0x0143] = 0x80;
-        rom[0x014D] = rom[0x0134..0x014D]
-            .iter()
-            .fold(0u8, |sum, byte| sum.wrapping_sub(*byte).wrapping_sub(1));
-    }
 }
 
 fn run_job(job: &Job) -> Verdict {

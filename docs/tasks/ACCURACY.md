@@ -45,7 +45,9 @@ Rough one- or two-line changes in scratch worktrees, each run against the whole 
 - **#129 sits under the PPU issues.** The later wake fixes all 45 hidden timer ROMs and 21 of #129's 37, but breaks ROMs that mostly wake on VBlank or LYC. Where in the M-cycle a request arrives probably matters; not yet proven.
 - **#130 mostly follows #126.** The earlier STAT interrupt fixes 10 of its 17 with the locks untouched.
 
-## #128 decisions (proposed 2027-01-01, not agreed)
+## #128 decisions (agreed 2027-01-01)
+
+**The user agreed all seven as proposed,** including the #78 split in decision 5.
 
 **What is wrong.** While a transfer runs, the DMA unit drives the address bus, so a CPU access to the same bus cannot reach its target. We let it through ([OAM_DMA.md](OAM_DMA.md) rule 7, a simplification agreed for M4). 277 ROMs fail: 255 of the survey's 257, and 22 hidden.
 
@@ -61,9 +63,9 @@ Gambatte and SameBoy agree on which accesses conflict and what a read returns. T
 2. **A conflicting read returns the byte DMA copies in that M-cycle.** This covers every CPU read, including opcode fetches and stack pops.
 3. **A conflicting write never reaches its target,** mapper registers included. It changes the OAM byte being copied instead: the CPU's value replaces it, or is ANDed with it when the source is WRAM (pages C0-FF).
 4. **A restart switches the source page at once.** When FF46 is written during a transfer, the old transfer still runs through M1, as now, but from the new page. One ROM (`srcchange0000_busyinc`) shows it; this is the least-evidenced decision.
-5. **FEA0-FEFF reads 00 when OAM is accessible, and FF when a transfer or the PPU blocks OAM.** Today it always reads FF. This is needed by 26 of the ROMs. **It changes an agreed decision:** [#78](https://github.com/Lorithan/gameboy-emu/issues/78) says this read and the OAM corruption bug should land together. Proposed: the read moves here, and the corruption bug stays in #78.
+5. **FEA0-FEFF reads 00 when OAM is accessible, and FF when a transfer or the PPU blocks OAM.** Today it always reads FF. This is needed by 26 of the ROMs. **It changes an earlier decision:** [#78](https://github.com/Lorithan/gameboy-emu/issues/78) had this read and the OAM corruption bug landing together. The read moves here, and the corruption bug stays in #78.
 6. **DMA during HALT moves to #129.** Two ROMs show the transfer pausing while the CPU is halted; today it runs on (OAM_DMA.md rule 8). Pausing it in the experiment came within two bytes of the right answer without passing. The rest depends on exactly when HALT starts and ends, which #129 settles.
-7. **Ownership (proposal).** `Bus` keeps the DMA state and decides conflicts, since it alone sees both the CPU's address and the source. The check costs nothing unless a transfer is active. `Ppu` needs no knowledge of DMA; it only has to let `Bus` ask whether OAM is blocked. DMA's own source read keeps its separate path.
+7. **Ownership.** `Bus` keeps the DMA state and decides conflicts, since it alone sees both the CPU's address and the source. The check costs nothing unless a transfer is active. `Ppu` needs no knowledge of DMA; it only has to let `Bus` ask whether OAM is blocked. DMA's own source read keeps its separate path.
 
 ### Expected result
 
@@ -85,3 +87,50 @@ Decisions 1-5 together, in the experiment: **260 of the 277 pass, and nothing in
 - **Existing gates** pass, including Mooneye's OAM DMA ROMs; so do the full test suite in debug and release, fmt and strict Clippy.
 - **Games:** the pinned homebrew passes, and the user plays Pokémon for a few minutes with sprites correct. Games start DMA from HRAM, so nothing should look different.
 - **Docs:** DEVICES.md, OAM_DMA.md and #78 match the new behaviour.
+
+## #128 test contract (proposed 2027-01-01)
+
+Everything is tested through `Bus` and `System` as they are, so the implementation needs no particular names or new public interface.
+
+**Timing, as in [OAM_DMA.md](OAM_DMA.md).** The FF46 write is M0. The transfer is active for the CPU accesses of M2 to M161, and the access at Mk conflicts with byte k-2.
+
+**New tests: 11**, in two files committed unwired.
+
+`src/memory/tests/oam_dma_conflicts.rs` (7), on a 64 KiB MBC1 cartridge with RAM:
+
+- reads: twelve source pages against fourteen CPU addresses at every M-cycle;
+- the bus edges, over the whole address space;
+- writes: each source against each RAM region at every M-cycle, checking OAM, the target and its neighbours;
+- mapper registers: bank switches and RAM disables are lost, except during a transfer from VRAM;
+- everything off the bus matches a `Bus` with no transfer, with the LCD on and off (this replaces the M4 test);
+- a restart: the last byte of the old transfer comes from the new page, and holds the new page's bus;
+- FEA0-FEFF: FF exactly from M2 to M161 with the LCD off, and writes ignored.
+
+`src/system/tests/oam_dma_conflicts.rs` (4):
+
+- ROM code executes the 160 copied bytes during a WRAM transfer;
+- ROM code is undisturbed during a VRAM transfer;
+- POP takes two consecutive copied bytes;
+- PUSH lands in OAM and leaves the stack alone.
+
+**Changes to existing tests:**
+
+- Applied now, since they also pass on today's core:
+  - the local `oam_dma_timing` program moves from ROM to HRAM, like the original, because its loop could no longer run from ROM;
+  - the LDH test over every offset skips FF46, because writing it starts a transfer under its own code.
+- Applied at wiring:
+  - `no_bus_conflicts_and_no_other_state_changes_while_active` is removed;
+  - four tests expect FEA0-FEFF to read 00 when OAM is accessible. One of them, in `ppu::access`, follows the OAM read lock at every M-cycle of a frame.
+
+**New gate:** `tests/scripts/run-gambatte-oamdma.ps1`, with `tests/fixtures/gambatte-oamdma.json` and `tests/oam_dma_roms.rs`. 376 ROMs must pass. The 17 known failures also run, and the output says when one starts to pass.
+
+**Not pinned:** what a CPU read of VRAM returns when it conflicts while the PPU also blocks VRAM. Gambatte gives the DMA byte and SameBoy gives FF, and no ROM here settles it. Either is accepted.
+
+**Checked against a throwaway implementation:**
+
+- On today's core, 9 of the 11 new tests and 3 of the amended ones fail. The other two new tests check what must not change.
+- With the throwaway version, the core suite passes (862, and 102 ignored), the gate passes 376 of 376, and the survey shows 260 fixed and none broken.
+- All 25 deliberate breaks fail at least two tests. They cover the bus map, the byte's index, the WRAM AND, writes that leak through, both ends of the transfer, restarts and the FEA0 rule.
+- Not run against it: the twenty existing fixture scripts. The survey covers their Mooneye, Gambatte, SameSuite and dmg-acid2 ROMs; the scripts themselves run at review.
+
+**Expected after wiring:** 1,438 tests pass (1,428 today, 11 new, 1 removed) and 105 are ignored.

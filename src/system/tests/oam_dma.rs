@@ -35,7 +35,8 @@ fn run_to(system: &mut System, pc: u16) {
     panic!("PC {pc:04X} never reached");
 }
 
-/// oam_dma_timing, run from ROM (allowed: no bus conflicts). Each round
+/// oam_dma_timing, run from HRAM as in the original: the transfer holds the
+/// bus ROM is on (#128). Each round
 /// starts a transfer and spins `DEC B / JR NZ` 40 times; round 1 then reads
 /// OAM at M161 (blocked, FF), round 2 adds a NOP and reads at M162 (data).
 const TIMING: [u8; 35] = [
@@ -61,12 +62,16 @@ const TIMING: [u8; 35] = [
     0x57, // LD D,A
     0x18, // JR -2 (offset below)
 ];
-const TIMING_END: u16 = 0x0122;
+const TIMING_END: u16 = 0xFFA2;
 
 fn timing_machine() -> System {
     let mut program = TIMING.to_vec();
     program.push(0xFE);
-    machine(&program)
+    let mut system = machine(&[0xC3, 0x80, 0xFF]); // JP FF80
+    for (offset, &byte) in program.iter().enumerate() {
+        system.memory.write(0xFF80 + offset as u16, byte);
+    }
+    system
 }
 
 #[test]

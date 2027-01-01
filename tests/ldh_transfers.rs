@@ -140,6 +140,11 @@ fn ldh_exact_traces_and_all_budget_resumes_match_each_form() {
 fn ldh_c_and_immediate_forms_agree_with_absolute_addressing_for_every_offset() {
     for immediate in [false, true] {
         for offset in 0u8..=255 {
+            if offset == 0x46 {
+                // Starts an OAM DMA, which takes the bus this code runs on
+                // (#128). FF46 has its own tests.
+                continue;
+            }
             for value in [0u8, 0x5A, 0xFF] {
                 let mut bytes = vec![
                     0x0E,
