@@ -1,0 +1,23 @@
+{
+    "purpose": "#131: Gambatte's undefined-opcode tests: after one, neither an interrupt nor the next instruction may run. All must pass. There is no ROM for DD.",
+    "source": "pokemon-speedrunning/gambatte-core at d819bad196942db6bc31fd4196b911584c415594, test/hwtests/undef_ops/*.asm. The binaries are the builds in c-sp/game-boy-test-roms v7.0: game-boy-test-roms-v7.0.zip, sha256 B9A9D7A1075AA35A3D07C07C34974048672D8520DCA9E07A50178F5860C3832C, entries gambatte/undef_ops/<file>, extracted to gambatte/undef_ops/<file>.",
+    "license": "GPL-2.0 (COPYING at the pinned commit). Used only as unmodified local fixtures; nothing from them is copied into this repository. The runner reads each ROM's own digit glyphs from 7A00 rather than holding any glyph data.",
+    "license_file": "gambatte/COPYING",
+    "license_url": "https://raw.githubusercontent.com/pokemon-speedrunning/gambatte-core/d819bad196942db6bc31fd4196b911584c415594/COPYING",
+    "license_git_blob_sha": "d511905c1647a1e311e8b20d5930a37a9c2531cd",
+    "license_sha256": "AB15FD526BD8DD18A9E77EBC139656BF4D33E97FC7238CD11BF60E2B9B8666C6",
+    "header": "32 KiB or more, CGB flag 80 or C0. A DMG ignores the flag, and the emulator refuses C0, so the test clears it to 80 in memory and corrects the header checksum; the hashes are of the unmodified files.",
+    "reporting": "As for the sound ROMs: hex digits at the top left of the screen after 16 frames, compared with the digits in the file name.",
+    "fixtures": [
+        { "file": "gambatte/undef_ops/undef_op_d3_dmg08_cgb04c_out01.gbc", "sha256": "6E1618241933298773471FB93666035EDE7B7D27B300688DF6992FE4CA3321E8" },
+        { "file": "gambatte/undef_ops/undef_op_db_dmg08_cgb04c_out01.gbc", "sha256": "F8241527A0BD42B09B817F4D02B03D50744E3CD438F8530CEB49A4D8BB14E681" },
+        { "file": "gambatte/undef_ops/undef_op_e3_dmg08_cgb04c_out01.gbc", "sha256": "2B1B2CB331A79EA0F3CA1D19340BE78109ACBD40BFA864F9F76C7CE8A9173FFE" },
+        { "file": "gambatte/undef_ops/undef_op_e4_dmg08_cgb04c_out01.gbc", "sha256": "3BBB3AE1333B2D7C3F5044762A95D1D160391E8F836C5231867760FD0B58515F" },
+        { "file": "gambatte/undef_ops/undef_op_eb_dmg08_cgb04c_out01.gbc", "sha256": "DF47626DD662451DFD822AF3AAA0C9A5E45B49F6100630989B0A1FD5E02AD996" },
+        { "file": "gambatte/undef_ops/undef_op_ec_dmg08_cgb04c_out01.gbc", "sha256": "D97F71C04D29A181AEACB4088EE335C76371ECD56BD4628A00CA2CBCB13B760D" },
+        { "file": "gambatte/undef_ops/undef_op_ed_dmg08_cgb04c_out01.gbc", "sha256": "BBEAABA91937CF8E30A63AED052DB920F92E599D5B291235F984145FF9E9F84B" },
+        { "file": "gambatte/undef_ops/undef_op_f4_dmg08_cgb04c_out01.gbc", "sha256": "60594C7BA7B96B6329C127CB5BE5ED0DD2FF727AF1D19581F1F3015ACD925AF7" },
+        { "file": "gambatte/undef_ops/undef_op_fc_dmg08_cgb04c_out01.gbc", "sha256": "DB9B4EFD93CBD07C467354D82A978BB108A75D9C06DF0A69F23A4BF82731C416" },
+        { "file": "gambatte/undef_ops/undef_op_fd_dmg08_cgb04c_out01.gbc", "sha256": "88DAF847A7754B19EA59DE2FD196054A2E468D32984B595B5AD14E2950513A92" }
+    ]
+}

@@ -154,7 +154,9 @@ Everything is tested through `Bus` and `System` as they are, so the implementati
 
 The deliberate breaks were run against the throwaway version, not repeated on this code.
 
-## #131 decisions (proposed 2027-01-01, not yet agreed)
+## #131 decisions (agreed 2027-01-01)
+
+**The user agreed all five as proposed,** including staying in the game (decision 5).
 
 **What is wrong.** Eleven opcodes are undefined: `D3 DB DD E3 E4 EB EC ED F4 FC FD`. On hardware they lock the CPU until power-off, while the rest of the machine runs on. Here they return a `CpuError`, and the frontend drops the game and goes back to the library.
 
@@ -178,3 +180,47 @@ The ten `undef_ops` ROMs pass and no other survey result changes. This is a pred
 - **The frontend's notice** appears once, checked by hand with one of the ten ROMs.
 - **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass.
 - **Docs:** CPU.md, OPCODE_COVERAGE.md and COMPATIBILITY.md match.
+
+## #131 test contract (proposed 2027-01-01, not yet agreed)
+
+**Interface.** The tests need two names:
+
+- `System::cpu_fault(&self) -> Option<CpuFault>`, public: decision 4, which the frontend also uses.
+- `CPU::fault(&self) -> Option<CpuFault>`, which it can call. `pub(crate)` is enough.
+
+`CpuError::UnsupportedOpcode` is gone. State names and the rest are free.
+
+**What a lock-up looks like.** The fetch is an ordinary read cycle with the outcome `InProgress`, and PC moves past the opcode as now. Every later cycle is `Idle` and `InProgress`. `step_instruction` returns `BudgetExhausted`.
+
+**New tests: 7**, committed unwired.
+
+`src/system/tests/lock_up.rs` (5):
+
+- all eleven opcodes: the fetch, 1,000 idle cycles with the registers fixed, and the fault reported from the fetch on;
+- HALT, STOP and ordinary code report no fault;
+- nothing wakes it: each interrupt with IME on, off and pending, then all of them, and buttons. IF is not acknowledged;
+- an interrupt taken before the fetch still runs its handler, and the lock-up follows;
+- every other device matches a twin that loops in HRAM, at every M-cycle for two frames: LCD, timer, sound, serial and an OAM DMA transfer.
+
+`frontends/sdl/src/session/tests/crash.rs` (2):
+
+- one error notice from the `Game` source that contains the opcode (`D3`) and the address (`0102`); later updates add none, and frames go on;
+- HALT and STOP give no notice. The notice's wording is free.
+
+**Changes to existing tests, in the wiring patch:**
+
+- Nineteen tests that expected the error, or named it, now expect the lock-up (13 rewritten, 6 edited in place). Two are removed, because they only described the error's own details.
+- **Six game harnesses and the audio renders now fail on a lock-up.** They used to notice a crash only because it was an error; without this, a crashed game would idle and could still pass.
+- The Mooneye runner ends at a lock-up and reports the opcode. The survey's wilbertpol reader uses it to find the closing `ED`.
+
+**New gate:** `tests/scripts/run-gambatte-undef-ops.ps1`, with `tests/fixtures/gambatte-undef-ops.json` and `tests/undefined_opcode_roms.rs`. All ten ROMs must pass. None covers `DD`; only the local tests do.
+
+**Checked against a throwaway implementation:**
+
+- The workspace passes 1,443 tests in debug, with fmt and strict Clippy clean.
+- The gate passes 10 of 10, and 0 of 10 on today's core.
+- The survey shows those 10 fixed and no result worse, including all 42 wilbertpol ROMs.
+- All 18 deliberate breaks fail at least one test. They cover waking, the reported opcode and address, PC, EI, IF, the clock, the devices and the notice.
+- The seven scripts whose harness changed pass. The other scripts, and the workspace in release, run at review.
+
+**Expected after wiring:** 1,443 tests pass (1,438 today, 7 new, 2 removed) and 106 are ignored.
