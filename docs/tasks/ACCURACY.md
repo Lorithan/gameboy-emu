@@ -264,7 +264,9 @@ A scratch version made the sampling point adjustable: after how many of an M-cyc
 - **DMA:** without its two extra M-cycles the pause copies two bytes too few; each of them supplies one.
 - **The one ROM that breaks,** `late_m0irq_retrigger_scx1_1`, needs mode 0 to start one clock later when SCX is 1. It passes when mode 3 gets longer with SCX, which is #125.
 
-## #129 decisions (proposed 2027-01-01, not yet agreed)
+## #129 decisions (agreed 2027-01-01)
+
+**The user agreed all five as proposed,** including taking decision 4 now although one ROM gets worse until #125.
 
 1. **While halted, the CPU sees some requests one M-cycle later:** those from the timer, the serial port, and STAT when mode 0 caused it. VBlank, the other STAT sources and the joypad wake it as now. Serial follows the timer by analogy, as it runs off the same counter; no ROM shows a difference either way.
 2. **Running code is unchanged.** It sees every request in the M-cycle it arrives, as now.
@@ -294,3 +296,65 @@ Two of #128's leftovers also stay: `late_halt_stat_2` (#125) and `busyint0002`, 
 - **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass.
 - **Games:** the pinned homebrew passes, and the user plays Pokémon for a few minutes. Most games wait in HALT every frame, so this reaches further than #128 or #131 did.
 - **Docs:** CPU.md, DEVICES.md and OAM_DMA.md match.
+
+## #129 test contract (proposed 2027-01-01, not yet agreed)
+
+**Interface.** The tests need no new names, so they also compile on today's core. One thing must stay: `Bus::advance_mcycle()` takes no arguments, as about 60 existing tests call it.
+
+**Timing, for a request in M-cycle r:**
+
+| CPU | VBlank, STAT from LYC, mode 1 or mode 2, joypad | Timer, serial, STAT from mode 0 |
+| --- | --- | --- |
+| Running | Seen in r | Seen in r |
+| Halted | Wakes in r | Wakes in r + 1 |
+
+- Waking means the next opcode's fetch with IME off, or the first of entry's five M-cycles with IME on.
+- IF shows the request in r in every case.
+- A request that arrives in HALT's own fetch counts as running code's.
+
+**OAM DMA.** With HALT fetched in Mh and the CPU waking in Mw, M(h+2) to M(w-1) copy nothing. The transfer ends that much later, and OAM stays blocked until then.
+
+**Acknowledging.** The same request is cleared if it arrives up to and including the M-cycle that completes the entry, and kept from the next one. Other requests are always kept. When IF drops the bit is free, at selection or at completion, as no program can look in between.
+
+**New tests: 14**, committed unwired.
+
+`src/system/tests/halt_timing.rs` (7):
+
+- eight request setups (VBlank; STAT from LYC and modes 0, 1 and 2; the timer at two speeds; serial), each after 1 to 4 NOPs, with IME on and compared with a NOP wait;
+- the same with IME off;
+- a timer request in every M-cycle around HALT's fetch;
+- VBlank and the timer in the same M-cycle: VBlank wakes the CPU at once;
+- mode 0 and mode 2 in turn, since they share STAT's bit;
+- a second request around the end of an entry, for the timer and for VBlank;
+- a different request in the same places is kept.
+
+`src/system/tests/halt_dma.rs` (7):
+
+- the pause for HALT in eight places and waking after 1 to 300 M-cycles, with the byte copied at each edge and the exact end;
+- a HALT at the transfer's end or after it, one that never wakes, and one that doesn't sleep;
+- waking by the timer (late) and by VBlank (at once);
+- two HALTs in one transfer.
+
+The joypad keeps its existing test. A locked-up CPU not pausing the transfer is covered by #131's.
+
+**Changes to existing tests, in the wiring patch:**
+
+- `a_transfer_continues_while_the_cpu_is_halted` is removed, as decision 3 replaces it.
+- The two HALT tests that compared the timer with NOPs now use VBlank, as Mooneye's own ROMs do.
+- The PPU interrupt test expects VBlank at once, and mode 0 one M-cycle later like the timer.
+- Seven interrupt entry and STOP tests accept IF dropping the bit at selection or at completion. One of them also expects the timer's second request to be cleared.
+- The PPU's interrupt test no longer names every field of `PpuEffects`, so one can be added.
+- The OAM DMA gate goes from 376 passing and 17 known failures to 379 and 14. `busyint0002` now names #126.
+
+**New gate:** `tests/scripts/run-halt-timing.ps1`, with `tests/fixtures/halt-timing.json` and `tests/halt_timing_roms.rs`. It pins 200 ROMs, and all must pass: every Gambatte `halt`, `irq_precedence` and `tima` ROM that passes with #129, three other Gambatte ROMs, two from GBMicrotest and one from wilbertpol's Mooneye fork. 70 of them fail today; the other 130 guard what already works.
+
+**Checked against a throwaway implementation:**
+
+- The workspace passes 1,456 tests in debug, with fmt and strict Clippy clean.
+- The new gate passes 200 of 200 and the OAM DMA gate 379 of 379.
+- The survey shows 73 fixed and 1 worse, the same ROMs as in the experiment.
+- All 18 deliberate breaks fail at least one local test. One got through at first and led to the mode 0 and mode 2 test.
+- On today's core, 11 of the 14 new tests fail, and so do 2 of the changed ones. The other 3 new ones hold before and after.
+- The other scripts, the games and the workspace in release run at review.
+
+**Expected after wiring:** 1,456 tests pass (1,443 today, 14 new, 1 removed) and 107 are ignored.
