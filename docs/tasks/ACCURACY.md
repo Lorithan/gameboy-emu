@@ -153,3 +153,28 @@ Everything is tested through `Bus` and `System` as they are, so the implementati
 | After #128 | 1,501 | 826 | 1 | 38 |
 
 The deliberate breaks were run against the throwaway version, not repeated on this code.
+
+## #131 decisions (proposed 2027-01-01, not yet agreed)
+
+**What is wrong.** Eleven opcodes are undefined: `D3 DB DD E3 E4 EB EC ED F4 FC FD`. On hardware they lock the CPU until power-off, while the rest of the machine runs on. Here they return a `CpuError`, and the frontend drops the game and goes back to the library.
+
+**Sources.** [Pan Docs](https://gbdev.io/pandocs/CPU_Instruction_Set.html) lists the eleven and says they hard-lock the CPU. Gambatte (`Memory::freeze`) and SameBoy (`ill`) both model it as a HALT that nothing can wake. Gambatte's ten `undef_ops` ROMs agree: with VBlank enabled, neither an interrupt nor the next instruction may run. There is no ROM for `DD`.
+
+1. **Lock up, permanently.** After fetching an undefined opcode the CPU idles for ever. No interrupt, pending request or button wakes it. The fetch itself stays as it is, so PC ends up after the opcode.
+2. **Everything else keeps running:** PPU, timer, APU, serial and any OAM DMA transfer. Machine cycles continue, and frames and sound are still produced.
+3. **It is no longer an error.** `step_machine_cycle` returns ordinary idle cycles, and `step_instruction` uses up its budget, as in HALT. `CpuError::UnsupportedOpcode` is removed.
+4. **`System` can report the lock-up:** the opcode and its address (today's `CpuFault`), or nothing. The frontend needs it for decision 5.
+5. **The frontend shows one notice and stays in the game,** for example "The game has crashed (undefined instruction D3 at 0160)". The last picture stays, sound goes on as the APU was left, and the player leaves through the menu. The alternative is to keep today's return to the library, which is less like hardware but makes the crash harder to miss.
+
+### Expected result
+
+The ten `undef_ops` ROMs pass and no other survey result changes. This is a prediction; the throwaway version at the contract stage will check it.
+
+### Done when
+
+- **Local tests** cover all eleven opcodes: no wake from any interrupt with IME on or off, PC and registers fixed, the other devices running exactly as during HALT, and the reported opcode and address. Existing tests that expect the error are updated.
+- **A new gate** pins the ten ROMs by SHA-256.
+- **The survey's wilbertpol reader** uses decision 4 to find the `ED` that ends each ROM. Its 42 results stay the same.
+- **The frontend's notice** appears once, checked by hand with one of the ten ROMs.
+- **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass.
+- **Docs:** CPU.md, OPCODE_COVERAGE.md and COMPATIBILITY.md match.
