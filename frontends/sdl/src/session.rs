@@ -344,8 +344,8 @@ impl Session {
                 self.notices.push(Notice::new_error(
                     NoticeSource::Game,
                     format!(
-                        "cpu fault at 0x{:04X}, illegal {}",
-                        fault.addr, fault.opcode
+                        "The game has crashed (illegal {} at 0x{:04X})",
+                        fault.opcode, fault.addr,
                     ),
                 ));
             }

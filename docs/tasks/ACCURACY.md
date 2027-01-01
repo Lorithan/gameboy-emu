@@ -227,7 +227,7 @@ The ten `undef_ops` ROMs pass and no other survey result changes. This is a pred
 
 ## #131 result (2027-01-01)
 
-Implemented by the user and reviewed. One check remains before #131 closes: **the notice, seen by hand** with one of the ten ROMs.
+**Done.** Implemented by the user and reviewed. The user saw the notice on 2027-01-01 with one of the ten ROMs, the last check.
 
 | Check | Result |
 | --- | --- |
