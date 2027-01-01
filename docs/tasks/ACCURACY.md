@@ -181,7 +181,7 @@ The ten `undef_ops` ROMs pass and no other survey result changes. This is a pred
 - **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass.
 - **Docs:** CPU.md, OPCODE_COVERAGE.md and COMPATIBILITY.md match.
 
-## #131 test contract (proposed 2027-01-01, not yet agreed)
+## #131 test contract (agreed 2027-01-01)
 
 **Interface.** The tests need two names:
 
