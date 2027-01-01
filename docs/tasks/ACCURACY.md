@@ -88,7 +88,7 @@ Decisions 1-5 together, in the experiment: **260 of the 277 pass, and nothing in
 - **Games:** the pinned homebrew passes, and the user plays Pokémon for a few minutes with sprites correct. Games start DMA from HRAM, so nothing should look different.
 - **Docs:** DEVICES.md, OAM_DMA.md and #78 match the new behaviour.
 
-## #128 test contract (proposed 2027-01-01)
+## #128 test contract (agreed 2027-01-01)
 
 Everything is tested through `Bus` and `System` as they are, so the implementation needs no particular names or new public interface.
 
