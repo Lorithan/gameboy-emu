@@ -1,5 +1,13 @@
 # Testing and ROM evidence
 
+## Undefined opcodes (#131)
+
+Contract and result: [M9](tasks/ACCURACY.md#131-result-2027-01-01). On 2027-01-01, `cargo test --workspace --all-features` passes **1,443, zero failed, 106 ignored** in debug and in release. fmt and workspace-wide strict Clippy pass, and so do all 22 fixture scripts.
+
+- **System tests (5),** `system::tests::lock_up`, and **session tests (2),** `session::tests::crash`: see the [contract](tasks/ACCURACY.md#131-test-contract-agreed-2027-01-01).
+- **Gate:** `run-gambatte-undef-ops.ps1` ([manifest](../tests/fixtures/gambatte-undef-ops.json)) checks ten ROMs by SHA-256, and all must pass. No ROM covers `DD`.
+- **Harnesses:** a lock-up is no longer an error, so the game tests, the audio renders and the Mooneye runner check `System::cpu_fault` and fail on one.
+
 ## OAM DMA bus conflicts (#128)
 
 Contract and result: [M9](tasks/ACCURACY.md#128-result-2027-01-01). On 2027-01-01, `cargo test --workspace --all-features` passes **1,438, zero failed, 105 ignored** in debug and in release. fmt and workspace-wide strict Clippy pass, and so do all 21 fixture scripts.

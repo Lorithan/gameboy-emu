@@ -3,7 +3,7 @@ use crate::response_support::expect_execute;
 use crate::response_support::response;
 
 use super::registers::{Register, Register16};
-use super::{CPU, CpuError, CpuFault, CycleAction, Destination, ExecutionState, Registers};
+use super::{CPU, CpuError, CycleAction, CycleOutcome, Destination, ExecutionState, Registers};
 
 mod absolute_a_transfers;
 mod absolute_jumps;
@@ -38,15 +38,6 @@ mod stop;
 mod store_sp_absolute;
 mod word_add;
 mod word_inc_dec;
-
-fn unsupported_fault(error: CpuError) -> CpuFault {
-    match error {
-        CpuError::UnsupportedOpcode(fault) => fault,
-        other => {
-            panic!("expected unsupported opcode, got {other:?}")
-        }
-    }
-}
 
 #[test]
 fn first_cycle_requests_the_current_program_counter() {
@@ -189,55 +180,47 @@ fn operand_completion_returns_to_opcode_fetch_even_when_pc_is_checked_separately
 }
 
 #[test]
-fn unsupported_fetch_records_original_address_and_consumes_one_byte() {
+fn undefined_fetch_records_original_address_and_consumes_one_byte() {
     let mut cpu = CPU::from_registers(Registers::dmg_post_boot(0));
     let mut expected = cpu.snapshot();
     expected.pc = 0x0101;
-    let fault = unsupported_fault(
+    assert!(cpu.fault().is_none());
+    assert_eq!(
         cpu.complete_cycle(response(
             cpu.request_cycle().map(expect_execute),
             Some(0xD3),
         ))
-        .map(instruction_complete)
-        .expect_err("opcode not implemented"),
+        .unwrap(),
+        CycleOutcome::InProgress
     );
+    let fault = cpu.fault().expect("locked up");
     assert_eq!(fault.opcode, super::OpcodeEncoding::Base(0xD3));
     assert_eq!(fault.addr, 0x0100);
     assert_eq!(cpu.snapshot(), expected);
 }
 
 #[test]
-fn unsupported_opcode_fault_is_sticky_for_requests_and_completions() {
+fn a_locked_cpu_requests_and_completes_idle_cycles_for_good() {
     let mut cpu = CPU::from_registers(Registers::dmg_post_boot(0));
-    let first = unsupported_fault(
-        cpu.complete_cycle(response(
-            cpu.request_cycle().map(expect_execute),
-            Some(0xD3),
-        ))
-        .map(instruction_complete)
-        .expect_err("opcode not implemented"),
-    );
-    let state_after_fault = cpu.snapshot();
-    for _ in 0..2 {
-        let requested = unsupported_fault(
-            cpu.request_cycle()
-                .map(expect_execute)
-                .expect_err("fault must stop further requests"),
-        );
+    cpu.complete_cycle(response(
+        cpu.request_cycle().map(expect_execute),
+        Some(0xD3),
+    ))
+    .unwrap();
+    let locked = cpu.snapshot();
+    for _ in 0..1_000 {
+        let request = cpu.request_cycle().map(expect_execute);
+        assert!(matches!(request, Ok(CycleAction::Idle)));
         assert_eq!(
-            (requested.opcode, requested.addr),
-            (first.opcode, first.addr)
+            cpu.complete_cycle(response(request, None)).unwrap(),
+            CycleOutcome::InProgress
         );
-        let completed = unsupported_fault(
-            cpu.complete_cycle(response(cpu.request_cycle().map(expect_execute), Some(0)))
-                .map(instruction_complete)
-                .expect_err("fault must stop further completions"),
-        );
+        let fault = cpu.fault().expect("still locked up");
         assert_eq!(
-            (completed.opcode, completed.addr),
-            (first.opcode, first.addr)
+            (fault.opcode, fault.addr),
+            (super::OpcodeEncoding::Base(0xD3), 0x0100)
         );
-        assert_eq!(cpu.snapshot(), state_after_fault);
+        assert_eq!(cpu.snapshot(), locked);
     }
 }
 
@@ -394,18 +377,16 @@ fn missing_operand_can_be_retried_without_consuming_or_skipping_data() {
 }
 
 #[test]
-fn unsupported_fetch_wraps_pc_and_retains_the_original_fault_address() {
+fn undefined_fetch_wraps_pc_and_retains_the_original_fault_address() {
     let mut registers = Registers::dmg_post_boot(0);
     registers.pc = 0xFFFF;
     let mut cpu = CPU::from_registers(registers);
-    let fault = unsupported_fault(
-        cpu.complete_cycle(response(
-            cpu.request_cycle().map(expect_execute),
-            Some(0xD3),
-        ))
-        .map(instruction_complete)
-        .expect_err("unsupported fetch"),
-    );
+    cpu.complete_cycle(response(
+        cpu.request_cycle().map(expect_execute),
+        Some(0xD3),
+    ))
+    .unwrap();
+    let fault = cpu.fault().expect("locked up");
     assert_eq!(
         (fault.opcode, fault.addr),
         (super::OpcodeEncoding::Base(0xD3), 0xFFFF)

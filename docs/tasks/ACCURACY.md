@@ -224,3 +224,22 @@ The ten `undef_ops` ROMs pass and no other survey result changes. This is a pred
 - The seven scripts whose harness changed pass. The other scripts, and the workspace in release, run at review.
 
 **Expected after wiring:** 1,443 tests pass (1,438 today, 7 new, 2 removed) and 106 are ignored.
+
+## #131 result (2027-01-01)
+
+Implemented by the user and reviewed. One check remains before #131 closes: **the notice, seen by hand** with one of the ten ROMs.
+
+| Check | Result |
+| --- | --- |
+| Workspace tests, debug and release | 1,443 passed, none failed, 106 ignored, as predicted |
+| fmt, strict Clippy | Clean |
+| Fixture scripts | All 22 pass |
+| New gate | 10 of 10 |
+| Survey | 10 fixed, none worse; every ROM's result matches the throwaway version's |
+
+| Survey | Pass | Fail | Refused | Not read |
+| --- | ---: | ---: | ---: | ---: |
+| After #128 | 1,501 | 826 | 1 | 38 |
+| After #131 | 1,511 | 816 | 1 | 38 |
+
+The deliberate breaks were run against the throwaway version, not repeated on this code.

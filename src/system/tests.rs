@@ -12,6 +12,7 @@ mod divider_oracle;
 mod halt;
 mod joypad;
 mod lcd_registers;
+mod lock_up;
 mod oam_dma;
 mod oam_dma_conflicts;
 mod ppu_access;
@@ -939,28 +940,6 @@ fn each_trace_counts_one_machine_cycle_not_the_whole_instruction() {
         assert_eq!(trace.record.tick_after, expected_elapsed);
         assert_eq!(system.elapsed_ticks(), expected_elapsed);
     }
-}
-
-#[test]
-fn failing_read_retains_its_byte_and_tick_span_in_the_error_trace() {
-    use super::SystemError;
-    use crate::cpu::{CpuError, CycleAction};
-
-    let mut system = program_system(&[0xD3]);
-    match system
-        .step_machine_cycle()
-        .map(expect_cycle)
-        .expect_err("unsupported opcode")
-    {
-        SystemError::CpuCompletionError(CpuError::UnsupportedOpcode(_), trace) => {
-            assert_eq!(trace.tick_before, 0);
-            assert_eq!(trace.tick_after, 4);
-            assert!(matches!(trace.action, CycleAction::Read { addr: 0x0100 }));
-            assert_eq!(trace.read_value, Some(0xD3));
-        }
-        other => panic!("wrong execution error: {other:?}"),
-    }
-    assert_eq!(system.elapsed_ticks(), 4);
 }
 
 #[test]

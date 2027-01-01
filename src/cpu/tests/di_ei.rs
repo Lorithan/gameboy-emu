@@ -245,27 +245,24 @@ fn delayed_enable_waits_for_whole_cb_instruction_for_every_encoding() {
 }
 
 #[test]
-fn unsupported_instruction_never_matures_delayed_enable() {
+fn undefined_instruction_never_matures_delayed_enable() {
     let mut cpu = pending_cpu();
-    assert!(matches!(
-        cpu.complete_cycle(response(
+    assert!(
+        !cpu.complete_cycle(response(
             cpu.request_cycle().map(expect_execute),
             Some(0xD3)
         ))
-        .map(instruction_complete),
-        Err(CpuError::UnsupportedOpcode(_))
-    ));
+        .map(instruction_complete)
+        .unwrap()
+    );
     let after = cpu.snapshot();
     for _ in 0..3 {
-        assert!(matches!(
-            cpu.request_cycle().map(expect_execute),
-            Err(CpuError::UnsupportedOpcode(_))
-        ));
-        assert!(matches!(
-            cpu.complete_cycle(response(cpu.request_cycle().map(expect_execute), Some(0)))
-                .map(instruction_complete),
-            Err(CpuError::UnsupportedOpcode(_))
-        ));
+        assert!(
+            !cpu.complete_cycle(response(cpu.request_cycle().map(expect_execute), None))
+                .map(instruction_complete)
+                .unwrap()
+        );
+        assert!(cpu.fault().is_some());
         assert_eq!(cpu.interrupt_state, InterruptState::Delayed);
         assert_eq!(cpu.snapshot(), after);
     }

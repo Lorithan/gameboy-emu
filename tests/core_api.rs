@@ -179,29 +179,21 @@ fn public_machine_steps_advance_one_cycle_at_a_time() {
 }
 
 #[test]
-fn unsupported_fetch_consumes_time_but_subsequent_faults_do_not() {
-    use gameboy_emu::cpu::CpuError;
-    use gameboy_emu::system::SystemError;
+fn a_frontend_can_see_that_the_cpu_has_locked_up_while_time_goes_on() {
+    use gameboy_emu::cpu::{CpuFault, OpcodeEncoding};
 
     let mut system = program_system(&[0x00, 0xD3]);
     system.step_machine_cycle().map(expect_cycle).expect("NOP");
-    assert!(matches!(
-        system.step_machine_cycle().map(expect_cycle),
-        Err(SystemError::CpuCompletionError(
-            CpuError::UnsupportedOpcode(_),
-            _
-        ))
-    ));
-    assert_eq!(system.elapsed_ticks(), 8);
-    assert_eq!(system.cpu_snapshot().pc, 0x0102);
-    let faulted = system.cpu_snapshot();
-    for _ in 0..3 {
-        assert!(matches!(
-            system.step_machine_cycle().map(expect_cycle),
-            Err(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-        ));
-        assert_eq!(system.elapsed_ticks(), 8);
-        assert_eq!(system.cpu_snapshot(), faulted);
+    assert!(system.cpu_fault().is_none());
+    for n in 1..=4 {
+        system
+            .step_machine_cycle()
+            .map(expect_cycle)
+            .expect("not an error");
+        let CpuFault { opcode, addr } = system.cpu_fault().expect("locked up");
+        assert_eq!((opcode, addr), (OpcodeEncoding::Base(0xD3), 0x0101));
+        assert_eq!(system.elapsed_ticks(), 4 + n * 4);
+        assert_eq!(system.cpu_snapshot().pc, 0x0102);
     }
 }
 

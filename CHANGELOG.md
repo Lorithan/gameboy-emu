@@ -11,6 +11,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Accuracy:** while OAM DMA is running, the CPU no longer sees normal
   memory on the bus the transfer is using, as on hardware. FEA0-FEFF
   reads 00 when sprite memory is accessible.
+- **Crashes:** a game that runs an undefined instruction now locks up, as
+  on hardware, with a notice. Before, it closed and returned to the
+  library.
 
 ## [0.2.0] - 2026-12-31
 

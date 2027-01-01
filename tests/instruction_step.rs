@@ -9,9 +9,8 @@ use gameboy_emu::cpu::CycleOutcome as InstructionCycleOutcome;
 use outcome_support::instruction_complete;
 
 use gameboy_emu::{
-    cpu::CpuError,
     memory::Cartridge,
-    system::{InstructionStep, System, SystemError},
+    system::{InstructionStep, System},
 };
 
 fn machine(program: &[u8]) -> System {
@@ -146,34 +145,14 @@ fn returned_counts_are_local_to_each_instruction_call() {
 }
 
 #[test]
-fn instruction_step_propagates_fault_trace_and_does_not_retry_a_faulted_cpu() {
+fn instruction_step_uses_up_its_budget_on_a_locked_cpu() {
     let mut system = machine(&[0xD3]);
-    match system
-        .step_instruction(100)
-        .expect_err("unsupported opcode")
-    {
-        SystemError::CpuCompletionError(CpuError::UnsupportedOpcode(_), trace) => {
-            assert_eq!((trace.tick_before, trace.tick_after), (0, 4));
-            assert_eq!(trace.read_value, Some(0xD3));
-        }
-        other => panic!("wrong error: {other:?}"),
-    }
-    let faulted = system.cpu_snapshot();
-    assert_eq!(faulted.pc, 0x0101);
-    assert_eq!(system.elapsed_ticks(), 4);
-    assert!(matches!(
-        system.step_instruction(100),
-        Err(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-    ));
-    assert_eq!(system.cpu_snapshot(), faulted);
-    assert_eq!(system.elapsed_ticks(), 4);
-    assert_exhausted(
-        system
-            .step_instruction(0)
-            .expect("zero budget makes no request"),
-        0,
-        0,
-    );
-    assert_eq!(system.cpu_snapshot(), faulted);
-    assert_eq!(system.elapsed_ticks(), 4);
+    assert_exhausted(system.step_instruction(100).unwrap(), 100, 400);
+    let locked = system.cpu_snapshot();
+    assert_eq!(locked.pc, 0x0101);
+    assert!(system.cpu_fault().is_some());
+    assert_exhausted(system.step_instruction(100).unwrap(), 100, 400);
+    assert_exhausted(system.step_instruction(0).unwrap(), 0, 0);
+    assert_eq!(system.cpu_snapshot(), locked);
+    assert_eq!(system.elapsed_ticks(), 800);
 }

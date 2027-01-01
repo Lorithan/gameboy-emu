@@ -143,6 +143,9 @@ fn render(relative: &str, script: &[Press]) -> Render {
                 Err(error) => panic!("{relative}: core error at frame {frame}: {error}"),
             }
         }
+        if let Some(fault) = system.cpu_fault() {
+            panic!("{relative}: the game crashed by frame {frame}: {fault}");
+        }
 
         native.clear();
         system.drain_audio_frames(&mut native);

@@ -13,7 +13,7 @@ The frontend will own System. System owns CPU and Bus; CPU owns registers, execu
 One DMG M-cycle is four base ticks. System::step_machine_cycle currently:
 
 1. Offers eligible pending interrupts for HALT wake and interrupt acceptance.
-2. Requests a CPU action. Stopped returns without advancing time/devices; a request fault also consumes no cycle.
+2. Requests a CPU action. Stopped returns without advancing time/devices. A CPU locked up by an undefined opcode requests Idle cycles, so time and devices go on.
 3. Adds four to monotonic elapsed_ticks and advances Bus devices four ticks.
 4. Offers fresh eligible interrupts before bus execution. If CPU accepts, refreshes the action from InterruptEntry without another device/time advance. Performs that read/write/idle and collects response samples; a replaced opcode fetch is represented by entry's first idle.
 5. Completes CPU execution, records the trace and applies acknowledgment/STOP-entry effects.
@@ -24,9 +24,9 @@ This is a coarse advance-before-access convention, not arbitrary subcycle/pin ac
 
 CycleRequest is Execute(CycleAction) or Stopped; actions are Read, Write or Idle. Idle is a real cycle. Stopped polling generates no trace and cannot be completed with a fake idle response.
 
-CycleResponse is Read with value, post-read eligible interrupt mask and selected JOYP wake level; WriteDone with IF-before-write and IE-after-write samples; or IdleDone. Public complete_cycle validates kind before effects. Wrong kinds preserve CPU state for retry; completing while stopped reports NoCycleRequested; sticky faults preserve metadata.
+CycleResponse is Read with value, post-read eligible interrupt mask and selected JOYP wake level; WriteDone with IF-before-write and IE-after-write samples; or IdleDone. Public complete_cycle validates kind before effects. Wrong kinds preserve CPU state for retry; completing while stopped reports NoCycleRequested; a locked-up CPU accepts only IdleDone and keeps its fault metadata.
 
-Private handlers return CycleTransition. The public wrapper applies state/completion/fault changes and shared delayed-EI policy. CycleOutcome distinguishes progress, instruction completion, interrupt selection/cancellation, entry completion/cancellation and actual StopEntered. System acknowledges only InterruptSelected and resets DIV only on StopEntered. [CPU details](CPU.md).
+Private handlers return CycleTransition. The public wrapper applies state/completion changes and shared delayed-EI policy. CycleOutcome distinguishes progress, instruction completion, interrupt selection/cancellation, entry completion/cancellation and actual StopEntered. System acknowledges only InterruptSelected and resets DIV only on StopEntered. [CPU details](CPU.md).
 
 ## Stepping and diagnostics
 

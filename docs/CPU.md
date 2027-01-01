@@ -6,7 +6,7 @@ Functional DMG core. [Architecture](CORE_ARCHITECTURE.md) defines protocol/owner
 
 Registers owns byte and BC/DE/HL/SP selectors, pairs and named flag operations. StackRegister describes BC/DE/HL/AF for PUSH/POP. F is private and its low nibble stays zero, including POP AF. CpuSnapshot is an owned observation.
 
-Decoding is pure: base TryFrom rejects eleven illegal bytes; all CB bytes decode infallibly. A validated fetch captures its original address, applies wrapping increment or HALT suppression, then handles decode success/failure. Illegal bytes return Faulted and the wrapper installs a sticky diagnostic fault. Rejected response kinds mutate nothing; faults do not mature delayed EI. Physical illegal-opcode lockup is not claimed.
+Decoding is pure: base TryFrom rejects eleven illegal bytes; all CB bytes decode infallibly. A validated fetch captures its original address, applies wrapping increment or HALT suppression, then handles decode success/failure. An illegal byte locks the CPU up for good, as on hardware ([#131](https://github.com/Lorithan/gameboy-emu/issues/131)): the fetch returns InProgress, the state becomes Faulted, and every later cycle is Idle. No interrupt or button wakes it, and the other devices run on. CPU::fault and System::cpu_fault report the opcode and its address. Rejected response kinds mutate nothing; a lock-up does not mature delayed EI.
 
 ## States and continuations
 

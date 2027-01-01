@@ -58,6 +58,9 @@ impl Run {
                     Err(error) => panic!("core error: {error}"),
                 }
             }
+            if let Some(fault) = self.system.cpu_fault() {
+                panic!("the game crashed: {fault}");
+            }
             if self.system.frames_completed() != published {
                 let pixels = self.system.frame().pixels();
                 if pixels.iter().any(|&shade| shade != pixels[0]) {

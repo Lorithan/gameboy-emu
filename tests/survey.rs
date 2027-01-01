@@ -30,9 +30,9 @@ use std::{
 };
 
 use gameboy_emu::{
-    cpu::{CpuError, CycleAction, OpcodeEncoding},
+    cpu::{CycleAction, OpcodeEncoding},
     memory::{Button, Cartridge},
-    system::{MachineStep, System, SystemError},
+    system::{MachineStep, System},
     video::{Frame, Shade},
 };
 use runner::{Limits, Outcome, PASS_SIGNATURE};
@@ -470,17 +470,7 @@ fn step(system: &mut System) -> Result<gameboy_emu::system::CycleTrace, Verdict>
     match system.step_machine_cycle() {
         Ok(MachineStep::Cycle(trace)) => Ok(trace),
         Ok(MachineStep::Stopped) => Err(Verdict::Fail("CPU stopped".into())),
-        Err(error) => Err(Verdict::Fail(fault(&error))),
-    }
-}
-
-fn fault(error: &SystemError) -> String {
-    match error {
-        SystemError::CpuRequestError(CpuError::UnsupportedOpcode(fault))
-        | SystemError::CpuCompletionError(CpuError::UnsupportedOpcode(fault), _) => {
-            format!("CPU fault {:02X?} at {:04X}", fault.opcode, fault.addr)
-        }
-        other => format!("{other}"),
+        Err(error) => Err(Verdict::Fail(format!("{error}"))),
     }
 }
 
@@ -602,7 +592,7 @@ fn run_job(job: &Job) -> Verdict {
                     Verdict::Timeout(format!("no report in {} M-cycles", report.mcycles))
                 }
                 Outcome::UnexpectedStop => Verdict::Fail("CPU stopped".into()),
-                Outcome::ExecutionError(error) => Verdict::Fail(fault(&error)),
+                Outcome::LockedUp(fault) => Verdict::Fail(format!("locked up: {fault}")),
             };
         }
         Check::Registers => {
@@ -615,23 +605,17 @@ fn run_job(job: &Job) -> Verdict {
                     result = Err(Verdict::Timeout("wall time".into()));
                     break;
                 }
-                match system.step_machine_cycle() {
-                    Ok(MachineStep::Cycle(_)) => {}
-                    Ok(MachineStep::Stopped) => {
-                        result = Err(Verdict::Fail("CPU stopped".into()));
-                        break;
-                    }
-                    Err(
-                        SystemError::CpuRequestError(CpuError::UnsupportedOpcode(fault))
-                        | SystemError::CpuCompletionError(CpuError::UnsupportedOpcode(fault), _),
-                    ) if fault.opcode == OpcodeEncoding::Base(0xED) => {
-                        result = Ok(registers_verdict(&system));
-                        break;
-                    }
-                    Err(error) => {
-                        result = Err(Verdict::Fail(fault(&error)));
-                        break;
-                    }
+                if let Err(verdict) = step(&mut system) {
+                    result = Err(verdict);
+                    break;
+                }
+                if let Some(fault) = system.cpu_fault() {
+                    result = if fault.opcode == OpcodeEncoding::Base(0xED) {
+                        Ok(registers_verdict(&system))
+                    } else {
+                        Err(Verdict::Fail(format!("locked up: {fault}")))
+                    };
+                    break;
                 }
             }
             result

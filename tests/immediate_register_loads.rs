@@ -9,9 +9,9 @@ use gameboy_emu::cpu::CycleOutcome as InstructionCycleOutcome;
 use outcome_support::instruction_complete;
 
 use gameboy_emu::{
-    cpu::{CpuError, CpuSnapshot, CycleAction},
+    cpu::{CpuSnapshot, CycleAction},
     memory::Cartridge,
-    system::{InstructionStep, System, SystemError},
+    system::{InstructionStep, System},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -154,22 +154,14 @@ fn all_register_loads_stop_at_their_operand_when_budget_is_larger() {
 }
 
 #[test]
-fn unrelated_opcodes_remain_unsupported() {
+fn unrelated_opcodes_remain_undefined() {
     for opcode in [0xD3, 0xDB] {
         let mut system = machine(opcode, 0x42);
-        assert!(matches!(
-            system.step_machine_cycle().map(expect_cycle),
-            Err(SystemError::CpuCompletionError(
-                CpuError::UnsupportedOpcode(_),
-                _
-            ))
-        ));
-        assert_eq!(system.cpu_snapshot().pc, 0x0101);
-        assert_eq!(system.elapsed_ticks(), 4);
-        assert!(matches!(
-            system.step_machine_cycle().map(expect_cycle),
-            Err(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-        ));
-        assert_eq!(system.elapsed_ticks(), 4);
+        for ticks in [4, 8] {
+            system.step_machine_cycle().map(expect_cycle).unwrap();
+            assert!(system.cpu_fault().is_some());
+            assert_eq!(system.cpu_snapshot().pc, 0x0101);
+            assert_eq!(system.elapsed_ticks(), ticks);
+        }
     }
 }

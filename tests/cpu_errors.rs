@@ -51,19 +51,6 @@ fn cpu_error_exposes_typed_causes_and_retains_the_original_details() {
     assert!(cause.source().is_none());
     assert!(!error.to_string().is_empty());
 
-    let fault = CpuFault {
-        opcode: OpcodeEncoding::Base(0xD3),
-        addr: 0xFFFF,
-    };
-    let error = CpuError::UnsupportedOpcode(fault);
-    let cause = Error::source(&error).expect("wrapped CPU fault must remain accessible");
-    let original = cause
-        .downcast_ref::<CpuFault>()
-        .expect("cause must preserve its concrete type");
-    assert_eq!(original.opcode, fault.opcode);
-    assert_eq!(original.addr, fault.addr);
-    assert!(cause.source().is_none());
-
     let error = CpuError::NoCycleRequested;
     let standard: &dyn Error = &error;
     assert!(standard.source().is_none());

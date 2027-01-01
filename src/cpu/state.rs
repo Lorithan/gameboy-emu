@@ -213,5 +213,4 @@ pub(super) enum CycleTransition {
     InterruptEntryCancelled,
     HaltFinished(HaltBehavior),
     StopFinished(StopBehavior),
-    Faulted(CpuFault),
 }

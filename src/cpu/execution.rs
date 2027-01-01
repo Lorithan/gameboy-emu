@@ -422,7 +422,9 @@ impl CPU {
             },
             ExecutionState::Halted => Ok(CycleTransition::Continue(ExecutionState::Halted)),
             ExecutionState::Stopped => Err(CpuError::NoCycleRequested),
-            ExecutionState::Faulted(err) => Err(CpuError::UnsupportedOpcode(err)),
+            ExecutionState::Faulted(err) => {
+                Ok(CycleTransition::Continue(ExecutionState::Faulted(err)))
+            }
         }
     }
 

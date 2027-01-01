@@ -1,8 +1,8 @@
 use crate::{
     audio::StereoFrame,
     cpu::{
-        CPU, CpuError, CpuSnapshot, CycleAction, CycleOutcome, CycleRequest, CycleResponse,
-        InterruptSample, Registers,
+        CPU, CpuError, CpuFault, CpuSnapshot, CycleAction, CycleOutcome, CycleRequest,
+        CycleResponse, InterruptSample, Registers,
     },
     memory::{Bus, Button, Cartridge},
     video::Frame,
@@ -278,5 +278,9 @@ impl System {
 
     pub fn advance_clock(&mut self, seconds: u64) {
         self.memory.advance_clock(seconds);
+    }
+
+    pub fn cpu_fault(&self) -> Option<CpuFault> {
+        self.cpu.fault()
     }
 }

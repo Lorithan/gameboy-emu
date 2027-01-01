@@ -133,6 +133,7 @@ pub struct Session {
     audio: Option<AudioSession>,
     notices: Vec<Notice>,
     rom_path: PathBuf,
+    faulted: bool,
 }
 
 impl Session {
@@ -197,6 +198,7 @@ impl Session {
             clock_sync,
             audio,
             rom_path: rom_path.to_path_buf(),
+            faulted: false,
         }
     }
 
@@ -333,6 +335,19 @@ impl Session {
                     }
                 }
                 self.frame_count += 1;
+            }
+
+            if !self.faulted
+                && let Some(fault) = self.system.cpu_fault()
+            {
+                self.faulted = true;
+                self.notices.push(Notice::new_error(
+                    NoticeSource::Game,
+                    format!(
+                        "cpu fault at 0x{:04X}, illegal {}",
+                        fault.addr, fault.opcode
+                    ),
+                ));
             }
 
             if let (Some((stream, gain)), Some(audio)) = (audio, self.audio.as_mut()) {

@@ -26,7 +26,7 @@ impl CPU {
                     opcode: OpcodeEncoding::Base(byte),
                     addr: op_addr,
                 };
-                return Ok(CycleTransition::Faulted(fault));
+                return Ok(CycleTransition::Continue(ExecutionState::Faulted(fault)));
             }
         };
 

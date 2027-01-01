@@ -79,6 +79,9 @@ fn run(system: &mut System, frames: u32) -> usize {
                 Err(error) => panic!("core error: {error}"),
             }
         }
+        if let Some(fault) = system.cpu_fault() {
+            panic!("the game crashed: {fault}");
+        }
         if system.frames_completed() != published {
             let pixels = system.frame().pixels();
             if pixels.iter().any(|&shade| shade != pixels[0]) {

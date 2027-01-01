@@ -1,6 +1,6 @@
-use super::super::{InstructionStep, MachineStep, System, SystemError};
+use super::super::{InstructionStep, MachineStep, System};
 use crate::{
-    cpu::{CpuError, CycleAction, CycleOutcome},
+    cpu::{CycleAction, CycleOutcome},
     memory::Cartridge,
     step_support::expect_cycle,
 };
@@ -217,7 +217,7 @@ fn divider_stop_entry_resets_once_then_no_cycle_polls_freeze_devices() {
 }
 
 #[test]
-fn divider_completion_error_advances_once_and_request_errors_preserve_time() {
+fn divider_keeps_counting_while_the_cpu_is_locked_up() {
     let mut bytes = vec![0; 13];
     bytes.push(0xD3);
     let mut s = machine(&bytes);
@@ -226,31 +226,20 @@ fn divider_completion_error_advances_once_and_request_errors_preserve_time() {
     }
     assert_eq!(s.elapsed_ticks(), 52);
     assert_eq!(s.memory.read(0xFF04), 0xAB);
-    match s.step_machine_cycle().unwrap_err() {
-        SystemError::CpuCompletionError(CpuError::UnsupportedOpcode(fault), record) => {
-            assert_eq!(fault.addr, 0x10D);
-            assert_eq!((record.tick_before, record.tick_after), (52, 56));
-            assert_eq!(record.action, CycleAction::Read { addr: 0x10D });
-        }
-        other => panic!("unexpected completion error {other:?}"),
-    }
+    let fetch = s.step_machine_cycle().map(expect_cycle).unwrap().record;
+    assert_eq!((fetch.tick_before, fetch.tick_after), (52, 56));
+    assert_eq!(fetch.action, CycleAction::Read { addr: 0x10D });
+    assert_eq!(s.cpu_fault().unwrap().addr, 0x10D);
     assert_eq!(s.memory.read(0xFF04), 0xAC);
-    let faulted = s.cpu_snapshot();
-    for _ in 0..3 {
-        assert!(matches!(
-            s.step_machine_cycle(),
-            Err(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-        ));
-        assert_eq!(s.elapsed_ticks(), 56);
-        assert_eq!(s.memory.read(0xFF04), 0xAC);
-        assert_eq!(s.cpu_snapshot(), faulted);
+    let locked = s.cpu_snapshot();
+    for n in 1..=640u64 {
+        s.step_machine_cycle().map(expect_cycle).unwrap();
+        assert_eq!(s.elapsed_ticks(), 56 + n * 4);
+        assert_eq!(
+            s.memory.read(0xFF04),
+            0xACu8.wrapping_add((n / 64) as u8),
+            "M-cycle {n}"
+        );
+        assert_eq!(s.cpu_snapshot(), locked);
     }
-    assert!(matches!(
-        s.step_instruction(0).unwrap(),
-        InstructionStep::BudgetExhausted {
-            mcycles: 0,
-            ticks: 0
-        }
-    ));
-    assert_eq!(s.elapsed_ticks(), 56);
 }

@@ -7,9 +7,9 @@ use std::{
 };
 
 use gameboy_emu::{
-    cpu::{CpuSnapshot, CycleAction},
+    cpu::{CpuFault, CpuSnapshot, CycleAction},
     memory::Cartridge,
-    system::{CycleTrace, MachineStep, System, SystemError},
+    system::{CycleTrace, MachineStep, System},
 };
 
 pub const PASS_SIGNATURE: [u8; 6] = [3, 5, 8, 13, 21, 34];
@@ -40,7 +40,7 @@ pub enum Outcome {
     MalformedReport,
     TimedOut(Timeout),
     UnexpectedStop,
-    ExecutionError(SystemError),
+    LockedUp(CpuFault),
 }
 
 #[derive(Debug)]
@@ -82,20 +82,17 @@ pub fn run(system: &mut System, fixture: impl Into<String>, limits: Limits) -> R
         }
         match system.step_machine_cycle() {
             Ok(MachineStep::Stopped) => break Outcome::UnexpectedStop,
-            Err(error) => {
-                // Completion errors consumed a real cycle. Its record remains
-                // in SystemError; request errors consume no time or cycle.
-                if matches!(error, SystemError::CpuCompletionError(..)) {
-                    mcycles += 1;
-                }
-                break Outcome::ExecutionError(error);
-            }
+            // A protocol bug in the core, never something a ROM can cause.
+            Err(error) => panic!("{fixture}: core error: {error}"),
             Ok(MachineStep::Cycle(trace)) => {
                 mcycles += 1;
                 if recent.len() == TRACE_CAPACITY {
                     recent.pop_front();
                 }
                 recent.push_back(trace);
+                if let Some(fault) = system.cpu_fault() {
+                    break Outcome::LockedUp(fault);
+                }
                 if let CycleAction::Write {
                     addr: 0xFF01,
                     value,

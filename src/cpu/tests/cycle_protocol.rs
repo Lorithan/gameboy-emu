@@ -5,7 +5,7 @@ use crate::cpu::{
 use crate::response_support::expect_execute;
 
 #[test]
-fn illegal_fetches_preserve_fetch_effects_fault_addresses_and_sticky_errors() {
+fn undefined_fetches_preserve_fetch_effects_and_lock_up_for_good() {
     for byte in [
         0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0xFD,
     ] {
@@ -31,20 +31,18 @@ fn illegal_fetches_preserve_fetch_effects_fault_addresses_and_sticky_errors() {
                     assert_eq!(format!("{cpu:?}"), before);
                     let mut expected = cpu.snapshot();
                     expected.pc = pc.wrapping_add(u16::from(!suppressed));
-                    let error = cpu
-                        .complete_cycle(CycleResponse::Read {
+                    assert_eq!(
+                        cpu.complete_cycle(CycleResponse::Read {
                             value: byte,
                             pending_interrupts: 0,
                             stop_wake_active: false,
                         })
-                        .unwrap_err();
-                    match error {
-                        CpuError::UnsupportedOpcode(fault) => {
-                            assert_eq!(fault.opcode, crate::cpu::OpcodeEncoding::Base(byte));
-                            assert_eq!(fault.addr, pc);
-                        }
-                        other => panic!("wrong illegal-opcode error: {other:?}"),
-                    }
+                        .unwrap(),
+                        CycleOutcome::InProgress
+                    );
+                    let fault = cpu.fault().expect("locked up");
+                    assert_eq!(fault.opcode, crate::cpu::OpcodeEncoding::Base(byte));
+                    assert_eq!(fault.addr, pc);
                     assert_eq!(
                         cpu.snapshot(),
                         expected,
@@ -61,18 +59,16 @@ fn illegal_fetches_preserve_fetch_effects_fault_addresses_and_sticky_errors() {
                     );
                     assert_eq!(
                         cpu.interrupt_state, ime,
-                        "a fault must not mature delayed EI"
+                        "a lock-up must not mature delayed EI"
                     );
-                    let faulted = format!("{cpu:?}");
-                    for response in responses() {
-                        match cpu.complete_cycle(response).unwrap_err() {
-                            CpuError::UnsupportedOpcode(fault) => {
-                                assert_eq!(fault.opcode, crate::cpu::OpcodeEncoding::Base(byte));
-                                assert_eq!(fault.addr, pc);
-                            }
-                            other => panic!("sticky fault was replaced: {other:?}"),
-                        }
-                        assert_eq!(format!("{cpu:?}"), faulted);
+                    let locked = format!("{cpu:?}");
+                    for _ in 0..3 {
+                        reject_wrong_kinds(&mut cpu);
+                        assert_eq!(
+                            cpu.complete_cycle(CycleResponse::IdleDone).unwrap(),
+                            CycleOutcome::InProgress
+                        );
+                        assert_eq!(format!("{cpu:?}"), locked);
                     }
                 }
             }
@@ -170,21 +166,13 @@ fn response_mismatches_preserve_every_instruction_phase_and_ime() {
                             finished = true;
                             break;
                         }
-                        Ok(CycleOutcome::InProgress) => {}
-                        Err(CpuError::UnsupportedOpcode(original)) => {
+                        Ok(CycleOutcome::InProgress) if cpu.fault().is_some() => {
                             assert!(!cb);
-                            for response in responses() {
-                                match cpu.complete_cycle(response).unwrap_err() {
-                                    CpuError::UnsupportedOpcode(fault) => {
-                                        assert_eq!(fault.opcode, original.opcode);
-                                        assert_eq!(fault.addr, original.addr);
-                                    }
-                                    other => panic!("fault was replaced: {other:?}"),
-                                }
-                            }
+                            reject_wrong_kinds(&mut cpu);
                             finished = true;
                             break;
                         }
+                        Ok(CycleOutcome::InProgress) => {}
                         other => panic!("unexpected completion {other:?}"),
                     }
                 }

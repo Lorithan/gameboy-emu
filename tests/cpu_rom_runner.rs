@@ -9,9 +9,9 @@ use std::{
 };
 
 use gameboy_emu::{
-    cpu::{CpuError, CycleAction, CycleOutcome, OpcodeEncoding},
+    cpu::{CycleAction, CycleOutcome, OpcodeEncoding},
     memory::Cartridge,
-    system::{MachineStep, System, SystemError},
+    system::{MachineStep, System},
 };
 use runner::{FAIL_SIGNATURE, Limits, Outcome, PASS_SIGNATURE, Timeout};
 
@@ -853,30 +853,20 @@ fn runner_terminates_stopped_execution_including_an_already_stopped_system() {
 }
 
 #[test]
-fn runner_preserves_cpu_errors_and_counts_completion_but_not_request_failures() {
+fn runner_ends_at_a_lock_up_with_the_opcode_and_its_address() {
     let mut s = system(&[0xD3]);
-    let report = runner::run(&mut s, "invalid opcode", limits(100));
+    let report = runner::run(&mut s, "undefined opcode", limits(100));
     match report.outcome {
-        Outcome::ExecutionError(SystemError::CpuCompletionError(
-            CpuError::UnsupportedOpcode(fault),
-            record,
-        )) => {
+        Outcome::LockedUp(fault) => {
             assert_eq!(fault.opcode, OpcodeEncoding::Base(0xD3));
             assert_eq!(fault.addr, 0x150);
-            assert_eq!(record.action, CycleAction::Read { addr: 0x150 });
-            assert_eq!((record.tick_before, record.tick_after), (16, 20));
         }
-        _ => panic!("missing completion diagnostics: {report:#?}"),
+        _ => panic!("missing lock-up diagnostics: {report:#?}"),
     }
     assert_eq!((report.mcycles, report.ticks), (5, 20));
-    assert_eq!(report.recent.len(), 4);
-    let report = runner::run(&mut s, "sticky fault", limits(100));
-    assert!(matches!(
-        report.outcome,
-        Outcome::ExecutionError(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-    ));
-    assert_eq!((report.mcycles, report.ticks), (0, 0));
-    assert!(report.recent.is_empty());
+    let record = report.recent.back().unwrap().record;
+    assert_eq!(record.action, CycleAction::Read { addr: 0x150 });
+    assert_eq!((record.tick_before, record.tick_after), (16, 20));
 }
 
 #[test]

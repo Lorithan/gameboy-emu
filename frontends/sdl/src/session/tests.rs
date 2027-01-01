@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use super::Stopwatch;
 
 mod clock;
+mod crash;
 mod notices;
 mod palette;
 

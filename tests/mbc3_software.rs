@@ -57,6 +57,9 @@ fn run(system: &mut System, frames: u32) {
                 Err(error) => panic!("core error: {error}"),
             }
         }
+        if let Some(fault) = system.cpu_fault() {
+            panic!("the game crashed: {fault}");
+        }
     }
 }
 

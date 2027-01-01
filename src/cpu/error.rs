@@ -34,7 +34,6 @@ impl Error for CpuFault {}
 
 #[derive(Debug, Clone, Copy)]
 pub enum CpuError {
-    UnsupportedOpcode(CpuFault),
     UnexpectedCycleResponse(UnexpectedCycleResponse),
     NoCycleRequested,
 }
@@ -42,9 +41,6 @@ pub enum CpuError {
 impl Display for CpuError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            CpuError::UnsupportedOpcode(_) => {
-                write!(f, "cannot execute CPU instruction")
-            }
             CpuError::UnexpectedCycleResponse(_) => write!(f, "cannot complete CPU cycle"),
             CpuError::NoCycleRequested => {
                 write!(f, "cannot complete a cycle while the CPU is stopped")
@@ -56,7 +52,6 @@ impl Display for CpuError {
 impl Error for CpuError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            CpuError::UnsupportedOpcode(cpu_fault) => Some(cpu_fault),
             CpuError::UnexpectedCycleResponse(unexpected_cycle_response) => {
                 Some(unexpected_cycle_response)
             }

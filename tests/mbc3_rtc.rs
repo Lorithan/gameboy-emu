@@ -135,6 +135,9 @@ impl Rtc3test {
             Ok(MachineStep::Stopped) => panic!("rtc3test stopped the CPU"),
             Err(error) => panic!("core error: {error}"),
         }
+        if let Some(fault) = self.system.cpu_fault() {
+            panic!("rtc3test crashed: {fault}");
+        }
         self.mcycles += 1;
     }
 

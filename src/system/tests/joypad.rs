@@ -1,6 +1,6 @@
-use super::super::{InstructionStep, System, SystemError};
+use super::super::{InstructionStep, System};
 use crate::{
-    cpu::{CpuError, CycleAction, CycleOutcome},
+    cpu::{CycleAction, CycleOutcome},
     memory::{Button, Cartridge},
     step_support::expect_cycle,
 };
@@ -52,7 +52,8 @@ fn state_case(case: u8) -> System {
         }
         7 => {
             let mut s = machine(&[0xD3]);
-            assert!(s.step_machine_cycle().is_err()); // Sticky fault.
+            let _ = s.step_machine_cycle().map(expect_cycle).unwrap();
+            assert!(s.cpu_fault().is_some()); // Locked up.
             s
         }
         8 => {
@@ -120,11 +121,10 @@ fn joypad_system_input_preserves_cpu_and_time_across_execution_states() {
             assert_eq!(trace.outcome, CycleOutcome::InstructionComplete);
             assert_eq!(s.elapsed_ticks(), ticks + 4);
         } else if case == 7 {
-            assert!(matches!(
-                s.step_machine_cycle(),
-                Err(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-            ));
-            assert_eq!(s.elapsed_ticks(), ticks);
+            let trace = s.step_machine_cycle().map(expect_cycle).unwrap();
+            assert_eq!(trace.record.action, CycleAction::Idle);
+            assert!(s.cpu_fault().is_some());
+            assert_eq!(s.elapsed_ticks(), ticks + 4);
         }
     }
 }

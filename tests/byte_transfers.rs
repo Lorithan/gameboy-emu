@@ -9,9 +9,9 @@ use gameboy_emu::cpu::CycleOutcome as InstructionCycleOutcome;
 use outcome_support::instruction_complete;
 
 use gameboy_emu::{
-    cpu::{CpuError, CpuSnapshot, CycleAction},
+    cpu::{CpuSnapshot, CycleAction},
     memory::Cartridge,
-    system::{InstructionStep, System, SystemError},
+    system::{InstructionStep, System},
 };
 
 const OPCODES: [[u8; 8]; 8] = [
@@ -240,29 +240,27 @@ fn mixed_transfers_can_change_hl_after_using_it_as_a_pointer() {
 }
 
 #[test]
-fn invalid_opcode_remains_a_sticky_fault_without_a_memory_transfer() {
+fn undefined_opcode_locks_up_without_a_memory_transfer() {
     let mut system = machine(0xD3, false);
     let before = system.cpu_snapshot();
     let start = system.elapsed_ticks();
-    let error = system
+    let fetch = system
         .step_machine_cycle()
         .map(expect_cycle)
-        .expect_err("invalid opcode must fault");
-    match error {
-        SystemError::CpuCompletionError(CpuError::UnsupportedOpcode(_), trace) => {
-            assert!(matches!(trace.action, CycleAction::Read { addr } if addr == before.pc));
-            assert_eq!(trace.read_value, Some(0xD3));
-            assert_eq!((trace.tick_before, trace.tick_after), (start, start + 4));
-        }
-        _ => panic!("expected unsupported opcode completion"),
-    }
+        .expect("the fetch is an ordinary cycle")
+        .record;
+    assert!(matches!(fetch.action, CycleAction::Read { addr } if addr == before.pc));
+    assert_eq!(fetch.read_value, Some(0xD3));
+    assert_eq!((fetch.tick_before, fetch.tick_after), (start, start + 4));
     let mut expected = before;
     expected.pc += 1;
     assert_eq!(system.cpu_snapshot(), expected);
-    assert!(matches!(
-        system.step_machine_cycle().map(expect_cycle),
-        Err(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-    ));
-    assert_eq!(system.elapsed_ticks(), start + 4);
+    let idle = system
+        .step_machine_cycle()
+        .map(expect_cycle)
+        .unwrap()
+        .record;
+    assert!(matches!(idle.action, CycleAction::Idle));
+    assert_eq!(system.elapsed_ticks(), start + 8);
     assert_eq!(system.cpu_snapshot(), expected);
 }

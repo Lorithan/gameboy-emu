@@ -1,8 +1,8 @@
-use super::super::{InstructionStep, System, SystemError};
+use super::super::{InstructionStep, System};
 use super::divider_oracle::clocked_byte;
 use crate::step_support::expect_cycle;
 use crate::{
-    cpu::{CpuError, CycleAction, CycleOutcome},
+    cpu::{CycleAction, CycleOutcome},
     memory::{Cartridge, Interrupt},
 };
 
@@ -499,26 +499,24 @@ fn pending_interrupts_wait_for_ei_follower_and_instruction_completion() {
 }
 
 #[test]
-fn interrupts_do_not_clear_sticky_faults_or_mutate_on_zero_budget() {
+fn interrupts_do_not_end_a_lock_up_and_zero_budget_changes_nothing() {
     let mut s = machine(&[0xD3]);
     assert!(matches!(
-        s.step_instruction(1),
-        Err(SystemError::CpuCompletionError(
-            CpuError::UnsupportedOpcode(_),
-            _
-        ))
+        s.step_instruction(1).unwrap(),
+        InstructionStep::BudgetExhausted {
+            mcycles: 1,
+            ticks: 4
+        }
     ));
     s.memory.write(0xFF0F, 31);
     s.memory.write(0xFFFF, 31);
     let before = s.cpu_snapshot();
-    for _ in 0..2 {
+    for n in 1..=2 {
         s.step_instruction(0).unwrap();
-        assert!(matches!(
-            s.step_machine_cycle().map(expect_cycle),
-            Err(SystemError::CpuRequestError(CpuError::UnsupportedOpcode(_)))
-        ));
+        s.step_machine_cycle().map(expect_cycle).unwrap();
+        assert!(s.cpu_fault().is_some());
         assert_eq!(s.cpu_snapshot(), before);
-        assert_eq!(s.elapsed_ticks(), 4);
+        assert_eq!(s.elapsed_ticks(), 4 + n * 4);
         assert_eq!(s.memory.read(0xFF0F), 0xFF);
     }
 }

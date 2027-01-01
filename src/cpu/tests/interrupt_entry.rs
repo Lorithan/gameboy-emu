@@ -47,7 +47,7 @@ fn interrupt_acceptance_masks_and_rejects_without_mutation() {
             assert_eq!(cpu.snapshot(), before);
         }
     }
-    // Reject while Enabled even in the middle of an instruction or a fault.
+    // Reject while Enabled even in the middle of an instruction or a lock-up.
     for opcode in [0x3E, 0xCB, 0xCD, 0xC5, 0xD3] {
         let mut cpu = CPU::from_registers(Registers::dmg_post_boot(0));
         let _ = cpu.complete_cycle(response(
@@ -64,7 +64,7 @@ fn interrupt_acceptance_masks_and_rejects_without_mutation() {
         if opcode == 0xD3 {
             assert!(matches!(
                 cpu.request_cycle().map(expect_execute),
-                Err(CpuError::UnsupportedOpcode(_))
+                Ok(CycleAction::Idle)
             ));
         }
     }

@@ -140,9 +140,9 @@ impl CPU {
             | ExecutionState::InterruptWait { .. }
             | ExecutionState::InterruptJump { .. }
             | ExecutionState::Halted
+            | ExecutionState::Faulted(_)
             | ExecutionState::Unary16 { .. } => Ok(CycleRequest::Execute(CycleAction::Idle)),
             ExecutionState::Stopped => Ok(CycleRequest::Stopped),
-            ExecutionState::Faulted(err) => Err(CpuError::UnsupportedOpcode(err)),
         }
     }
 
@@ -167,36 +167,36 @@ impl CPU {
         let outcome = match self.complete_cycle_inner(response)? {
             CycleTransition::Continue(next_state) => {
                 self.state = next_state;
-                Ok(CycleOutcome::InProgress)
+                CycleOutcome::InProgress
             }
             CycleTransition::InstructionFinished => {
                 self.state = ExecutionState::FetchOpcode {
                     skip_increment: false,
                 };
-                Ok(CycleOutcome::InstructionComplete)
+                CycleOutcome::InstructionComplete
             }
             CycleTransition::InterruptEntryFinished { interrupt } => {
                 self.state = ExecutionState::FetchOpcode {
                     skip_increment: false,
                 };
-                Ok(CycleOutcome::InterruptEntryComplete {
+                CycleOutcome::InterruptEntryComplete {
                     vector: interrupt.vector_address(),
-                })
+                }
             }
             CycleTransition::InterruptSelectionResolved { interrupt } => {
                 self.state = ExecutionState::InterruptJump { interrupt };
                 match interrupt {
                     InterruptSelection::Selected(interrupt) => {
-                        Ok(CycleOutcome::InterruptSelected { interrupt })
+                        CycleOutcome::InterruptSelected { interrupt }
                     }
-                    InterruptSelection::Cancelled => Ok(CycleOutcome::InterruptSelectionCancelled),
+                    InterruptSelection::Cancelled => CycleOutcome::InterruptSelectionCancelled,
                 }
             }
             CycleTransition::InterruptEntryCancelled => {
                 self.state = ExecutionState::FetchOpcode {
                     skip_increment: false,
                 };
-                Ok(CycleOutcome::InterruptEntryCancelled)
+                CycleOutcome::InterruptEntryCancelled
             }
             CycleTransition::HaltFinished(behavior) => {
                 match behavior {
@@ -209,7 +209,7 @@ impl CPU {
                         };
                     }
                 }
-                Ok(CycleOutcome::InstructionComplete)
+                CycleOutcome::InstructionComplete
             }
             CycleTransition::StopFinished(behavior) => match behavior {
                 StopBehavior::Stop { skip_padding } => {
@@ -217,25 +217,21 @@ impl CPU {
                         self.registers.increment_pc();
                     }
                     self.state = ExecutionState::Stopped;
-                    Ok(CycleOutcome::StopEntered)
+                    CycleOutcome::StopEntered
                 }
                 StopBehavior::Halt => {
                     self.registers.increment_pc();
                     self.state = ExecutionState::Halted;
-                    Ok(CycleOutcome::InstructionComplete)
+                    CycleOutcome::InstructionComplete
                 }
                 StopBehavior::Continue => {
                     self.state = ExecutionState::FetchOpcode {
                         skip_increment: false,
                     };
-                    Ok(CycleOutcome::InstructionComplete)
+                    CycleOutcome::InstructionComplete
                 }
             },
-            CycleTransition::Faulted(err) => {
-                self.state = ExecutionState::Faulted(err);
-                Err(CpuError::UnsupportedOpcode(err))
-            }
-        }?;
+        };
 
         if matches!(
             outcome,
@@ -290,6 +286,14 @@ impl CPU {
             self.state = ExecutionState::FetchOpcode {
                 skip_increment: false,
             };
+        }
+    }
+
+    pub(crate) fn fault(&self) -> Option<CpuFault> {
+        if let ExecutionState::Faulted(fault) = self.state {
+            Some(fault)
+        } else {
+            None
         }
     }
 }

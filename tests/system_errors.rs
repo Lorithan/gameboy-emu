@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use gameboy_emu::{
-    cpu::{CpuError, CpuFault, CycleAction, CycleKind, OpcodeEncoding, UnexpectedCycleResponse},
+    cpu::{CpuError, CycleAction, CycleKind, UnexpectedCycleResponse},
     system::{CycleRecord, SystemError},
 };
 
@@ -43,31 +43,6 @@ fn completion_message_reports_the_completion_tick_and_relevant_bus_action_detail
 }
 
 #[test]
-fn both_system_error_phases_expose_cpu_and_original_fault_sources() {
-    let fault = CpuFault {
-        opcode: OpcodeEncoding::Base(0xD3),
-        addr: 0xFFFF,
-    };
-    let cpu = CpuError::UnsupportedOpcode(fault);
-    for error in [
-        SystemError::CpuRequestError(cpu),
-        SystemError::CpuCompletionError(cpu, record()),
-    ] {
-        let standard: &dyn Error = &error;
-        assert!(!standard.to_string().is_empty());
-        let cpu = standard
-            .source()
-            .expect("system error must retain CPU cause");
-        assert!(cpu.downcast_ref::<CpuError>().is_some());
-        let cause = cpu.source().expect("CPU cause must retain original fault");
-        let original = cause.downcast_ref::<CpuFault>().unwrap();
-        assert_eq!(original.opcode, fault.opcode);
-        assert_eq!(original.addr, fault.addr);
-        assert!(cause.source().is_none());
-    }
-}
-
-#[test]
 fn system_source_chains_preserve_protocol_details_and_stop_at_leaf_cpu_errors() {
     let protocol = UnexpectedCycleResponse {
         expected: CycleKind::Write,
@@ -89,7 +64,6 @@ fn system_source_chains_preserve_protocol_details_and_stop_at_leaf_cpu_errors() 
                     assert!(cause.source().is_none());
                 }
                 CpuError::NoCycleRequested => assert!(inner.source().is_none()),
-                _ => unreachable!("only the two explicitly constructed cases are used"),
             }
         }
     }
