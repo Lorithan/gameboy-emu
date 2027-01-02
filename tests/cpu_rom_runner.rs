@@ -10,7 +10,7 @@ use std::{
 
 use gameboy_emu::{
     cpu::{CycleAction, CycleOutcome, OpcodeEncoding},
-    memory::Cartridge,
+    memory::{Cartridge, Interrupt},
     system::{MachineStep, System},
 };
 use runner::{FAIL_SIGNATURE, Limits, Outcome, PASS_SIGNATURE, Timeout};
@@ -662,7 +662,9 @@ fn diagnose_rapid_toggle_handler(path: &std::path::Path) {
         recent.push_back((before, trace, system.cpu_snapshot()));
         if matches!(
             trace.outcome,
-            CycleOutcome::InterruptEntryComplete { vector: 0x50 }
+            CycleOutcome::InterruptEntryComplete {
+                interrupt: Interrupt::Timer,
+            }
         ) {
             eprintln!(
                 "rapid_toggle handler entry: {:?}, ticks {}",

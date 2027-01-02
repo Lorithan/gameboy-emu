@@ -179,9 +179,7 @@ impl CPU {
                 self.state = ExecutionState::FetchOpcode {
                     skip_increment: false,
                 };
-                CycleOutcome::InterruptEntryComplete {
-                    vector: interrupt.vector_address(),
-                }
+                CycleOutcome::InterruptEntryComplete { interrupt }
             }
             CycleTransition::InterruptSelectionResolved { interrupt } => {
                 self.state = ExecutionState::InterruptJump { interrupt };
@@ -295,5 +293,9 @@ impl CPU {
         } else {
             None
         }
+    }
+
+    pub(crate) fn is_halted(&self) -> bool {
+        matches!(self.state, ExecutionState::Halted)
     }
 }

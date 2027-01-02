@@ -114,7 +114,8 @@ Accesses see the position after their M-cycle's ticks. VBlank-line transitions, 
   - a write changes that OAM byte instead. The CPU's value replaces it, or is ANDed with it when the source page is C0-FF. Mapper registers are covered too.
 
   HRAM, I/O and IE never conflict.
-- **Independence:** runs with the LCD on or off and during HALT; does not advance during STOP; requests no interrupts.
+- **Independence:** runs with the LCD on or off; does not advance during STOP; requests no interrupts.
+- **HALT** pauses the copy, except in HALT's first M-cycle and in the one that wakes the CPU ([#129](tasks/ACCURACY.md#129-decisions-agreed-2027-01-01)). OAM stays blocked. System sets the pause and resumes the copy on waking, before the CPU's own access. A CPU locked up by an undefined opcode doesn't pause it.
 
 ## Frame output and background
 
@@ -128,7 +129,7 @@ Accesses see the position after their M-cycle's ticks. VBlank-line transitions, 
 
 ## Interrupt registers
 
-Bus owns the controller. Internal IF starts 01 (reads E1); IE starts 00. IF upper bits read one; IE upper bits retain writes but eligibility is `IF & IE & 0x1F`. Requests set one bit; acknowledgments clear one bit; reads/pending queries are pure. Priority is VBlank, LCD STAT, Timer, Serial, Joypad, with vectors 0040/0048/0050/0058/0060. [CPU entry/IME](CPU.md#ime-and-interrupt-entry) remains separate.
+Bus owns the controller. Internal IF starts 01 (reads E1); IE starts 00. IF upper bits read one; IE upper bits retain writes but eligibility is `IF & IE & 0x1F`. Requests set one bit; acknowledgments clear one bit; reads/pending queries are pure. The controller also marks the requests that came late in the current M-cycle (Timer, serial, STAT from mode 0, which `PpuEffects::by_hblank` reports); `pending_while_halted` leaves them out, and the marks are cleared as the next M-cycle starts. Priority is VBlank, LCD STAT, Timer, Serial, Joypad, with vectors 0040/0048/0050/0058/0060. [CPU entry/IME](CPU.md#ime-and-interrupt-entry) remains separate.
 
 ## Divider phase
 

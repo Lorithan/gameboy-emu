@@ -384,7 +384,10 @@
         { "file": "gambatte/oamdma/oamdma_srcFF00_busyreadC000_dmg08_out1_cgb_xoutblank.gbc", "sha256": "58CBF0989B7FE6CCF3388C973773279FA45BBFA9D3FB15FA6C9E31380571467A" },
         { "file": "gambatte/oamdma/oamdma_srcFF00_busyreadFF4B_dmg08_cgb04c_out3.gbc", "sha256": "11EB5ACEAF3FD5E66727CBDABF6B7712F7640D239B11B83652F682F07E5EA52C" },
         { "file": "gambatte/oamdma/oamdma_srcFF00_readFE00_dmg08_out1_cgb04c_out0.gbc", "sha256": "7847360AB6FA33EED4CCD2C7428BB706115805A6D61E3ECD32DE73D94C1BF428" },
-        { "file": "gambatte/oamdma/oamdma_srcFF00_readFE45_dmg08_out1_cgb04c_out0.gbc", "sha256": "F82031745E039BAA1A65EBC008940B7066D3252D7B3739F88840BF7B96BDC99F" }
+        { "file": "gambatte/oamdma/oamdma_srcFF00_readFE45_dmg08_out1_cgb04c_out0.gbc", "sha256": "F82031745E039BAA1A65EBC008940B7066D3252D7B3739F88840BF7B96BDC99F" },
+        { "file": "gambatte/oamdma/oamdma_late_halt_stat_1_dmg08_cgb04c_out0.gbc", "sha256": "788162BE60CF1728294FE0403E7A9C659176E3BE0C65A0475D67A7237966323B" },
+        { "file": "gambatte/oamdma/oamdmasrc80_halt_lycirq_read8000_dmg08_cgb04c_out81.gbc", "sha256": "DB54DF9A6995329E7AC8C339C4BCD5BD88077346CD7A0CCD284F195B85C9ECF1" },
+        { "file": "gambatte/oamdma/oamdmasrc80_halt_m2irq_read8000_dmg08_cgb04c_out81.gbc", "sha256": "2348C5D80E326B4FF362871662E878F3DC6B69D0225DA5FF5B964163EFA77990" }
     ],
     "known_failures": [
         { "file": "gambatte/oamdma/late_sp00x_2_dmg08_cgb04c_out3.gbc", "sha256": "70339AFCF8DFDAD38C3C95B8DE65586AEA63102C3BBF8CF70496461AEEF8DD13", "reason": "#125: sprites lengthen mode 3" },
@@ -395,14 +398,11 @@
         { "file": "gambatte/oamdma/late_sp02y_1_dmg08_cgb04c_out3.gbc", "sha256": "5F209CE627338BC30148E1F366FCC2933B04AB2312923244711BC98C14C55E26", "reason": "#125: sprites lengthen mode 3" },
         { "file": "gambatte/oamdma/late_sp39x_2_dmg08_cgb04c_out3.gbc", "sha256": "DF163BB816D5F0BDB7AE11000BF716E77147348FBDF8EF08BFA806232CE3B412", "reason": "#125: sprites lengthen mode 3" },
         { "file": "gambatte/oamdma/late_sp39y_1_dmg08_cgb04c_out3.gbc", "sha256": "7FB6B6B8C8066EE2BB54AF147FC107D856E460C54BC395420C6236E50743C141", "reason": "#125: sprites lengthen mode 3" },
-        { "file": "gambatte/oamdma/oamdma_late_halt_stat_1_dmg08_cgb04c_out0.gbc", "sha256": "788162BE60CF1728294FE0403E7A9C659176E3BE0C65A0475D67A7237966323B", "reason": "#129: HALT wake timing" },
         { "file": "gambatte/oamdma/oamdma_late_halt_stat_2_dmg08_cgb04c_out3.gbc", "sha256": "664FF581933BFA28685A35419121872E9B2F1E5D3A3571DB98D359F94BAAA796", "reason": "#125: mode 3 length" },
-        { "file": "gambatte/oamdma/oamdma_src0000_busyint0002_dmg08_cgb04c_outFF941234.gbc", "sha256": "E06CF0E53D98F55F7C3B3F210663056197EF17363C77E8B6A18A4775F2E8F818", "reason": "#129 suspected: an interrupt during a transfer" },
+        { "file": "gambatte/oamdma/oamdma_src0000_busyint0002_dmg08_cgb04c_outFF941234.gbc", "sha256": "E06CF0E53D98F55F7C3B3F210663056197EF17363C77E8B6A18A4775F2E8F818", "reason": "#126: an interrupt during a transfer, cause unknown" },
         { "file": "gambatte/oamdma/oamdma_srcFE00_busyread0000_dmg08_cgb04c_out0.gbc", "sha256": "3A8B5F66AD282277181314E0F2ED142F7B4764E5AD6A234F3201E11C56870777", "reason": "Out of scope: needs FF at DE00 at power-on" },
         { "file": "gambatte/oamdma/oamdma_srcFE00_busyreadA000_dmg08_cgb04c_out0.gbc", "sha256": "079C8471F2D36616EE347144DC1A6A3BAD44CA1C0C589AB6B2271196C695C3C6", "reason": "Out of scope: needs FF at DE00 at power-on" },
         { "file": "gambatte/oamdma/oamdma_srcFE00_busyreadC000_dmg08_out0_cgb_xoutblank.gbc", "sha256": "C6FA8BAF0E69145CE39ABE455C400DFB7E4E128BFC4617750F4C9ADBE365B9B2", "reason": "Out of scope: needs FF at DE00 at power-on" },
-        { "file": "gambatte/oamdma/oamdma_srcFE00_readFE00_dmg08_cgb04c_out0.gbc", "sha256": "D8AE8D07F1FE90891B5271597BDEDA2A33D9B05E02145351E825754C11B998B5", "reason": "Out of scope: needs FF at DE00 at power-on" },
-        { "file": "gambatte/oamdma/oamdmasrc80_halt_lycirq_read8000_dmg08_cgb04c_out81.gbc", "sha256": "DB54DF9A6995329E7AC8C339C4BCD5BD88077346CD7A0CCD284F195B85C9ECF1", "reason": "#129: DMA pauses during HALT (decision 6)" },
-        { "file": "gambatte/oamdma/oamdmasrc80_halt_m2irq_read8000_dmg08_cgb04c_out81.gbc", "sha256": "2348C5D80E326B4FF362871662E878F3DC6B69D0225DA5FF5B964163EFA77990", "reason": "#129: DMA pauses during HALT (decision 6)" }
+        { "file": "gambatte/oamdma/oamdma_srcFE00_readFE00_dmg08_cgb04c_out0.gbc", "sha256": "D8AE8D07F1FE90891B5271597BDEDA2A33D9B05E02145351E825754C11B998B5", "reason": "Out of scope: needs FF at DE00 at power-on" }
     ]
 }

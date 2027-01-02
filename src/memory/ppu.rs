@@ -14,6 +14,8 @@ mod tests;
 pub(super) struct PpuEffects {
     pub(super) vblank: bool,
     pub(super) lcd_stat: bool,
+    /// Whether entering mode 0 raised `lcd_stat`.
+    pub(super) by_hblank: bool,
 }
 
 #[derive(Debug)]
@@ -116,6 +118,7 @@ impl Ppu {
             PpuEffects {
                 vblank: false,
                 lcd_stat,
+                by_hblank: false,
             }
         } else {
             PpuEffects::default()
@@ -205,6 +208,7 @@ impl Ppu {
             let effect = PpuEffects {
                 vblank: false,
                 lcd_stat,
+                by_hblank: false,
             };
 
             self.lcd_registers.write_stat(value);
@@ -264,7 +268,11 @@ impl Ppu {
                 .line_level(self.timing.mode(), vblank);
             let lcd_stat = self.lcd_registers.lcd_stat.update_line(level);
 
-            return PpuEffects { vblank, lcd_stat };
+            return PpuEffects {
+                vblank,
+                lcd_stat,
+                by_hblank: lcd_stat && self.timing.just_entered_hblank(),
+            };
         }
 
         PpuEffects::default()

@@ -7,10 +7,7 @@ use super::{
     advance, fresh_bus,
     model::{DOTS_PER_FRAME, DOTS_PER_LINE, MCYCLES_PER_FRAME, Pos, SEED_DOT},
 };
-use crate::memory::{
-    Bus,
-    ppu::{Ppu, PpuEffects},
-};
+use crate::memory::{Bus, ppu::Ppu};
 
 /// Ticks from the seed to physical line 144 / dot 0.
 const SEED_TO_VBLANK: u32 = DOTS_PER_FRAME - SEED_DOT + 144 * DOTS_PER_LINE;
@@ -57,15 +54,13 @@ fn tick_effects_match_the_line_model_for_every_select_and_lyc() {
                 for tick in 1..=2 * DOTS_PER_FRAME {
                     pos = pos.next();
                     let level = pos.line_level(selects, lyc);
-                    let expected = PpuEffects {
-                        vblank: pos.pulse(),
-                        lcd_stat: !stored && level,
-                    };
+                    let lcd_stat = !stored && level;
                     stored = level;
-                    requests += u32::from(expected.lcd_stat);
+                    requests += u32::from(lcd_stat);
+                    let effects = ppu.tick();
                     assert_eq!(
-                        ppu.tick(),
-                        expected,
+                        (effects.vblank, effects.lcd_stat),
+                        (pos.pulse(), lcd_stat),
                         "enable {from_enable}, STAT {selects:02X}, LYC {lyc:02X}, tick {tick}, {pos:?}"
                     );
                 }

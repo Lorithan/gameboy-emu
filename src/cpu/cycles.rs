@@ -29,7 +29,7 @@ pub enum CycleOutcome {
     InstructionComplete,
     InterruptSelected { interrupt: Interrupt },
     InterruptSelectionCancelled,
-    InterruptEntryComplete { vector: u16 },
+    InterruptEntryComplete { interrupt: Interrupt },
     InterruptEntryCancelled,
     StopEntered,
 }

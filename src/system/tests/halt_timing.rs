@@ -6,7 +6,7 @@
 use super::{super::System, halt::nop_rom};
 use crate::{
     cpu::{CycleAction, CycleOutcome},
-    memory::Cartridge,
+    memory::{Cartridge, Interrupt},
     step_support::expect_cycle,
 };
 
@@ -103,8 +103,8 @@ fn entry(system: &mut System, source: &Source) -> (u64, u64) {
     let (request, _) = run_to_request(system, source.mask);
     for step in request + 1..request + 10 {
         let trace = expect_cycle(system.step_machine_cycle().unwrap());
-        if let CycleOutcome::InterruptEntryComplete { vector } = trace.outcome {
-            assert_eq!(vector, source.vector, "{}", source.name);
+        if let CycleOutcome::InterruptEntryComplete { interrupt } = trace.outcome {
+            assert_eq!(interrupt.vector_address(), source.vector, "{}", source.name);
             return (request, step);
         }
     }
@@ -194,7 +194,9 @@ fn the_extra_mcycle_starts_only_once_the_cpu_is_asleep() {
             let trace = expect_cycle(system.step_machine_cycle().unwrap());
             matches!(
                 trace.outcome,
-                CycleOutcome::InterruptEntryComplete { vector: 0x50 }
+                CycleOutcome::InterruptEntryComplete {
+                    interrupt: Interrupt::Timer,
+                }
             )
         });
         let late = u64::from(fetched < REQUEST);
@@ -237,10 +239,14 @@ fn an_early_request_wakes_the_cpu_at_once_beside_a_late_one() {
                         assert_eq!(trace.record.action, action, "{context}");
                     }
                 } else if step == 4 + late {
-                    let vector = if enable == 4 { 0x50 } else { 0x40 };
+                    let interrupt = if enable == 4 {
+                        Interrupt::Timer
+                    } else {
+                        Interrupt::VBlank
+                    };
                     assert_eq!(
                         trace.outcome,
-                        CycleOutcome::InterruptEntryComplete { vector },
+                        CycleOutcome::InterruptEntryComplete { interrupt },
                         "{context}"
                     );
                     assert_eq!(flags(&system), if enable == 4 { 1 } else { 4 }, "{context}");

@@ -204,9 +204,7 @@ fn response_mismatches_preserve_each_interrupt_entry_phase() {
             assert_eq!(
                 cpu.complete_cycle(response).unwrap(),
                 if cycle == 4 {
-                    CycleOutcome::InterruptEntryComplete {
-                        vector: source.vector_address(),
-                    }
+                    CycleOutcome::InterruptEntryComplete { interrupt: source }
                 } else if cycle == 3 {
                     CycleOutcome::InterruptSelected { interrupt: source }
                 } else {

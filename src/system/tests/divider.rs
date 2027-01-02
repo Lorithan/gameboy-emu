@@ -1,7 +1,7 @@
 use super::super::{InstructionStep, MachineStep, System};
 use crate::{
     cpu::{CycleAction, CycleOutcome},
-    memory::Cartridge,
+    memory::{Cartridge, Interrupt},
     step_support::expect_cycle,
 };
 
@@ -153,7 +153,9 @@ fn divider_halt_and_every_interrupt_entry_phase_continue_clocking() {
             if phase == 5 {
                 assert_eq!(
                     trace.outcome,
-                    CycleOutcome::InterruptEntryComplete { vector: 0x40 }
+                    CycleOutcome::InterruptEntryComplete {
+                        interrupt: Interrupt::VBlank,
+                    }
                 );
             }
         }

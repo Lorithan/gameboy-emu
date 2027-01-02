@@ -32,7 +32,7 @@ M-cycle numbers count from the M-cycle whose CPU access is the FF46 write (M0). 
 5. **Destination.** Byte *i* goes to OAM index *i* directly, ignoring the PPU-mode OAM locks. The CPU path stays separate.
 6. **CPU OAM access while active.** CPU reads of FE00-FE9F return FF and writes are ignored, regardless of LCDC and PPU mode. This is in addition to the #77/D3 locks, not instead of them. FEA0-FEFF keeps its fallback.
 7. **Other CPU accesses: no bus conflicts (proposed simplification).** All other addresses behave normally during a transfer. On hardware, CPU accesses to the bus the DMA is using (external: ROM/SRAM/WRAM; video: VRAM) conflict. No pinned ROM checks conflict values, and `oam_dma_start` runs its wait loop from ROM during a VRAM-source transfer, which this rule allows. Software that follows the documented HRAM-only rule cannot tell the difference. Bus conflicts would be a separate, sourced issue.
-8. **Independence.** The transfer runs with the LCD on or off and while the CPU is halted, because Bus advancement continues. It does not advance while stopped, which matches the current STOP model, where no M-cycles advance. It requests no interrupts and does not change PPU, timer or interrupt state.
+8. **Independence.** (HALT is superseded by [#129](ACCURACY.md#129-decisions-agreed-2027-01-01), 2027-01-01: the transfer pauses while the CPU is halted.) The transfer runs with the LCD on or off and while the CPU is halted, because Bus advancement continues. It does not advance while stopped, which matches the current STOP model, where no M-cycles advance. It requests no interrupts and does not change PPU, timer or interrupt state.
 
 ## Ownership and types
 
@@ -58,7 +58,7 @@ M-cycle numbers count from the M-cycle whose CPU access is the FF46 write (M0). 
   - DMA writes landing during OamScan and Drawing with the LCD on;
   - LCD off;
   - nothing else in the memory map, PPU, timer or IF changed against a reference Bus.
-- **System tests:** a transfer continues across HALT; instruction-budget pauses do not change the result; an HRAM routine like Mooneye's `dma_proc` completes.
+- **System tests:** a transfer continues across HALT (replaced by #129's `halt_dma` tests); instruction-budget pauses do not change the result; an HRAM routine like Mooneye's `dma_proc` completes.
 - **Fixtures:** the five ROM-only Mooneye DMA ROMs pinned in a manifest with a checksum-gated script, all passing, with M-cycle counts recorded. The 37 existing fixtures keep their counts.
 - Full suite, fmt and strict Clippy pass.
 

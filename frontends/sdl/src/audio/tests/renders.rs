@@ -331,13 +331,15 @@ fn tobutobugirl_render_is_audible_unclipped_and_unchanged() {
         "tobutobugirl",
         "tobutobugirl/tobu.gb",
         &script,
+        // Changed by #129: the Timer wakes HALT one M-cycle later, so most
+        // sound writes move by that much. Their values and order are the same.
         [
-            0xaacb_7c6e_3d23_70b1,
-            0xd79c_b9ff_8bff_8e8b,
-            0x5105_73ab_e653_e1e3,
-            0x6b44_7efb_1c3a_d37e,
-            0x0e2e_8b82_b14f_5ea4,
-            0x2981_be30_e2bd_5673,
+            0x4157_0173_8087_dec1,
+            0xcf9b_be31_fde9_c13f,
+            0x931c_494c_24c6_07be,
+            0xfc5e_7837_d853_b2fa,
+            0xec30_00d2_3d7f_c423,
+            0xc174_293f_0630_9b38,
         ],
     );
 }

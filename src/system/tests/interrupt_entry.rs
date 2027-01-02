@@ -131,11 +131,16 @@ fn assert_timer_boundary_entry(already_requested: bool) {
                     3 => CycleOutcome::InterruptSelected {
                         interrupt: Interrupt::Timer
                     },
-                    4 => CycleOutcome::InterruptEntryComplete { vector: 0x50 },
+                    4 => CycleOutcome::InterruptEntryComplete {
+                        interrupt: Interrupt::Timer,
+                    },
                     _ => CycleOutcome::InProgress,
                 }
             );
-            assert_eq!(s.memory.read(0xFF0F), if phase < 3 { 0xE4 } else { 0xE0 });
+            // #129: IF may drop the bit at selection or at completion.
+            if phase != 3 {
+                assert_eq!(s.memory.read(0xFF0F), if phase < 3 { 0xE4 } else { 0xE0 });
+            }
         }
         let mut expected = before;
         expected.pc = 0x50;
@@ -323,9 +328,20 @@ fn interrupt_entry_exact_traces_budgets_and_full_memory_effects() {
                 }
                 for phase in completed..=5 {
                     let (expected_memory, _) = expected_entry(&original, pc, sp, phase);
+                    // #129: between selection and completion, IF may or may
+                    // not have dropped the selected bit yet.
+                    let read = |s: &System, addr| {
+                        let value = s.memory.read(addr);
+                        match selected {
+                            Some(interrupt) if phase == 4 && addr == 0xFF0F => {
+                                value & !(1 << ((interrupt.vector_address() - 0x40) / 8))
+                            }
+                            _ => value,
+                        }
+                    };
                     for addr in 0u16..=65535 {
                         assert_eq!(
-                            s.memory.read(addr),
+                            read(&s, addr),
                             clocked_byte(
                                 expected_memory[usize::from(addr)],
                                 addr,
@@ -347,7 +363,7 @@ fn interrupt_entry_exact_traces_budgets_and_full_memory_effects() {
                     s.step_instruction(0).unwrap();
                     assert_eq!(s.cpu_snapshot(), expected);
                     assert_eq!(s.elapsed_ticks(), start + phase * 4);
-                    assert_eq!(s.memory.read(0xFF0F), expected_memory[0xFF0F]);
+                    assert_eq!(read(&s, 0xFF0F), expected_memory[0xFF0F]);
                     if phase == 5 {
                         break;
                     }
@@ -372,8 +388,8 @@ fn interrupt_entry_exact_traces_budgets_and_full_memory_effects() {
                     assert_eq!(
                         trace.outcome,
                         if phase == 4 {
-                            if selected.is_some() {
-                                CycleOutcome::InterruptEntryComplete { vector }
+                            if let Some(interrupt) = selected {
+                                CycleOutcome::InterruptEntryComplete { interrupt }
                             } else {
                                 CycleOutcome::InterruptEntryCancelled
                             }
@@ -403,17 +419,21 @@ fn interrupt_entry_resume_counts_and_acknowledgment_happen_once() {
         s.memory.write(0xFF0F, 4);
         s.memory.write(0xFFFF, 31);
         s.step_instruction(pause).unwrap();
-        assert_eq!(s.memory.read(0xFF0F), if pause < 4 { 0xE4 } else { 0xE0 });
+        if pause < 4 {
+            assert_eq!(s.memory.read(0xFF0F), 0xE4);
+        }
         s.memory.request_interrupt(Interrupt::Timer);
         s.memory.request_interrupt(Interrupt::VBlank);
         let vector = if pause < 4 { 0x40 } else { 0x50 };
         assert!(
             matches!(s.step_instruction(100).unwrap(), InstructionStep::InterruptEntered { vector: v, mcycles, ticks } if v == vector && mcycles == 5 - pause && ticks == (5 - pause) * 4)
         );
-        assert_eq!(s.memory.read(0xFF0F), if pause < 4 { 0xE4 } else { 0xE5 });
+        // #129: completing the entry also clears the Timer's second request.
+        assert_eq!(s.memory.read(0xFF0F), if pause < 4 { 0xE4 } else { 0xE1 });
         assert_eq!(s.cpu.test_interrupt_status(), (false, false));
     }
 }
+
 #[test]
 fn system_interrupt_priority_uses_only_enabled_requested_low_bits() {
     for flags in 0u8..32 {

@@ -91,6 +91,10 @@ impl PpuTiming {
         self.line < VBLANK_START && self.dot == 80
     }
 
+    pub(super) fn just_entered_hblank(&self) -> bool {
+        self.line < VBLANK_START && self.dot == HBLANK_START
+    }
+
     fn line_end(&self) -> bool {
         self.line < 143 && (self.dot > 451)
     }

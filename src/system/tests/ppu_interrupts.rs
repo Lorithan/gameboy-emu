@@ -1,7 +1,8 @@
 //! #76 slice B at CPU level. PPU requests are checked against control
 //! programs whose request source (Timer, or a direct IF store) already has
 //! verified M3 entry timing, so these tests pin "a PPU request behaves like
-//! any other request raised at the same point", not new CPU timing.
+//! any other request raised at the same point", not new CPU timing. #129 adds
+//! that a halted CPU sees the Timer's and HBlank's one M-cycle later.
 
 use super::super::System;
 use crate::{cpu::CycleOutcome, memory::Cartridge, step_support::expect_cycle};
@@ -45,8 +46,8 @@ fn wake(system: &mut System, mask: u8) -> (u64, u64, u16) {
         step += 1;
         assert!(step < requested + 20, "no entry");
         let trace = expect_cycle(system.step_machine_cycle().unwrap());
-        if let CycleOutcome::InterruptEntryComplete { vector } = trace.outcome {
-            return (requested, step - requested, vector);
+        if let CycleOutcome::InterruptEntryComplete { interrupt } = trace.outcome {
+            return (requested, step - requested, interrupt.vector_address());
         }
     }
 }
@@ -60,18 +61,19 @@ fn halted_machine(enable: u8, stat: u8) -> System {
 }
 
 #[test]
-fn ppu_requests_wake_halt_and_dispatch_like_a_timer_request() {
+fn ppu_requests_wake_halt_and_dispatch_at_their_own_delay() {
     // Control: Timer from HALT (TIMA FE, TAC 05: 16-tick increments).
     let mut timer = halted_machine(0x04, 0);
     timer.memory.write(0xFF05, 0xFE);
     timer.memory.write(0xFF07, 0x05);
     let (_, timer_delay, vector) = wake(&mut timer, 0x04);
-    assert_eq!(vector, 0x50);
+    // Entry is five M-cycles, from the M-cycle after the request (#129).
+    assert_eq!((timer_delay, vector), (5, 0x50));
 
     let mut vblank = halted_machine(0x01, 0);
     assert_eq!(
         wake(&mut vblank, 0x01),
-        (SEED_TO_VBLANK_MCYCLES, timer_delay, 0x40),
+        (SEED_TO_VBLANK_MCYCLES, 4, 0x40),
         "VBlank"
     );
 
@@ -88,8 +90,8 @@ fn ppu_requests_wake_halt_and_dispatch_like_a_timer_request() {
     let mut entries = Vec::new();
     for _ in 0..SEED_TO_VBLANK_MCYCLES + 40 {
         let trace = expect_cycle(both.step_machine_cycle().unwrap());
-        if let CycleOutcome::InterruptEntryComplete { vector } = trace.outcome {
-            entries.push(vector);
+        if let CycleOutcome::InterruptEntryComplete { interrupt } = trace.outcome {
+            entries.push(interrupt.vector_address());
         }
     }
     // Lines 1-143 OAM each request STAT before VBlank; line 0 follows the
@@ -126,7 +128,9 @@ fn entries(program: &[u8]) -> Vec<(u64, u16)> {
         .filter_map(|step| {
             let trace = expect_cycle(system.step_machine_cycle().unwrap());
             match trace.outcome {
-                CycleOutcome::InterruptEntryComplete { vector } => Some((step, vector)),
+                CycleOutcome::InterruptEntryComplete { interrupt } => {
+                    Some((step, interrupt.vector_address()))
+                }
                 _ => None,
             }
         })

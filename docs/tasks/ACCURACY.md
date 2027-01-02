@@ -299,7 +299,7 @@ Two of #128's leftovers also stay: `late_halt_stat_2` (#125) and `busyint0002`, 
 
 ## #129 test contract (agreed 2027-01-01)
 
-**Interface.** The tests need no new names, so they also compile on today's core. One thing must stay: `Bus::advance_mcycle()` takes no arguments, as about 60 existing tests call it.
+**Interface.** `CycleOutcome::InterruptEntryComplete` carries `interrupt: Interrupt` instead of `vector: u16` (amended 2027-01-02, the user's design). `System` needs the interrupt to acknowledge it there, and the CPU already holds it. The tests need no other new names. One thing must stay: `Bus::advance_mcycle()` takes no arguments, as about 60 existing tests call it.
 
 **Timing, for a request in M-cycle r:**
 
@@ -358,3 +358,31 @@ The joypad keeps its existing test. A locked-up CPU not pausing the transfer is 
 - The other scripts, the games and the workspace in release run at review.
 
 **Expected after wiring:** 1,456 tests pass (1,443 today, 14 new, 1 removed) and 107 are ignored.
+
+## #129 result (2027-01-02)
+
+**Implemented by the user and reviewed.** One check is left: the user plays Pokémon for a few minutes.
+
+| Check | Result |
+| --- | --- |
+| Workspace tests, debug and release | 1,456 passed, none failed, 107 ignored, as predicted |
+| fmt, strict Clippy | Clean |
+| Fixture scripts | All 23 pass, after one explained hash update (below) |
+| New gate | 200 of 200 |
+| OAM DMA gate | 379 of 379; none of the 14 known failures passes yet |
+| Survey | 73 fixed, 1 worse; every ROM's result matches the throwaway version's |
+
+| Survey | Pass | Fail | Refused | Not read |
+| --- | ---: | ---: | ---: | ---: |
+| After #131 | 1,511 | 816 | 1 | 38 |
+| After #129 | 1,583 | 744 | 1 | 38 |
+
+The one that got worse is `late_m0irq_retrigger_scx1_1`, as agreed; #125 should fix it. The ROMs still failing are noted on #125 and #126. The deliberate breaks were run against the throwaway version, not repeated on this code.
+
+**Tobu Tobu Girl's sound changed, so its render hashes were updated.** Before and after #129, over the same 60 seconds:
+
+- The game makes the same 8,901 writes to the sound and timer registers, with the same values in the same order.
+- 6,913 of them land one M-cycle (about 1 µs) later, 1,655 at the same time and 333 up to 31 M-cycles earlier. The later ones fit the Timer waking the game from HALT one M-cycle later. The earlier ones weren't traced one by one.
+- All 3,600 frames of the picture are identical.
+
+The other two renders are unchanged.

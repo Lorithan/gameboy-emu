@@ -2,6 +2,8 @@
 pub(super) struct InterruptController {
     interrupt_enable: u8,
     interrupt_flag: u8,
+    /// Requests made late in this M-cycle, which a halted CPU can't see yet.
+    late_requests: u8,
 }
 
 impl InterruptController {
@@ -9,6 +11,7 @@ impl InterruptController {
         Self {
             interrupt_enable: 0x00,
             interrupt_flag: 0x01,
+            late_requests: 0x00,
         }
     }
 
@@ -40,6 +43,19 @@ impl InterruptController {
 
     pub fn pending_interrupts(&self) -> u8 {
         self.interrupt_enable & self.interrupt_flag & 0x1F
+    }
+
+    pub fn request_late_interrupt(&mut self, interrupt: Interrupt) {
+        self.request_interrupt(interrupt);
+        self.late_requests |= 1 << interrupt.bit_index();
+    }
+
+    pub fn clear_late_requests(&mut self) {
+        self.late_requests = 0;
+    }
+
+    pub fn pending_while_halted(&self) -> u8 {
+        self.pending_interrupts() & !self.late_requests
     }
 }
 

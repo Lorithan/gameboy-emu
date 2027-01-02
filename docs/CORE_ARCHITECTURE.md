@@ -15,7 +15,7 @@ One DMG M-cycle is four base ticks. System::step_machine_cycle currently:
 1. Offers eligible pending interrupts for HALT wake and interrupt acceptance.
 2. Requests a CPU action. Stopped returns without advancing time/devices. A CPU locked up by an undefined opcode requests Idle cycles, so time and devices go on.
 3. Adds four to monotonic elapsed_ticks and advances Bus devices four ticks.
-4. Offers fresh eligible interrupts before bus execution. If CPU accepts, refreshes the action from InterruptEntry without another device/time advance. Performs that read/write/idle and collects response samples; a replaced opcode fetch is represented by entry's first idle.
+4. Offers fresh eligible interrupts before bus execution; a CPU that was halted isn't shown the late ones ([#129](CPU.md#halt-and-suppression)). On waking, runs the OAM DMA copy that HALT had paused. If CPU accepts, refreshes the action from InterruptEntry without another device/time advance. Performs that read/write/idle and collects response samples; a replaced opcode fetch is represented by entry's first idle.
 5. Completes CPU execution, records the trace and applies acknowledgment/STOP-entry effects.
 
 This is a coarse advance-before-access convention, not arbitrary subcycle/pin accuracy. [Timer reload/write ordering](TIMER.md) must explicitly fit or deliberately revise it.

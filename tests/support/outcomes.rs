@@ -5,8 +5,8 @@ pub fn instruction_complete(outcome: super::InstructionCycleOutcome) -> bool {
     match outcome {
         super::InstructionCycleOutcome::InProgress => false,
         super::InstructionCycleOutcome::InstructionComplete => true,
-        super::InstructionCycleOutcome::InterruptEntryComplete { vector } => {
-            panic!("unexpected interrupt entry to {vector:04X} in instruction regression")
+        super::InstructionCycleOutcome::InterruptEntryComplete { interrupt } => {
+            panic!("unexpected interrupt entry to {interrupt:?} in instruction regression")
         }
         other => panic!("unexpected interrupt event {other:?} in instruction regression"),
     }

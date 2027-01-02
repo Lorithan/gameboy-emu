@@ -1,5 +1,13 @@
 # Testing and ROM evidence
 
+## HALT and interrupt timing (#129)
+
+Contract and result: [M9](tasks/ACCURACY.md#129-result-2027-01-02). On 2027-01-02, `cargo test --workspace` passes **1,456, zero failed, 107 ignored** in debug and in release. fmt and workspace-wide strict Clippy pass, and so do all 23 fixture scripts.
+
+- **System tests (14),** `system::tests::halt_timing` and `system::tests::halt_dma`: see the [contract](tasks/ACCURACY.md#129-test-contract-agreed-2027-01-01).
+- **Gate:** `run-halt-timing.ps1` ([manifest](../tests/fixtures/halt-timing.json)) checks 200 ROMs by SHA-256, and all must pass. The OAM DMA gate goes from 376 to 379, with 14 known failures.
+- **Audio render:** Tobu Tobu Girl's hashes were updated, with the [reason](tasks/ACCURACY.md#129-result-2027-01-02).
+
 ## Undefined opcodes (#131)
 
 Contract and result: [M9](tasks/ACCURACY.md#131-result-2027-01-01). On 2027-01-01, `cargo test --workspace --all-features` passes **1,443, zero failed, 106 ignored** in debug and in release. fmt and workspace-wide strict Clippy pass, and so do all 22 fixture scripts.

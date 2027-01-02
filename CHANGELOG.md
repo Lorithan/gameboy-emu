@@ -14,6 +14,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Crashes:** a game that runs an undefined instruction now locks up, as
   on hardware, with a notice. Before, it closed and returned to the
   library.
+- **HALT:** a game waiting in HALT now wakes at the same moment as on
+  hardware for the timer, serial and HBlank, one machine cycle later than
+  before. OAM DMA pauses while it waits.
 
 ## [0.2.0] - 2026-12-31
 

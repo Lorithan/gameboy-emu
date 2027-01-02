@@ -56,7 +56,7 @@ fn gambatte_oamdma() {
         .split_once("\"known_failures\"")
         .expect("both lists");
     let (passing, known) = (files(passing), files(known));
-    assert_eq!((passing.len(), known.len()), (376, 17), "manifest entries");
+    assert_eq!((passing.len(), known.len()), (379, 14), "manifest entries");
 
     for file in &known {
         match failure(file) {

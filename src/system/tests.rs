@@ -10,6 +10,8 @@ mod di_ei;
 mod divider;
 mod divider_oracle;
 mod halt;
+mod halt_dma;
+mod halt_timing;
 mod joypad;
 mod lcd_registers;
 mod lock_up;

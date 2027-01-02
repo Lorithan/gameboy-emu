@@ -153,6 +153,8 @@ pub struct Bus {
     dma: OamDma,
     serial: Serial,
     apu: Apu,
+
+    dma_paused: bool,
 }
 
 impl Bus {
@@ -168,6 +170,7 @@ impl Bus {
             dma: OamDma::dmg_post_boot(),
             serial: Serial::dmg_post_boot(),
             apu: Apu::dmg_post_boot(),
+            dma_paused: false,
         }
     }
 
@@ -323,6 +326,10 @@ impl Bus {
         self.interrupt_controller.request_interrupt(interrupt);
     }
 
+    fn request_late_interrupt(&mut self, interrupt: Interrupt) {
+        self.interrupt_controller.request_late_interrupt(interrupt);
+    }
+
     pub(crate) fn acknowledge_interrupt(&mut self, interrupt: Interrupt) {
         self.interrupt_controller.acknowledge_interrupt(interrupt);
     }
@@ -331,28 +338,52 @@ impl Bus {
         self.interrupt_controller.pending_interrupts()
     }
 
+    pub(crate) fn pending_while_halted(&self) -> u8 {
+        self.interrupt_controller.pending_while_halted()
+    }
+
     pub(crate) fn advance_mcycle(&mut self) {
         // APU timing needs to be at the front, for delayed shutoff in Channel 1
         // in sweep overflow
         self.apu.advance_mcycle();
 
+        self.interrupt_controller.clear_late_requests();
+
         for _ in 0..4 {
             let event = self.with_serial_clock(|timer| timer.tick());
             if event == timer::TimerEvent::InterruptRequested {
-                self.request_interrupt(Interrupt::Timer);
+                self.request_late_interrupt(Interrupt::Timer);
             }
 
             let effects = self.ppu.tick();
             self.handle_ppu_effects(effects);
         }
 
+        if !self.dma_paused {
+            self.advance_dma();
+        }
+
+        self.cart.advance_mcycle();
+    }
+
+    fn advance_dma(&mut self) {
         if let Some((addr, index)) = self.dma.m_cycle() {
             let value = self.read_for_dma(addr);
 
             self.ppu.write_oam_dma(index as usize, value);
         }
+    }
 
-        self.cart.advance_mcycle();
+    pub(crate) fn set_dma_paused(&mut self, paused: bool) {
+        self.dma_paused = paused;
+    }
+
+    /// The CPU woke in this M-cycle, so the copy it skipped happens after all.
+    pub(crate) fn resume_dma(&mut self) {
+        if self.dma_paused {
+            self.dma_paused = false;
+            self.advance_dma();
+        }
     }
 
     pub(crate) fn on_stop_entered(&mut self) {
@@ -389,7 +420,9 @@ impl Bus {
         if effects.vblank {
             self.request_interrupt(Interrupt::VBlank);
         }
-        if effects.lcd_stat {
+        if effects.by_hblank {
+            self.request_late_interrupt(Interrupt::LCDStat);
+        } else if effects.lcd_stat {
             self.request_interrupt(Interrupt::LCDStat);
         }
     }
@@ -418,7 +451,7 @@ impl Bus {
         let apu_bit_after = self.timer.apu_clock_bit();
 
         if (serial_bit_before && !serial_bit_after) && self.serial.clock_edge() {
-            self.request_interrupt(Interrupt::Serial);
+            self.request_late_interrupt(Interrupt::Serial);
         }
 
         if apu_bit_before && !apu_bit_after {

@@ -116,33 +116,6 @@ fn instruction_budget_pauses_do_not_change_the_transfer() {
 }
 
 #[test]
-fn a_transfer_continues_while_the_cpu_is_halted() {
-    // Rule 8. IE = 0 and IME = 0, so HALT never wakes.
-    const HALT_AT: u16 = 0x0109;
-    let mut system = machine(&[
-        0xAF, // XOR A
-        0xE0, 0x40, // LDH (40),A: LCD off
-        0xE0, 0xFF, // LDH (FF),A: IE = 0
-        0x3E, 0xD0, // LD A,D0
-        0xE0, 0x46, // LDH (46),A
-        0x76, // HALT
-    ]);
-    fill_wram(&mut system);
-    run_to(&mut system, HALT_AT + 1);
-    for _ in 0..170 {
-        let _ = expect_cycle(system.step_machine_cycle().unwrap());
-    }
-    assert_eq!(system.cpu_snapshot().pc, HALT_AT + 1, "still halted");
-    for index in 0..0xA0u16 {
-        assert_eq!(
-            system.memory.read(OAM + index),
-            wram_byte(0xD000 + index),
-            "OAM {index:02X}"
-        );
-    }
-}
-
-#[test]
 fn an_hram_routine_like_mooneye_dma_proc_completes_the_copy() {
     // oam_dma/basic: the transfer is started and awaited from HRAM, then
     // the program returns to ROM and compares.

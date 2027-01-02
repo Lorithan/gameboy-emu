@@ -92,6 +92,7 @@ pub struct System {
     memory: Bus,
     cpu: CPU,
     elapsed_ticks: u64,
+    was_halted: bool,
 }
 
 impl System {
@@ -105,6 +106,7 @@ impl System {
             memory,
             cpu,
             elapsed_ticks: 0,
+            was_halted: false,
         }
     }
 
@@ -132,14 +134,23 @@ impl System {
         let mut read_value = None;
 
         self.elapsed_ticks += 4;
+        let halted = self.cpu.is_halted();
+        // HALT's first M-cycle still copies
+        self.memory.set_dma_paused(halted && self.was_halted);
+        self.was_halted = halted;
         self.memory.advance_mcycle();
 
-        let pending_interrupts = self.memory.pending_interrupts();
+        let pending_interrupts = if halted {
+            self.memory.pending_while_halted()
+        } else {
+            self.memory.pending_interrupts()
+        };
         // Make sure both functions are called so all side effect take place before the check,
         // otherwise shortcircuiting could omit the `try_accept_interrupt` call
         let wake = self.cpu.wake_if_pending(pending_interrupts);
         let accept = self.cpu.try_accept_interrupt(pending_interrupts);
         if wake || accept {
+            self.memory.resume_dma();
             action = match self.cpu.request_cycle() {
                 Ok(CycleRequest::Execute(action)) => action,
                 Ok(CycleRequest::Stopped) => return Ok(MachineStep::Stopped),
@@ -183,7 +194,7 @@ impl System {
         match outcome {
             Ok(outcome) => {
                 let trace = CycleTrace { record, outcome };
-                if let CycleOutcome::InterruptSelected { interrupt } = outcome {
+                if let CycleOutcome::InterruptEntryComplete { interrupt } = outcome {
                     self.memory.acknowledge_interrupt(interrupt);
                 }
                 if matches!(outcome, CycleOutcome::StopEntered) {
@@ -207,11 +218,11 @@ impl System {
                             ticks: self.elapsed_ticks - starting_ticks,
                         });
                     }
-                    CycleOutcome::InterruptEntryComplete { vector } => {
+                    CycleOutcome::InterruptEntryComplete { interrupt } => {
                         return Ok(InstructionStep::InterruptEntered {
                             mcycles: cycle + 1,
                             ticks: self.elapsed_ticks - starting_ticks,
-                            vector,
+                            vector: interrupt.vector_address(),
                         });
                     }
                     CycleOutcome::InterruptEntryCancelled => {

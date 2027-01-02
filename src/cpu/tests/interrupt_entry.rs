@@ -115,7 +115,9 @@ fn check_entry(pc: u16, sp: u16, mask: u8, initial_flags: u8) {
         assert_eq!(
             outcome,
             if cycle == 4 {
-                CycleOutcome::InterruptEntryComplete { vector }
+                CycleOutcome::InterruptEntryComplete {
+                    interrupt: crate::memory::Interrupt::from_selection(mask).unwrap(),
+                }
             } else if cycle == 3 {
                 CycleOutcome::InterruptSelected {
                     interrupt: crate::memory::Interrupt::from_selection(mask).unwrap(),
@@ -214,7 +216,9 @@ fn interrupt_entry_uses_captured_pc_and_stack_addresses() {
             8
         ))
         .unwrap(),
-        CycleOutcome::InterruptEntryComplete { vector: 0x58 }
+        CycleOutcome::InterruptEntryComplete {
+            interrupt: crate::memory::Interrupt::Serial,
+        }
     );
     assert_eq!(cpu.snapshot().pc, 0x58);
 }
@@ -278,7 +282,9 @@ fn late_selection_exhausts_ie_if_samples_and_preserves_cancellation_state() {
                 if eligible == 0 {
                     CycleOutcome::InterruptEntryCancelled
                 } else {
-                    CycleOutcome::InterruptEntryComplete { vector }
+                    CycleOutcome::InterruptEntryComplete {
+                        interrupt: crate::memory::Interrupt::from_selection(eligible).unwrap(),
+                    }
                 }
             );
             assert_eq!(cpu.snapshot().pc, vector);

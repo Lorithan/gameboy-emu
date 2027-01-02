@@ -3,7 +3,7 @@ use super::divider_oracle::clocked_byte;
 use crate::step_support::expect_cycle;
 use crate::{
     cpu::{CycleAction, CycleOutcome},
-    memory::Cartridge,
+    memory::{Cartridge, Interrupt},
 };
 
 fn machine(bytes: &[u8]) -> System {
@@ -14,6 +14,15 @@ fn machine(bytes: &[u8]) -> System {
         rom[vector..vector + 3].copy_from_slice(&[0x06, 0x42, 0xD9]);
     }
     System::new(Cartridge::from_bytes(&rom).unwrap())
+}
+
+/// A ROM that runs as one-M-cycle NOPs all the way through, in which step `n`
+/// from the seed fetches address `00FF + n`. A header checksum of 00 takes a
+/// title of `LD L,L` and `LD A,A`, which do nothing either.
+pub(super) fn nop_rom() -> Vec<u8> {
+    let mut rom = vec![0; 32_768];
+    rom[0x134..0x13D].copy_from_slice(&[0x6D, 0x6D, 0x6D, 0x6D, 0x6D, 0x6D, 0x6D, 0x6D, 0x7F]);
+    rom
 }
 
 fn pending(s: &mut System, mask: u8) {
@@ -241,76 +250,69 @@ fn repeated_halt_and_di_cancelled_ei_keep_budgets_bounded() {
     assert_eq!(s.cpu_snapshot().pc, 0x103);
 }
 
-/// Program prefix that arms a Timer request at a fixed M-cycle: IE=04,
-/// TIMA=FE, TAC=05 (16-tick increments), then EI.
-const TIMER_PREFIX: [u8; 13] = [
-    0x3E, 0x04, 0xE0, 0xFF, 0x3E, 0xFE, 0xE0, 0x05, 0x3E, 0x05, 0xE0, 0x07, 0xFB,
-];
+/// The M-cycle whose device advance raises the first VBlank, from the
+/// post-boot seed.
+const FIRST_VBLANK: u64 = (452 + 144 * 456) / 4;
 
-/// Steps (from 1) at which the first Timer interrupt is selected and its
-/// entry completes, after `TIMER_PREFIX` followed by `tail`.
-fn timer_entry_steps(tail: &[u8]) -> (u64, u64) {
-    let mut program = TIMER_PREFIX.to_vec();
-    program.extend_from_slice(tail);
-    let mut s = machine(&program);
-    let (mut selected, mut complete) = (None, None);
-    for step in 1..=200 {
+/// NOPs after `program`, with only VBlank enabled and IF clear.
+fn vblank_machine(program: &[u8]) -> System {
+    let mut rom = nop_rom();
+    rom[0x100..0x100 + program.len()].copy_from_slice(program);
+    let mut s = System::new(Cartridge::from_bytes(&rom).unwrap());
+    s.memory.write(0xFF0F, 0);
+    s.memory.write(0xFFFF, 1);
+    s
+}
+
+/// Steps (from 1) at which the first interrupt is selected and its entry
+/// completes.
+fn vblank_entry_steps(program: &[u8]) -> (u64, u64) {
+    let mut s = vblank_machine(program);
+    let mut selected = None;
+    for step in 1..=FIRST_VBLANK + 20 {
         match s.step_machine_cycle().map(expect_cycle).unwrap().outcome {
-            CycleOutcome::InterruptSelected { .. } if selected.is_none() => selected = Some(step),
-            CycleOutcome::InterruptEntryComplete { vector: 0x50 } if complete.is_none() => {
-                complete = Some(step);
+            CycleOutcome::InterruptSelected { .. } => selected = Some(step),
+            CycleOutcome::InterruptEntryComplete {
+                interrupt: Interrupt::VBlank,
+            } => {
+                return (selected.expect("selected first"), step);
             }
             _ => {}
         }
     }
-    (selected.expect("selected"), complete.expect("entered"))
+    panic!("VBlank was never entered");
 }
 
 #[test]
-fn halt_with_ime_services_a_device_raised_request_like_a_nop_wait() {
+fn halt_with_ime_services_vblank_like_a_nop_wait() {
     // Mooneye halt_ime1_timing2-GS (DMG-verified): with IME=1, HALT services
     // the interrupt "with exactly same timing as if a long series of NOP
-    // instructions were used to wait for the interrupt". The request here is
-    // raised by the Timer during an M-cycle's device advance, not by an IF
+    // instructions were used to wait for the interrupt". It uses VBlank; the
+    // Timer, serial and HBlank come one M-cycle later (#129, halt_timing.rs).
+    // The request is raised during an M-cycle's device advance, not by an IF
     // write between steps.
-    let nop_wait = timer_entry_steps(&[0; 60]);
-    let halt_wait = timer_entry_steps(&[0x76, 0x00, 0x00, 0x00]);
+    let nop_wait = vblank_entry_steps(&[0xFB]); // EI, then NOPs.
+    let halt_wait = vblank_entry_steps(&[0xFB, 0x76]);
+    assert_eq!(nop_wait, (FIRST_VBLANK + 3, FIRST_VBLANK + 4));
     assert_eq!(halt_wait, nop_wait, "HALT adds no M-cycle before entry");
 }
 
 #[test]
-fn halt_without_ime_fetches_in_the_same_step_as_a_device_raised_request() {
+fn halt_without_ime_fetches_in_the_same_step_as_vblank() {
     // Mooneye halt_ime0_nointr_timing (all models): HALT with IME=0 continues
     // "with exactly same timing as if a long series of NOP instructions were
     // used", and its six NOPs equal entry (5) + JP HL (1) in the IME=1 case.
     // So, like IME=1 entry (#79), the next opcode fetch is the bus access of
-    // the very M-cycle whose device advance raised the request.
-    // DI; IE=04, TIMA=FE, TAC=05; HALT; INC B.
-    let mut program = vec![0xF3];
-    program.extend_from_slice(&TIMER_PREFIX[..12]);
-    program.extend_from_slice(&[0x76, 0x04]);
-    let mut s = machine(&program);
-    s.memory.write(0xFF0F, 0);
-    let after_halt = 0x100 + program.len() as u16 - 1;
-    let mut halted_idles = 0;
-    for _ in 0..200 {
-        let trace = s.step_machine_cycle().map(expect_cycle).unwrap();
-        if s.memory.read(0xFF0F) & 0x04 == 0 {
-            if s.cpu_snapshot().pc == after_halt && trace.record.action == CycleAction::Idle {
-                halted_idles += 1;
-            }
-            continue;
-        }
-        assert!(halted_idles > 0, "the request arrived while halted");
-        assert_eq!(
-            trace.record.action,
-            CycleAction::Read { addr: after_halt },
-            "INC B fetched in the request's own M-cycle"
-        );
+    // the very M-cycle whose device advance raised the request. VBlank again.
+    let mut s = vblank_machine(&[0xF3, 0x76, 0x04]); // DI; HALT; INC B.
+    for _ in 1..FIRST_VBLANK {
         let _ = s.step_machine_cycle().map(expect_cycle).unwrap();
-        assert_eq!(s.cpu_snapshot().bc >> 8, 0x01, "INC B executed once");
-        assert_eq!(s.memory.read(0xFF0F), 0xE4, "IME=0: request stays pending");
-        return;
     }
-    panic!("Timer request never observed");
+    assert_eq!((s.cpu_snapshot().pc, s.memory.read(0xFF0F)), (0x102, 0xE0));
+    let wake = s.step_machine_cycle().map(expect_cycle).unwrap();
+    assert_eq!(s.memory.read(0xFF0F), 0xE1);
+    assert_eq!(wake.record.action, CycleAction::Read { addr: 0x102 });
+    let _ = s.step_machine_cycle().map(expect_cycle).unwrap();
+    assert_eq!(s.cpu_snapshot().bc >> 8, 0x01, "INC B executed once");
+    assert_eq!(s.memory.read(0xFF0F), 0xE1, "IME=0: request stays pending");
 }

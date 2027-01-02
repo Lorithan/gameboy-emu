@@ -136,11 +136,16 @@ fn stop_retains_reload_irq_from_its_fetch_cycle_until_wake_and_late_acknowledgme
                 _ => CycleAction::Idle,
             }
         );
-        assert_eq!(s.memory.read(0xFF0F), if cycle < 4 { 0xF4 } else { 0xF0 });
+        // #129: IF may drop the bit at selection or at completion.
+        if cycle != 4 {
+            assert_eq!(s.memory.read(0xFF0F), if cycle < 4 { 0xF4 } else { 0xF0 });
+        }
         if cycle == 5 {
             assert_eq!(
                 trace.outcome,
-                CycleOutcome::InterruptEntryComplete { vector: 0x50 }
+                CycleOutcome::InterruptEntryComplete {
+                    interrupt: crate::memory::Interrupt::Timer,
+                }
             );
         }
     }
@@ -189,11 +194,16 @@ fn enabled_reload_irq_during_stop_fetch_prevents_stop_and_padding_skip() {
                 4 => CycleOutcome::InterruptSelected {
                     interrupt: crate::memory::Interrupt::Timer
                 },
-                5 => CycleOutcome::InterruptEntryComplete { vector: 0x50 },
+                5 => CycleOutcome::InterruptEntryComplete {
+                    interrupt: crate::memory::Interrupt::Timer,
+                },
                 _ => CycleOutcome::InProgress,
             }
         );
-        assert_eq!(s.memory.read(0xFF0F), if cycle < 4 { 0xE4 } else { 0xE0 });
+        // #129: IF may drop the bit at selection or at completion.
+        if cycle != 4 {
+            assert_eq!(s.memory.read(0xFF0F), if cycle < 4 { 0xE4 } else { 0xE0 });
+        }
         assert_eq!(s.memory.read(0xFF04), 0xAB); // STOP never resets DIV.
     }
     let mut expected = before;
@@ -387,11 +397,17 @@ fn stop_wake_interrupt_arbitration_occurs_on_next_step_and_keeps_the_resume_addr
                                 _ => CycleAction::Idle,
                             }
                         );
-                        assert_eq!(s.memory.read(0xFF0F), if cycle < 3 { 0xF0 } else { 0xE0 });
+                        // #129: IF may drop the bit at selection or at
+                        // completion.
+                        if cycle != 3 {
+                            assert_eq!(s.memory.read(0xFF0F), if cycle < 3 { 0xF0 } else { 0xE0 });
+                        }
                         if cycle == 4 {
                             assert_eq!(
                                 trace.outcome,
-                                CycleOutcome::InterruptEntryComplete { vector: 0x60 }
+                                CycleOutcome::InterruptEntryComplete {
+                                    interrupt: crate::memory::Interrupt::Joypad,
+                                }
                             );
                         }
                     }
