@@ -591,7 +591,7 @@ The six that get worse all need mode 0's exact dot. The fine scroll sketch fixes
 - **Docs** describe the new schedule.
 - **A play check:** Pokémon, and another game with a status bar or a wavy effect, since those rely on the STAT interrupt.
 
-## #126 and #130 test contract (proposed 2027-01-02, not yet agreed)
+## #126 and #130 test contract (agreed 2027-01-02)
 
 **Interface.** The tests need no new names. They use `Bus`, `System`, and what `Ppu` and `PpuTiming` already have: `tick`, the STAT and LYC writes, `vblank` and `lcd_stat` in `PpuEffects`, and `PpuTiming`'s four fields. `by_hblank` can go.
 
