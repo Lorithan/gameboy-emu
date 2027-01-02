@@ -361,7 +361,7 @@ The joypad keeps its existing test. A locked-up CPU not pausing the transfer is 
 
 ## #129 result (2027-01-02)
 
-**Implemented by the user and reviewed.** One check is left: the user plays Pokémon for a few minutes.
+**Done.** Implemented by the user and reviewed. The user played Pokémon on 2027-01-02 and it runs fine, the last check.
 
 | Check | Result |
 | --- | --- |
