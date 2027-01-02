@@ -481,3 +481,110 @@ Three ROMs fixed, none worse, and all of Gambatte's serial ROMs with a DMG resul
 | After #132 | 1,586 | 741 | 1 | 38 |
 
 The deliberate breaks were run against the throwaway version, not repeated on this code. Whether writing SC while the clock is high shifts one more bit stays open (decision 4).
+
+## #126 and #130 experiments (2027-01-02)
+
+**One cause covers almost all of it.** Our line changes everything at dot 0. On hardware the changes around a new line are spread over several dots, and most come slightly earlier. That decides which M-cycle the CPU sees each one in.
+
+A throwaway version of the PPU used [SameBoy's](https://github.com/LIJI32/SameBoy) DMG schedule (`85eabb9`), then was corrected where the ROMs disagreed with it. Against the survey after #132:
+
+| Issue | Failing now | Fixed |
+| --- | ---: | ---: |
+| #126 | 246 | 216 |
+| #130 | 17 | 10 |
+| #125 | 307 | 14 |
+| #129's leftovers | - | 8 |
+| ROMs with no issue yet | - | 10 |
+| **Total** | | **258** |
+
+Six get worse. The OAM and VRAM locks were not touched: #130's ROMs time their reads from the mode 2 interrupt, so they follow from it.
+
+**Each rule is needed.** The last column is what is lost when only that rule is removed.
+
+| Rule | Lost without it |
+| --- | --- |
+| Mode 2 is a short pulse, not a source that stays high | 121 fixes |
+| STAT reads mode 0 at the very end of line 153 | 8 fixes |
+| Requests in an M-cycle's last two dots reach HALT late | 1 fix; 7 more break, 5 of them gated Mooneye ROMs |
+| Mode 0 starts at dot 250, its interrupt source at 251 | 2 fixes net |
+| Line 144's mode 2 pulse lasts until VBlank | 2 fixes; 3 more break |
+| An acknowledge also clears a request just after it | 3 fixes; 2 more break |
+| STAT writes request an interrupt while the LCD is off | 2 fixes |
+| The STAT write quirk uses the sources from one dot earlier | 1 fix; 1 more breaks (compared with SameBoy's special case instead) |
+| Line 153's LYC compare starts at dot 453 | 1 fix |
+| VBlank is requested at dot 454 | 1 fix |
+
+**Tried and rejected:** delaying a write to IF by a dot, and holding a STAT write's `FF` for a dot, as SameBoy does. Each broke ROMs and fixed none.
+
+**Fine scroll.** Adding `SCX % 8` to mode 3, with mode 0 from dot 249, fixes 310 instead of 258 and breaks 12. It is only a sketch. #125 must build mode 3's length properly, with sprites and the window, so it is left there.
+
+## #126 and #130 decisions (proposed 2027-01-02, not yet agreed)
+
+Dots are ours: 0 is where a line starts today. The CPU only looks at dots 0, 4, 8 and so on.
+
+1. **Do #126 and #130 as one slice,** with no change to the locks' dots. The issues don't split usefully, because the ROMs depend on several rules at once. The implementation can still go in three steps: the line's schedule (decisions 2-5), HALT and acknowledge (6), then STAT writes (7).
+
+2. **LY** changes before the line starts:
+
+    | Line | LY shows the next line from |
+    | --- | --- |
+    | 0-142 | Dot 452, as now |
+    | 143-151 | Dot 451 |
+    | 152 | 153 from dot 451, then 0 from dot 455, so LY reads 153 for one M-cycle |
+    | 153 | Always 0 |
+
+3. **LYC compare** has a gap while LY changes. STAT bit 2 reads 0 in the gap, but the LYC interrupt source keeps its last value.
+
+    | Going into line | Gap | Compares with the new line from |
+    | --- | --- | --- |
+    | 1-143 | Dot 452 | Dot 453 |
+    | 144-153 | Dots 449-452 | Dot 453 |
+    | 0 | Line 153, dots 1-4 | Line 153, dot 5 |
+
+4. **STAT's interrupt sources** are separate from the mode that STAT shows:
+
+    | Source | High |
+    | --- | --- |
+    | Mode 2, going into lines 1-143 | Dots 452-453 |
+    | Mode 2, going into line 0 | Dot 453 |
+    | Mode 2, going into line 144 | Dots 451-453 |
+    | Mode 0 | Dot 251 until the next line's first source |
+    | Mode 1 | Line 143 dot 454, until line 153 dot 452 |
+
+    The first line after the LCD is switched on has no source until its mode 0.
+
+5. **Modes.** Mode 0 starts at dot 250. The CPU still first sees it at 252, so mode 3 looks the same length. VBlank's interrupt is requested at line 143 dot 454. STAT reads mode 0 from line 153 dot 452.
+
+6. **HALT and acknowledge:**
+    - A STAT request in an M-cycle's last two dots is late for HALT, whatever caused it. This replaces #129's rule that only mode 0's is, so `by_hblank` goes away.
+    - Acknowledging an interrupt also clears a new request for it in the next M-cycle's first two dots.
+
+7. **STAT writes.** The quirk, where a write acts as if every source were selected, uses the sources as they were one dot before the write. It also works while the LCD is off, where only the LYC source can be high.
+
+8. **Ownership.** `PpuTiming` answers what LY, the compare, the mode and the sources are at a dot. `LcdStatus` combines the sources into the line and finds its edges. `InterruptController` owns lateness and the acknowledge. Names are open.
+
+9. **What is left moves, and both issues close.** See below.
+
+### Expected result
+
+258 ROMs fixed and 6 worse. Both issues' remaining ROMs move:
+
+| ROMs | Why they still fail | Goes to |
+| ---: | --- | --- |
+| 28 of #126 | Mode 3's length: fine scroll (27) and the window (1) | #125 |
+| 7 of #130 | Mode 3's length: fine scroll and sprites | #125 |
+| 1 of #126 | `stat_write_glitch_l154_d` expects no VBlank request after a whole frame, and never clears one | Recorded; looks impossible to pass |
+| 1 of #126 | `tellinglys` waits for button presses, which the survey doesn't send | Recorded |
+
+Two that #129 moved here stay unexplained: `halt_op_dupe_delay` and `oamdma_src0000_busyint0002`. They were not investigated.
+
+The six that get worse all need mode 0's exact dot. The fine scroll sketch fixes three of them: `late_m0irq_retrigger_2` and two `m0statwirq` ROMs. The other three are `halt` ROMs that also set SCX. Four of the six are in #129's gate, which pins 200 ROMs, so they become known failures there until #125.
+
+### Done when
+
+- **Local tests** cover every dot of the tables above, each pair of sources that hands over without an edge, lateness for every dot of the M-cycle, the acknowledge, and STAT writes with the LCD on and off. Deliberate breaks are caught.
+- **A new gate** pins the STAT, LY, LYC, VBlank and lock ROMs that pass.
+- **The survey** shows exactly the change above.
+- **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass. Any homebrew frame or audio hash that changes is explained before it is updated.
+- **Docs** describe the new schedule.
+- **A play check:** Pokémon, and another game with a status bar or a wavy effect, since those rely on the STAT interrupt.
