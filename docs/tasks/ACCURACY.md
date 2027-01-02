@@ -429,7 +429,7 @@ Three ROMs fixed, none worse, and all of Gambatte's serial ROMs with a DMG resul
 - **Docs:** DEVICES.md describes the clock, and MAPPERS.md says it is superseded.
 - **No play check is proposed.** No link partner is modelled, so games can only see when the interrupt arrives. The pinned homebrew runs in the gates.
 
-## #132 test contract (proposed 2027-01-02, not yet agreed)
+## #132 test contract (agreed 2027-01-02)
 
 **Interface.** The tests go through `Bus` and need no new names, so they also compile on today's core.
 
