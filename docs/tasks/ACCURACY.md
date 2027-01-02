@@ -406,7 +406,9 @@ SameBoy (`85eabb9`) has this as a separate clock state. Gambatte's arithmetic (`
 
 Every ROM in the survey gives the same result with either version. In SameBoy, writing SC while the clock is high shifts one last bit of the old transfer. Gambatte doesn't do that, and no ROM tests it.
 
-## #132 decisions (proposed 2027-01-02, not yet agreed)
+## #132 decisions (agreed 2027-01-02)
+
+**The user agreed all five as proposed.**
 
 1. **The serial port has its own clock,** which switches when bit 7 of the timer's counter falls. A bit shifts when it goes from high to low. This replaces G3's rule in MAPPERS.md, which used bit 8.
 2. **Every SC write sets the clock low,** whatever value is written. It still restarts the bit count, as now.
@@ -426,3 +428,37 @@ Three ROMs fixed, none worse, and all of Gambatte's serial ROMs with a DMG resul
 - **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass.
 - **Docs:** DEVICES.md describes the clock, and MAPPERS.md says it is superseded.
 - **No play check is proposed.** No link partner is modelled, so games can only see when the interrupt arrives. The pinned homebrew runs in the gates.
+
+## #132 test contract (proposed 2027-01-02, not yet agreed)
+
+**Interface.** The tests go through `Bus` and need no new names, so they also compile on today's core.
+
+**Timing, in M-cycles:**
+
+- The clock starts low at every SC write. It switches each time bit 7 of the timer's counter falls: every 64, counted from the counter's zero.
+- With SC written `p` after the counter was zero, the first bit shifts `128 - p % 64` later, and the other seven every 128. IF bit 3 is set and SC bit 7 clears with the eighth.
+- After boot, a transfer started at once completes after 974, not 910.
+- A DIV write or STOP switches the clock if bit 7 was set, which can shift a bit at once. The next switch comes 64 later.
+
+**New tests: 5**, in `src/memory/tests/serial_clock.rs`, committed unwired:
+
+- the first bit, and every later one, for SC written at each of 256 positions;
+- SC rewritten at each of 256 positions during a transfer: nothing shifts, and eight full bits follow;
+- a transfer stopped while the clock is high: nothing shifts;
+- a DIV write at each of 256 positions during a transfer, with every later bit;
+- the same for STOP.
+
+**Changes to existing tests, in the wiring patch:** three tests in `serial.rs` that pinned bit 8 now expect the new clock. One of them is the model that 20 random runs are compared with. Two of the three are renamed.
+
+**New gate:** `tests/scripts/run-gambatte-serial.ps1`, with `tests/fixtures/gambatte-serial.json` and `tests/serial_roms.rs`. All 36 ROMs must pass. 33 pass today.
+
+**Checked against a throwaway implementation:**
+
+- The workspace passes 1,461 tests in debug, with fmt and strict Clippy clean.
+- The gate passes 36 of 36.
+- The survey shows 3 fixed and none worse, including the 124 gated ROMs it repeats.
+- All 12 deliberate breaks fail at least one local test.
+- On today's core, 4 of the 5 new tests and all 3 changed ones fail. The fifth holds before and after.
+- The other scripts, and the workspace in release, run at review.
+
+**Expected after wiring:** 1,461 tests pass (1,456 today, 5 new) and 108 are ignored.
