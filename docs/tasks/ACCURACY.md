@@ -386,3 +386,43 @@ The one that got worse is `late_m0irq_retrigger_scx1_1`, as agreed; #125 should 
 - All 3,600 frames of the picture are identical.
 
 The other two renders are unchanged.
+
+## #132 experiments (2027-01-02)
+
+#129 fixed one of #132's four ROMs. The other three check, to the M-cycle, when a transfer's interrupt arrives, and we were wrong both ways: twice too early, once too late.
+
+**Cause.** We shift a bit when bit 8 of the timer's counter falls. Hardware gives the serial port a clock of its own:
+
+- It switches between low and high each time **bit 7** falls, every 64 M-cycles, and a bit shifts when it goes from high to low. That is still 128 M-cycles per bit.
+- **Writing SC sets it low**, so the first bit takes 65 to 128 M-cycles. Ours takes 1 to 128, and can be up to 64 M-cycles early.
+- A DIV write only switches it if bit 7 was set.
+
+SameBoy (`85eabb9`) has this as a separate clock state. Gambatte's arithmetic (`d819bad`) gives the same times.
+
+| Change | Fixed | Broken |
+| --- | ---: | ---: |
+| A separate clock, reset by SC writes | 3 | 0 |
+| The same, and resetting a high clock also shifts a bit, as SameBoy does | 3 | 0 |
+
+Every ROM in the survey gives the same result with either version. In SameBoy, writing SC while the clock is high shifts one last bit of the old transfer. Gambatte doesn't do that, and no ROM tests it.
+
+## #132 decisions (proposed 2027-01-02, not yet agreed)
+
+1. **The serial port has its own clock,** which switches when bit 7 of the timer's counter falls. A bit shifts when it goes from high to low. This replaces G3's rule in MAPPERS.md, which used bit 8.
+2. **Every SC write sets the clock low,** whatever value is written. It still restarts the bit count, as now.
+3. **DIV writes and STOP** switch the clock if bit 7 was set, and don't reset it.
+4. **Writing SC while the clock is high shifts nothing.** The emulators disagree and no ROM tests it, so this keeps the simpler rule and records the question.
+5. **Ownership.** `Timer` says when bit 7 falls, through `Bus` as now. `Serial` owns the clock's state. Names are open.
+
+### Expected result
+
+Three ROMs fixed, none worse, and all of Gambatte's serial ROMs with a DMG result pass. Nothing is left over, so #132 can close.
+
+### Done when
+
+- **Local tests** cover the first bit's time for every position of the counter at the SC write, DIV writes on each side of bit 7, STOP, and a restart during a transfer. The three tests that pin bit 8 are updated. Deliberate breaks are caught.
+- **A new gate** pins Gambatte's 36 serial ROMs with a DMG result.
+- **The survey** shows exactly the change above.
+- **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass.
+- **Docs:** DEVICES.md describes the clock, and MAPPERS.md says it is superseded.
+- **No play check is proposed.** No link partner is modelled, so games can only see when the interrupt arrives. The pinned homebrew runs in the gates.
