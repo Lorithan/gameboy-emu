@@ -35,11 +35,8 @@ impl Serial {
 
     pub(super) fn clock_edge(&mut self) -> bool {
         self.clock_high.toggle();
-        if self.clock_high {
-            return false;
-        }
 
-        if self.sc != 0x81 {
+        if self.clock_high || self.sc != 0x81 {
             return false;
         }
 
