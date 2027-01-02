@@ -25,7 +25,7 @@ $previousHaltRoot = $env:HALT_TIMING_ROOT
 Push-Location $haltRepoRoot
 try {
     $env:HALT_TIMING_ROOT = $haltRoot
-    & cargo test --release --test halt_timing_roms -- --ignored --nocapture
+    & cargo test --release --test halt_timing_roms -- halt_timing --ignored --nocapture
     $haltTestExit = $LASTEXITCODE
 } finally {
     $env:HALT_TIMING_ROOT = $previousHaltRoot

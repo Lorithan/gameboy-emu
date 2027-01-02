@@ -518,7 +518,9 @@ Six get worse. The OAM and VRAM locks were not touched: #130's ROMs time their r
 
 **Fine scroll.** Adding `SCX % 8` to mode 3, with mode 0 from dot 249, fixes 310 instead of 258 and breaks 12. It is only a sketch. #125 must build mode 3's length properly, with sprites and the window, so it is left there.
 
-## #126 and #130 decisions (proposed 2027-01-02, not yet agreed)
+## #126 and #130 decisions (agreed 2027-01-02)
+
+**The user agreed all nine as proposed,** including the six ROMs that get worse until #125.
 
 Dots are ours: 0 is where a line starts today. The CPU only looks at dots 0, 4, 8 and so on.
 
@@ -588,3 +590,46 @@ The six that get worse all need mode 0's exact dot. The fine scroll sketch fixes
 - **Existing gates,** the full suite in debug and release, fmt and strict Clippy pass. Any homebrew frame or audio hash that changes is explained before it is updated.
 - **Docs** describe the new schedule.
 - **A play check:** Pokémon, and another game with a status bar or a wavy effect, since those rely on the STAT interrupt.
+
+## #126 and #130 test contract (proposed 2027-01-02, not yet agreed)
+
+**Interface.** The tests need no new names. They use `Bus`, `System`, and what `Ppu` and `PpuTiming` already have: `tick`, the STAT and LYC writes, `vblank` and `lcd_stat` in `PpuEffects`, and `PpuTiming`'s four fields. `by_hblank` can go.
+
+**Timing.** As in decisions 2-7. The tests pin every dot in those tables, with these details:
+
+- **`PpuTiming`'s own mode** changes to HBlank at dot 250, and at line 153 dot 452. It still becomes VBlank and OamScan at dot 0. Only the interrupt sources move away from it.
+- **Handing over.** When one source rises before, or as, another falls, nothing is requested. When there is a dot between them, there is a new request:
+
+    | Selected | Result |
+    | --- | --- |
+    | Modes 0 and 2 | Mode 2 requests only for line 0, after VBlank |
+    | Modes 0 and 1 | Mode 1 never requests |
+    | Modes 1 and 2 | Line 144's mode 2 requests. Mode 1 and line 0's mode 2 don't |
+    | Mode 2 and LYC | LYC 1-144 don't request. The others do, because mode 2 isn't near them |
+    | Mode 0 and LYC | LYC requests, except LYC 144, which mode 0 overlaps |
+    | Mode 1 and LYC 143 | Both request |
+
+- **STAT writes** add one request if, one dot before the write, some source was high and the line was low, and the line is still low now. Then the line follows the new selects, and can rise from those too.
+- **While the LCD is off,** only the LYC source counts, at its last value. LYC writes are stored but not compared.
+- **A write to IF** doesn't hold off later requests. Only an acknowledge does.
+
+**New tests: 12,** committed unwired:
+
+- `src/memory/ppu/tests/line_edges.rs` (8): each source's dot; every handover above; what the CPU reads at 21 places for every LYC; LYC writes during the gap; STAT writes at line starts; STAT writes with the LCD off; the first line after the LCD is switched on; and 24 half-frame runs of random writes compared with a model.
+- `src/system/tests/stat_timing.rs` (4): 14 requests, each seen awake and from HALT, and each against an acknowledge of the same and of another interrupt, and a write to IF.
+
+**Changes to existing tests, in the wiring patch:** 15 tests that pin the old dots now expect the new ones, and so does the position model they share. Three are renamed. The HALT gate lists its four failing ROMs as known failures.
+
+**New gate:** `tests/scripts/run-stat-timing.ps1`, with `tests/fixtures/stat-timing.json`. All 705 ROMs must pass. 457 pass today.
+
+**Checked against a throwaway implementation:**
+
+- The workspace passes 1,473 tests in debug, with fmt and strict Clippy clean.
+- The new gate passes 705 of 705, and the HALT gate 196 of 196 with its 4 known failures.
+- The survey shows 258 fixed and 6 worse, ROM for ROM as in the experiment.
+- 37 of 38 deliberate breaks fail at least one local test. The other, a mode 2 pulse that ends at dot 452 instead of 453, can't be seen from outside: LYC rises on the dot where the pulse would end.
+- Every other gate script passes except one. Tobu Tobu Girl's audio hash changes from 10 seconds in. The review will explain that before the hash is updated, as it did for #129.
+- On today's core, all 12 new tests and 10 of the 15 changed ones fail. The other five hold before and after.
+- The workspace in release runs at review.
+
+**Expected after wiring:** 1,473 tests pass (1,461 today, 12 new) and 109 are ignored (one more, for the new gate).
