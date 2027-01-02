@@ -463,7 +463,7 @@ The mapper's private shape is the user's choice. A hint, not a requirement: G1's
 **Behaviour pinned:**
 - **SB (FF01)** reads and writes any byte. After boot it is `00`.
 - **SC (FF02)** keeps bits 7 and 0; bits 1-6 read 1 (bit 1 is CGB-only and reads 1 on DMG). After boot it reads `7E`.
-- **The serial clock** is the falling edge of bit 8 of the timer's 16-bit internal counter (DIV is its upper byte): every 512 T-cycles, 128 M-cycles, 8192 Hz. It is not counted from the SC write, so the first bit can come early (post-boot, 14 M-cycles after the first write).
+- **The serial clock** (superseded by [#132](ACCURACY.md#132-decisions-agreed-2027-01-02), 2027-01-02: the port has its own clock, switched by bit 7 and reset by SC writes) is the falling edge of bit 8 of the timer's 16-bit internal counter (DIV is its upper byte): every 512 T-cycles, 128 M-cycles, 8192 Hz. It is not counted from the SC write, so the first bit can come early (post-boot, 14 M-cycles after the first write).
 - **A counter reset is an edge** when bit 8 was set: a DIV write, and entering STOP. This is the same rule the timer already applies to TIMA's selected bit.
 - **A transfer runs** while SC bits 7 and 0 are both set. At each edge, SB shifts left and a 1 comes in (nothing is connected). After the eighth edge SB is `FF`, SC bit 7 clears (bit 0 stays, so SC reads `7F`), and IF bit 3 is set in that same M-cycle.
 - **External clock** (bit 7 set, bit 0 clear): nothing ever arrives, so it never completes and SB never changes.

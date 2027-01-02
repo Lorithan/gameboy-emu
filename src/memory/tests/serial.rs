@@ -3,10 +3,11 @@
 //! Written ahead of implementation.
 //!
 //! Each test treats a `bus.write` as a CPU access and then calls
-//! `advance_mcycle` once per M-cycle, as System does. The serial clock is the
-//! falling edge of bit 8 of the timer's 16-bit internal counter (every 512
-//! T-cycles, 128 M-cycles). A DIV write resets that counter to zero, so tests
-//! that need an exact phase write DIV first: the first edge then falls in
+//! `advance_mcycle` once per M-cycle, as System does. The serial clock
+//! switches when bit 7 of the timer's 16-bit internal counter falls (every 256
+//! T-cycles), and a bit shifts on every second switch, every 128 M-cycles
+//! (#132, serial_clock.rs). A DIV write resets that counter to zero, so tests
+//! that need an exact phase write DIV first: the first bit then shifts in
 //! the 128th call. Expected values are literal or come from the independent
 //! `Model` below, never from production code.
 
@@ -127,35 +128,36 @@ fn the_literal_partial_values_of_sb() {
 }
 
 #[test]
-fn the_bits_follow_the_counter_not_the_sc_write() {
-    // Post-boot the counter is ABC8, with bit 8 set; it falls at AC00, 56
-    // T-cycles (14 M-cycles) later. So a transfer started at once completes
-    // after 14 + 7 * 128 = 910 M-cycles, not 1024 (Mooneye boot_sclk_align).
+fn the_bits_follow_the_counter_but_an_sc_write_restarts_the_clock() {
+    // Post-boot the counter is ABC8, with bit 7 set; it falls at AC00, 56
+    // T-cycles (14 M-cycles) later, and again 64 later. SC sets the clock
+    // low, so the first bit takes both, and a transfer started at once
+    // completes after 78 + 7 * 128 = 974 M-cycles, not 1024.
     let mut bus = new_bus();
     bus.write(SC, 0x81);
-    advance(&mut bus, 13);
+    advance(&mut bus, 77);
     assert_eq!(bus.read(SB), 0x00, "no bit before the edge");
     bus.advance_mcycle();
-    assert_eq!(bus.read(SB), 0x01, "first bit at M-cycle 14");
+    assert_eq!(bus.read(SB), 0x01, "first bit at M-cycle 78");
     advance(&mut bus, 7 * BIT - 1);
-    assert!(!serial_requested(&bus), "M-cycle 909");
+    assert!(!serial_requested(&bus), "M-cycle 973");
     bus.advance_mcycle();
-    assert!(serial_requested(&bus), "M-cycle 910");
+    assert!(serial_requested(&bus), "M-cycle 974");
     assert_eq!(bus.read(SC), 0x7F);
 
-    // Started half-way through a bit, the first bit comes 64 M-cycles later.
+    // Started half-way through the 64, the first bit comes 32 + 64 later.
     let mut bus = new_bus();
     bus.write(DIV, 0);
-    advance(&mut bus, 64);
+    advance(&mut bus, 32);
     bus.write(SC, 0x81);
-    advance(&mut bus, 63);
+    advance(&mut bus, 95);
     assert_eq!(bus.read(SB), 0x00);
     bus.advance_mcycle();
-    assert_eq!(bus.read(SB), 0x01, "edge at counter 0200");
+    assert_eq!(bus.read(SB), 0x01, "clock falls at counter 0200");
     advance(&mut bus, 7 * BIT);
     assert!(
         serial_requested(&bus),
-        "64 + 7 * 128 M-cycles after the write"
+        "96 + 7 * 128 M-cycles after the write"
     );
 }
 
@@ -274,12 +276,12 @@ fn writing_sb_during_a_transfer_replaces_what_is_left_to_shift() {
 // --- edges from counter resets ---------------------------------------------------
 
 #[test]
-fn a_div_write_is_a_serial_clock_edge_only_when_bit_8_was_set() {
-    // Counter 0100-01FF has bit 8 set; resetting it to 0 is a falling edge,
-    // as it is for TIMA's selected bit.
+fn a_div_write_shifts_a_bit_only_from_a_high_clock_with_bit_7_set() {
+    // From counter 0100 the clock is high, and from 0180 bit 7 is set too, so
+    // resetting the counter to 0 makes the clock fall.
     let mut bus = new_bus();
     start_aligned(&mut bus, 0x00);
-    advance(&mut bus, 64); // counter 0100
+    advance(&mut bus, 96); // counter 0180
     bus.write(DIV, 0);
     assert_eq!(bus.read(SB), 0x01, "edge from the reset");
     advance(&mut bus, BIT - 1);
@@ -287,13 +289,16 @@ fn a_div_write_is_a_serial_clock_edge_only_when_bit_8_was_set() {
     bus.advance_mcycle();
     assert_eq!(bus.read(SB), 0x03, "next edge a full bit after the reset");
 
-    // Bit 8 clear (counter 00FC): no edge.
+    // Bit 7 set but the clock low (counter 00FC): it rises, and the bit comes
+    // at its next fall, 64 later.
     let mut bus = new_bus();
     start_aligned(&mut bus, 0x00);
     advance(&mut bus, 63);
     bus.write(DIV, 0);
     assert_eq!(bus.read(SB), 0x00);
-    advance(&mut bus, BIT);
+    advance(&mut bus, 63);
+    assert_eq!(bus.read(SB), 0x00);
+    bus.advance_mcycle();
     assert_eq!(bus.read(SB), 0x01);
 }
 
@@ -301,7 +306,7 @@ fn a_div_write_is_a_serial_clock_edge_only_when_bit_8_was_set() {
 fn entering_stop_resets_the_counter_with_the_same_edge_rule() {
     let mut bus = new_bus();
     start_aligned(&mut bus, 0x00);
-    advance(&mut bus, 100); // counter 0190, bit 8 set
+    advance(&mut bus, 100); // counter 0190: clock high, bit 7 set
     bus.on_stop_entered();
     assert_eq!(bus.read(SB), 0x01, "edge from the reset");
     assert_eq!(bus.read(DIV), 0x00);
@@ -311,12 +316,13 @@ fn entering_stop_resets_the_counter_with_the_same_edge_rule() {
 
 // --- everything at once ------------------------------------------------------------
 
-/// Independent model of the G3 rules.
+/// Independent model of the G3 rules, with #132's clock.
 struct Model {
     counter: u16,
     sb: u8,
     sc: u8,
     bits: u8,
+    high: bool,
     requested: bool,
 }
 
@@ -327,12 +333,17 @@ impl Model {
             sb: 0,
             sc: 0,
             bits: 0,
+            high: false,
             requested: false,
         }
     }
 
-    fn edge_if_bit_8_fell(&mut self, before: u16) {
-        if before & 0x100 == 0 || self.counter & 0x100 != 0 {
+    fn switch_if_bit_7_fell(&mut self, before: u16) {
+        if before & 0x80 == 0 || self.counter & 0x80 != 0 {
+            return;
+        }
+        self.high = !self.high;
+        if self.high {
             return;
         }
         if self.sc & 0x81 != 0x81 {
@@ -351,7 +362,7 @@ impl Model {
         for _ in 0..4 {
             let before = self.counter;
             self.counter = self.counter.wrapping_add(1);
-            self.edge_if_bit_8_fell(before);
+            self.switch_if_bit_7_fell(before);
         }
     }
 
@@ -361,11 +372,12 @@ impl Model {
             SC => {
                 self.sc = value & 0x81;
                 self.bits = 0;
+                self.high = false;
             }
             DIV => {
                 let before = self.counter;
                 self.counter = 0;
-                self.edge_if_bit_8_fell(before);
+                self.switch_if_bit_7_fell(before);
             }
             IF => self.requested = value & SERIAL_FLAG != 0,
             _ => unreachable!(),

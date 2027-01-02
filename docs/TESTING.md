@@ -1,5 +1,12 @@
 # Testing and ROM evidence
 
+## Serial timing (#132)
+
+Contract and result: [M9](tasks/ACCURACY.md#132-result-2027-01-02). On 2027-01-02, `cargo test --workspace` passes **1,461, zero failed, 108 ignored** in debug and in release. fmt and workspace-wide strict Clippy pass, and so do all 24 fixture scripts.
+
+- **Bus tests (5),** `memory::tests::serial_clock`: see the [contract](tasks/ACCURACY.md#132-test-contract-agreed-2027-01-02).
+- **Gate:** `run-gambatte-serial.ps1` ([manifest](../tests/fixtures/gambatte-serial.json)) checks 36 ROMs by SHA-256, and all must pass.
+
 ## HALT and interrupt timing (#129)
 
 Contract and result: [M9](tasks/ACCURACY.md#129-result-2027-01-02). On 2027-01-02, `cargo test --workspace` passes **1,456, zero failed, 107 ignored** in debug and in release. fmt and workspace-wide strict Clippy pass, and so do all 23 fixture scripts.

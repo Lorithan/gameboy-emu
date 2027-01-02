@@ -17,6 +17,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **HALT:** a game waiting in HALT now wakes at the same moment as on
   hardware for the timer, serial and HBlank, one machine cycle later than
   before. OAM DMA pauses while it waits.
+- **Serial port:** a transfer's first bit, and so its interrupt, now come
+  at the same moment as on hardware. Before, they could be up to half a
+  bit early or late.
 
 ## [0.2.0] - 2026-12-31
 

@@ -14,6 +14,7 @@ mod oam_dma;
 mod oam_dma_conflicts;
 mod ppu;
 mod serial;
+mod serial_clock;
 mod timer_registers;
 
 #[test]

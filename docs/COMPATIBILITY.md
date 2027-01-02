@@ -36,6 +36,7 @@ These suites gate every change. All of them pass.
 | Gambatte sound tests | 139 | Every DMG sound test with an exact expected result (3 more are marked inexact, `xout`) |
 | Gambatte OAM DMA tests | 379 | What the CPU reads and writes while OAM DMA is running (14 more are known failures) |
 | HALT timing tests | 200 | When interrupts wake the CPU from HALT (197 from Gambatte, 2 from GBMicrotest, 1 from wilbertpol's Mooneye fork) |
+| Gambatte serial tests | 36 | When a serial transfer's bits and interrupt arrive |
 | Gambatte undefined-opcode tests | 10 | The CPU locking up on instructions that don't exist |
 | SameSuite | 2 | The APU tests that apply to the DMG |
 | dmg-acid2 | 1 | Rendering, matched pixel for pixel |

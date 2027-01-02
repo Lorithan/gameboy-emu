@@ -131,6 +131,14 @@ Accesses see the position after their M-cycle's ticks. VBlank-line transitions, 
 
 Bus owns the controller. Internal IF starts 01 (reads E1); IE starts 00. IF upper bits read one; IE upper bits retain writes but eligibility is `IF & IE & 0x1F`. Requests set one bit; acknowledgments clear one bit; reads/pending queries are pure. The controller also marks the requests that came late in the current M-cycle (Timer, serial, STAT from mode 0, which `PpuEffects::by_hblank` reports); `pending_while_halted` leaves them out, and the marks are cleared as the next M-cycle starts. Priority is VBlank, LCD STAT, Timer, Serial, Joypad, with vectors 0040/0048/0050/0058/0060. [CPU entry/IME](CPU.md#ime-and-interrupt-entry) remains separate.
 
+## Serial port
+
+Nothing is ever connected: every bit received is 1, and a transfer on the external clock never completes. SB (FF01) holds any byte; SC (FF02) keeps bits 7 and 0. `Serial` has its own clock ([#132](tasks/ACCURACY.md#132-decisions-agreed-2027-01-02)):
+
+- It switches between low and high each time bit 7 of the Timer's counter falls, every 64 M-cycles, including when a DIV write or STOP makes it fall. Bus reports each fall to `clock_edge`.
+- A bit shifts when it goes from high to low. The eighth clears SC bit 7 and requests the interrupt.
+- Every SC write sets it low and restarts the bit count, so the first bit takes 65 to 128 M-cycles and the others 128. It shifts nothing, even if the clock was high. SameBoy shifts one more bit of the old transfer there; no ROM in the survey tests it.
+
 ## Divider phase
 
 Timer owns a wrapping u16 base-tick counter; DIV reads the high byte. Real M-cycles tick four times, including HALT/entry. DIV writes ignore their value and clear the whole counter; actual StopEntered resets it once. Neither resets monotonic elapsed_ticks. Stopped polling/input consumes no ticks. TIMA/TMA start zero; TAC stores low three bits and reads them OR F8. Tick and DIV/TAC write falling edges share Counting-only TIMA increments; overflow waits four future ticks before current-TMA reload and one-shot IF through Bus. Phase-dependent TIMA cancellation/protection and TMA propagation are locally verified. Writes preserve pending/reload phase; TAC never resets the divider. [Contracts](TIMER.md) and [hardware-source results](testing/MOONEYE_TIMER.md): all thirteen timer fixtures pass after the #70 System fetch-boundary correction. Coarse STOP remains separately scoped below; arbitrary T-state accuracy is not claimed.

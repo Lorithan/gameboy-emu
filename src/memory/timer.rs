@@ -22,7 +22,7 @@ pub(super) enum TimerEvent {
 
 impl Timer {
     const DIV_APU_BIT: u16 = 0x1000;
-    const SERIAL_BIT: u16 = 0x100;
+    const SERIAL_BIT: u16 = 0x80;
 
     pub(super) fn dmg_post_boot() -> Self {
         Self {

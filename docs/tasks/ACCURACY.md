@@ -462,3 +462,22 @@ Three ROMs fixed, none worse, and all of Gambatte's serial ROMs with a DMG resul
 - The other scripts, and the workspace in release, run at review.
 
 **Expected after wiring:** 1,461 tests pass (1,456 today, 5 new) and 108 are ignored.
+
+## #132 result (2027-01-02)
+
+**Done.** Implemented by the user and reviewed. No play check was needed, as agreed.
+
+| Check | Result |
+| --- | --- |
+| Workspace tests, debug and release | 1,461 passed, none failed, 108 ignored, as predicted |
+| fmt, strict Clippy | Clean |
+| Fixture scripts | All 24 pass |
+| New gate | 36 of 36 |
+| Survey | 3 fixed, none worse; every ROM's result matches the throwaway version's |
+
+| Survey | Pass | Fail | Refused | Not read |
+| --- | ---: | ---: | ---: | ---: |
+| After #129 | 1,583 | 744 | 1 | 38 |
+| After #132 | 1,586 | 741 | 1 | 38 |
+
+The deliberate breaks were run against the throwaway version, not repeated on this code. Whether writing SC while the clock is high shifts one more bit stays open (decision 4).
